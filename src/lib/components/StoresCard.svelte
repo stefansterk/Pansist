@@ -41,6 +41,24 @@
 		}
 	}
 
+	let editId = $state<string | null>(null);
+	const DAYS = [[1, 'ma'], [2, 'di'], [3, 'wo'], [4, 'do'], [5, 'vr'], [6, 'za'], [0, 'zo']] as const;
+	async function patch(st: Store, fields: Partial<Store>) {
+		busy = true;
+		error = '';
+		try {
+			await pantry.saveStore({ ...st, ...fields });
+		} catch (e) {
+			error = friendlyError(e);
+		} finally {
+			busy = false;
+		}
+	}
+	const toggleDay = (st: Store, d: number) => {
+		const days = st.delivery_days ?? [];
+		patch(st, { delivery_days: days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort() });
+	};
+
 	const usedBy = (id: string) => pantry.products.filter((p) => p.store_id === id).length;
 </script>
 
@@ -49,10 +67,36 @@
 	{#if pantry.stores.length}
 		<ul class="list">
 			{#each pantry.stores as s (s.id)}
-				<li>
-					<span class="dot" style="background: {s.color ?? 'var(--line)'}" aria-hidden="true"></span>
-					<span class="nm">{s.name}{#if s.kind === 'bezorg'}<span class="tag">bezorgt</span>{/if}</span>
-					<button class="btn link warn" onclick={() => { removing = s; confirmOpen = true; }} disabled={busy}>Verwijder</button>
+				<li class="st">
+					<div class="line">
+						<span class="dot" style="background: {s.color ?? 'var(--line)'}" aria-hidden="true"></span>
+						<button class="nm" onclick={() => (editId = editId === s.id ? null : s.id)} aria-expanded={editId === s.id}>
+							{s.name}{#if s.kind === 'bezorg'}<span class="tag">bezorgt{s.delivery_days?.length ? ` ${DAYS.filter(([d]) => s.delivery_days?.includes(d)).map(([, l]) => l).join(' ')}` : ''}</span>{/if}
+							<span class="chev" aria-hidden="true">{editId === s.id ? '▾' : '▸'}</span>
+						</button>
+						<button class="btn link warn" onclick={() => { removing = s; confirmOpen = true; }} disabled={busy}>Verwijder</button>
+					</div>
+					{#if editId === s.id}
+						<div class="edit">
+							<label class="opt"><input type="checkbox" checked={s.kind === 'bezorg'} onchange={(e) => patch(s, { kind: e.currentTarget.checked ? 'bezorg' : 'winkel' })} disabled={busy} /> Bezorgt aan huis</label>
+							{#if s.kind === 'bezorg'}
+								<div class="lbl">Bezorgdagen</div>
+								<div class="days">
+									{#each DAYS as [d, l] (d)}
+										<button class={{ on: s.delivery_days?.includes(d) }} onclick={() => toggleDay(s, d)} disabled={busy} aria-pressed={s.delivery_days?.includes(d) ?? false}>{l}</button>
+									{/each}
+								</div>
+								<div class="lbl">Bestellen tot … uur voor de bezorgdag</div>
+								<div class="stepper">
+									<button class="btn" onclick={() => patch(s, { order_cutoff_hours: Math.max(0, (s.order_cutoff_hours ?? 24) - 1) })} disabled={busy} aria-label="Eén uur minder">−</button>
+									<output>{s.order_cutoff_hours ?? 24} uur{(s.order_cutoff_hours ?? 24) <= 24 ? ` (${String(24 - (s.order_cutoff_hours ?? 24)).padStart(2, '0')}:00 de dag ervoor)` : ''}</output>
+									<button class="btn" onclick={() => patch(s, { order_cutoff_hours: Math.min(168, (s.order_cutoff_hours ?? 24) + 1) })} disabled={busy} aria-label="Eén uur meer">+</button>
+								</div>
+								<label class="lbl" for={`min-${s.id}`}>Minimum bestelbedrag (€)</label>
+								<input id={`min-${s.id}`} class="input" inputmode="decimal" value={s.min_order ?? ''} placeholder="Geen" onchange={(e) => { const v = e.currentTarget.value.replace(',', '.').trim(); patch(s, { min_order: v ? Number(v) : null }); }} />
+							{/if}
+						</div>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -85,10 +129,22 @@
 
 <style>
 	.list { list-style: none; margin: 0; padding: 0; }
-	.list li { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); }
+	.list li { border-top: 1px solid var(--line); }
 	.list li:first-child { border-top: none; }
+	.line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 	.dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
-	.nm { flex: 1; display: flex; gap: 8px; align-items: center; }
+	.nm { flex: 1; display: flex; gap: 8px; align-items: center; border: none; background: none; color: var(--ink); font-size: 16px; text-align: left; padding: 0; cursor: pointer; min-height: 44px; }
+	.chev { color: var(--muted); font-size: 12px; }
+	.edit { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px 24px; }
+	.opt { display: flex; gap: 10px; align-items: center; }
+	.opt input { width: 20px; height: 20px; accent-color: var(--green); }
+	.lbl { font-size: 13px; font-weight: 600; color: var(--muted); }
+	.days { display: flex; gap: 6px; flex-wrap: wrap; }
+	.days button { width: 42px; min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+	.days button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+	.stepper { display: grid; grid-template-columns: 40px 1fr 40px; gap: 6px; align-items: center; }
+	.stepper .btn { min-height: 38px; padding: 0; }
+	.stepper output { text-align: center; font-size: 14px; }
 	.tag { font-size: 11px; font-weight: 600; color: var(--green-ink); background: var(--green-soft); border-radius: 999px; padding: 2px 7px; }
 	.chips { display: flex; flex-wrap: wrap; gap: 8px; }
 	.chips button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 14px; cursor: pointer; }

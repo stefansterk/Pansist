@@ -8,6 +8,7 @@
 	import { fmtQty, fmtDate, fmtEuro } from '#lib/format.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import Empty from '#lib/components/Empty.svelte';
+	import Confirm from '#lib/components/Confirm.svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -89,6 +90,25 @@
 	const total = $derived(visibleLines.reduce((s, l) => s + (costOf(l) ?? 0), 0));
 	const priced = $derived(visibleLines.filter((l) => costOf(l) !== null).length);
 
+	// ---------- bezorgwinkels ----------
+	const deliveryOf = (l: Line) => (l.store_id && pantry.store(l.store_id)?.kind === 'bezorg' ? shopping.nextDelivery(l.store_id) : null);
+	const tooLate = (l: Line) => { const d = deliveryOf(l); return d ? l.needBy < d.date : false; };
+	const fmtDeadline = (d: Date) => d.toLocaleDateString('nl-NL', { weekday: 'short' }) + ' ' + d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+	const activeStore = $derived(store !== 'alle' && store !== 'geen' ? pantry.store(store) : undefined);
+	const activeDelivery = $derived(activeStore?.kind === 'bezorg' ? shopping.nextDelivery(activeStore.id) : null);
+	const orderTotal = (sid: string, date: string) =>
+		shopping.orders.filter((o) => o.store_id === sid && o.date === date).flatMap((o) => o.items).reduce((s, i) => s + (i.product_id && i.qty ? (pantry.costOf(i.product_id, i.qty, sid) ?? 0) : 0), 0);
+	const basketSum = $derived(activeStore && activeDelivery ? orderTotal(activeStore.id, activeDelivery.date) : 0);
+	let deliverOpen = $state(false);
+	let deliverItems = $state<ShoppingItem[]>([]);
+	let deliverLabel = $state('');
+
+	async function tap(l: Line) {
+		const d = deliveryOf(l);
+		if (d && !tooLate(l)) return run(l.key, () => shopping.order(l, l.store_id!, d.date));
+		return run(l.key, () => shopping.check(l));
+	}
+
 	let priceFor = $state<string>('');
 	let priceText = $state('');
 	async function savePaid(item: ShoppingItem) {
@@ -144,6 +164,20 @@
 			</div>
 		{/if}
 
+		{#if activeStore?.kind === 'bezorg'}
+			<div class="card delivery">
+				{#if activeDelivery}
+					<div><strong>{activeStore.name}</strong> bezorgt <strong>{fmtDate(activeDelivery.date)}</strong> · bestellen vóór {fmtDeadline(activeDelivery.deadline)}</div>
+					{#if activeStore.min_order}
+						<div class="sub" style="margin: 0">In je mandje: {fmtEuro(basketSum)} · minimum {fmtEuro(activeStore.min_order)}{basketSum < activeStore.min_order ? ` (nog ${fmtEuro(activeStore.min_order - basketSum)})` : ' ✓'}</div>
+					{/if}
+					<div class="sub" style="margin: 0">Vink aan wat je in het mandje van {activeStore.name} doet. Het gaat pas in je voorraad als het bezorgd is.</div>
+				{:else}
+					<div>Stel onder <strong>Meer → Winkels</strong> de bezorgdagen van {activeStore.name} in, dan houdt Pansist de bestelling en de deadline bij.</div>
+				{/if}
+			</div>
+		{/if}
+
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 
 		{#if groups.length === 0}
@@ -159,12 +193,17 @@
 				<ul class="card list">
 					{#each g.items as l (l.key)}
 						<li>
-							<button class="check" onclick={() => run(l.key, () => shopping.check(l))} disabled={busy === l.key} aria-label={`${l.name} afvinken`}>
-								<span class="box" aria-hidden="true"></span>
+							<button class="check" onclick={() => tap(l)} disabled={busy === l.key} aria-label={deliveryOf(l) && !tooLate(l) ? `${l.name} in het mandje bij ${pantry.store(l.store_id)?.name}` : `${l.name} afvinken`}>
+								<span class={['box', deliveryOf(l) && !tooLate(l) && 'cart']} aria-hidden="true"></span>
 							</button>
 							<div class="txt">
 								<span class="name">{l.name}</span>
 								<span class="meta">{[qtyText(l), l.reasons.join(' · ')].filter(Boolean).join(' · ')}{store === 'alle' && l.store_id && pantry.store(l.store_id) ? ` · ${pantry.store(l.store_id)?.name}` : ''}</span>
+								{#if deliveryOf(l)}
+									<span class="tags">
+										{#if tooLate(l)}<span class="late">nodig vóór de bezorging · afvinken = zelf halen</span>{:else}<span class="via">via {pantry.store(l.store_id)?.name}, bezorgt {fmtDate(deliveryOf(l)!.date)}</span>{/if}
+									</span>
+								{/if}
 								{#if offerOf(l) || cheaperElsewhere(l)}
 									<span class="tags">
 										{#if offerOf(l)}<span class="offer">aanbieding</span>{/if}
@@ -185,6 +224,21 @@
 		{#if priced > 0}
 			<div class="total"><span>Geschat{priced < visibleLines.length ? ` (${priced} van ${visibleLines.length} met prijs)` : ''}</span><strong>{fmtEuro(total)}</strong></div>
 		{/if}
+
+		{#each shopping.orders as o (`${o.store_id}|${o.date}`)}
+			<section class="card order">
+				<div class="ohead">
+					<div><strong>Onderweg · {pantry.store(o.store_id)?.name ?? 'Bezorging'}</strong><div class="sub" style="margin: 0">bezorgt {fmtDate(o.date)} · {o.items.length} {o.items.length === 1 ? 'item' : 'items'}</div></div>
+					<button class="btn primary small" onclick={() => { deliverItems = o.items; deliverLabel = `${pantry.store(o.store_id)?.name ?? 'De bestelling'} van ${fmtDate(o.date)}`; deliverOpen = true; }}>Bezorgd</button>
+				</div>
+				<ul class="olist">
+					{#each o.items as i (i.id)}
+						<li><span>{i.product_id ? (pantry.product(i.product_id)?.name ?? i.name) : i.name}{i.qty && i.product_id && pantry.product(i.product_id) ? ` · ${fmtQty(pantry.product(i.product_id)!.unit, i.qty)}` : ''}</span>
+						<button class="btn link" onclick={() => run(i.id, () => shopping.unorder(i))} disabled={busy === i.id}>Uit mandje</button></li>
+					{/each}
+				</ul>
+			</section>
+		{/each}
 
 		{#if later.length}
 			<button class="toggle" onclick={() => (showLater = !showLater)} aria-expanded={showLater}>
@@ -238,6 +292,8 @@
 	{/if}
 </main>
 
+<Confirm bind:open={deliverOpen} title="Bestelling bezorgd?" text={`Alles van ${deliverLabel} gaat nu in je voorraad. Ontbrak er iets? Haal dat dan eerst uit het mandje.`} confirmLabel="Ja, in voorraad zetten" onConfirm={() => shopping.delivered(deliverItems)} />
+
 <style>
 	.offline { background: var(--yellow); color: #13251d; border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; }
 	.addrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
@@ -271,5 +327,14 @@
 	.paid { display: grid; grid-template-columns: 70px auto; gap: 4px; }
 	.paid .input { min-height: 38px; padding: 0 8px; font-size: 15px; }
 	.paid .btn { min-height: 38px; padding: 0 10px; }
+	.box.cart { border-style: dashed; border-color: var(--green); }
+	.via { font-size: 11px; font-weight: 600; color: var(--green-ink); background: var(--green-soft); padding: 2px 7px; border-radius: 999px; }
+	.late { font-size: 11px; font-weight: 700; color: #8a5300; background: #fdf0d2; padding: 2px 7px; border-radius: 999px; }
+	.delivery { display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.45; border-color: var(--green); }
+	.order { display: flex; flex-direction: column; gap: 8px; border-color: var(--green); }
+	.ohead { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+	.small { min-height: 40px; padding: 0 14px; }
+	.olist { list-style: none; margin: 0; padding: 0; }
+	.olist li { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); min-height: 42px; font-size: 15px; }
 	.donelist .name { text-decoration: line-through; color: var(--muted); font-weight: 500; }
 </style>

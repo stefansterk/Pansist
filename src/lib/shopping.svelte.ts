@@ -19,6 +19,8 @@ export type ShoppingItem = {
 	checked_by: string | null;
 	created_at: string;
 	price_paid?: number | null;
+	ordered_at?: string | null;
+	delivery_date?: string | null;
 };
 
 /** Een regel op de lijst: automatisch berekend of handmatig toegevoegd. */
@@ -32,6 +34,7 @@ export type Line = {
 	category: string;
 	reasons: string[];
 	later: string | null; // vanaf deze datum kopen (verse producten voor later in de week)
+	needBy: string; // eerste dag waarop het nodig is
 	manual: ShoppingItem | null;
 };
 
@@ -113,7 +116,9 @@ class Shopping {
 		const pendingBuys = new Map<string, number>();
 		for (const p of this.pending) if (p.kind === 'buy' && p.line) pendingBuys.set(p.line.product_id, (pendingBuys.get(p.line.product_id) ?? 0) + p.line.qty);
 		const pendingChecks = new Set(this.pending.filter((p) => p.kind === 'check').map((p) => p.itemId));
-		const openManual = this.items.filter((i) => !i.checked_at && !pendingChecks.has(i.id));
+		const openManual = this.items.filter((i) => !i.checked_at && !i.ordered_at && !pendingChecks.has(i.id));
+		// Besteld bij een bezorgwinkel maar nog niet bezorgd: telt mee vanaf de bezorgdag
+		const incoming = this.items.filter((i) => i.ordered_at && !i.checked_at && i.product_id);
 
 		// Behoefte per product per dag uit de planning
 		const perProduct = new Map<string, { date: string; qty: number; why: string }[]>();
@@ -132,6 +137,10 @@ class Shopping {
 		for (const p of pantry.products) {
 			const manualQty = openManual.filter((i) => i.product_id === p.id).reduce((s, i) => s + (i.qty ?? p.pack), 0);
 			let running = pantry.stockOf(p.id) + manualQty + (pendingBuys.get(p.id) ?? 0);
+			const arriving = incoming.filter((i) => i.product_id === p.id).map((i) => ({ date: i.delivery_date ?? today, qty: i.qty ?? p.pack, used: false }));
+			const arrive = (upTo: string) => { for (const a of arriving) if (!a.used && a.date <= upTo) { running += a.qty; a.used = true; } };
+			let needBy: string | null = null;
+			let laterNeedBy: string | null = null;
 			const shelf = pantry.shelfDays(p);
 			let now = 0;
 			let later = 0;
@@ -139,6 +148,7 @@ class Shopping {
 			const reasons: string[] = [];
 			const laterReasons: string[] = [];
 			for (const d of (perProduct.get(p.id) ?? []).sort((a, b) => a.date.localeCompare(b.date))) {
+				arrive(d.date);
 				if (running + 1e-9 >= d.qty) {
 					running -= d.qty;
 					continue;
@@ -148,25 +158,103 @@ class Shopping {
 				if (shelf && daysUntil(d.date) >= shelf) {
 					later += short;
 					laterFrom = laterFrom ?? addDaysISO(d.date, -Math.min(2, shelf - 1));
+					laterNeedBy = laterNeedBy ?? d.date;
 					laterReasons.push(d.why);
 				} else {
 					now += short;
+					needBy = needBy ?? d.date;
 					reasons.push(d.why);
 				}
 			}
+			arrive('9999-12-31');
 			if (p.min_qty > 0 && running + 1e-9 < p.min_qty) {
 				now += p.min_qty - Math.max(0, running);
+				needBy = needBy ?? today;
 				reasons.push(running <= 0 ? 'op' : 'bijna op');
 			}
 			const round = (q: number) => Math.ceil(q / p.pack - 1e-9) * p.pack;
-			if (now > 1e-9) out.push({ key: `auto-${p.id}`, product_id: p.id, name: p.name, qty: round(now), unit: p.unit, store_id: p.store_id, category: p.category, reasons, later: null, manual: null });
-			if (later > 1e-9) out.push({ key: `later-${p.id}`, product_id: p.id, name: p.name, qty: round(later), unit: p.unit, store_id: p.store_id, category: p.category, reasons: laterReasons, later: laterFrom, manual: null });
+			if (now > 1e-9) out.push({ key: `auto-${p.id}`, product_id: p.id, name: p.name, qty: round(now), unit: p.unit, store_id: p.store_id, category: p.category, reasons, later: null, needBy: needBy ?? today, manual: null });
+			if (later > 1e-9) out.push({ key: `later-${p.id}`, product_id: p.id, name: p.name, qty: round(later), unit: p.unit, store_id: p.store_id, category: p.category, reasons: laterReasons, later: laterFrom, needBy: laterNeedBy ?? today, manual: null });
 		}
 		for (const i of openManual) {
 			const p = i.product_id ? pantry.product(i.product_id) : undefined;
-			out.push({ key: `m-${i.id}`, product_id: i.product_id, name: p?.name ?? i.name, qty: i.qty ?? (p ? p.pack : null), unit: p ? p.unit : i.unit, store_id: i.store_id ?? p?.store_id ?? null, category: p?.category ?? 'overig', reasons: ['zelf toegevoegd'], later: null, manual: i });
+			out.push({ key: `m-${i.id}`, product_id: i.product_id, name: p?.name ?? i.name, qty: i.qty ?? (p ? p.pack : null), unit: p ? p.unit : i.unit, store_id: i.store_id ?? p?.store_id ?? null, category: p?.category ?? 'overig', reasons: ['zelf toegevoegd'], later: null, needBy: today, manual: i });
 		}
 		return out;
+	}
+
+	// ---------- bezorgwinkels ----------
+
+	/** Eerstvolgende bezorgmoment waarvoor je nog kunt bestellen. */
+	nextDelivery(storeId: string | null): { date: string; deadline: Date } | null {
+		const st = pantry.store(storeId);
+		if (!st || st.kind !== 'bezorg' || !st.delivery_days?.length) return null;
+		const now = new Date();
+		for (let i = 0; i < 15; i++) {
+			const date = addDaysISO(todayISO(), i);
+			const wd = new Date(date + 'T12:00:00').getDay();
+			if (!st.delivery_days.includes(wd)) continue;
+			const deadline = new Date(new Date(date + 'T00:00:00').getTime() - (st.order_cutoff_hours ?? 24) * 3600000);
+			if (deadline > now) return { date, deadline };
+		}
+		return null;
+	}
+
+	/** Besteld en nog niet bezorgd, per winkel en bezorgdag. */
+	get orders(): { store_id: string | null; date: string; items: ShoppingItem[] }[] {
+		const map = new Map<string, { store_id: string | null; date: string; items: ShoppingItem[] }>();
+		for (const i of this.items.filter((x) => x.ordered_at && !x.checked_at)) {
+			const k = `${i.store_id}|${i.delivery_date}`;
+			if (!map.has(k)) map.set(k, { store_id: i.store_id, date: i.delivery_date ?? todayISO(), items: [] });
+			map.get(k)!.items.push(i);
+		}
+		return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
+	}
+
+	/** In het mandje van een bezorgwinkel: nog niet in de voorraad, wel van de lijst. */
+	async order(line: Line, storeId: string, date: string) {
+		const household_id = this.hh();
+		const now = new Date().toISOString();
+		const p = line.product_id ? pantry.product(line.product_id) : undefined;
+		if (line.manual) {
+			const { error } = await supabase!.from('shopping_items').update({ ordered_at: now, delivery_date: date, store_id: storeId }).eq('id', line.manual.id);
+			if (error) throw error;
+			this.items = this.items.map((x) => (x.id === line.manual!.id ? { ...x, ordered_at: now, delivery_date: date, store_id: storeId } : x));
+			return;
+		}
+		const { data, error } = await supabase!
+			.from('shopping_items')
+			.insert({ household_id, product_id: line.product_id, name: line.name, qty: line.qty, unit: p?.unit ?? line.unit, store_id: storeId, source: 'auto', added_by: auth.session?.user.id, ordered_at: now, delivery_date: date })
+			.select()
+			.single();
+		if (error) throw error;
+		if (!this.items.some((x) => x.id === data.id)) this.items = [...this.items, { ...(data as ShoppingItem), qty: data.qty === null ? null : Number(data.qty) }];
+	}
+
+	async unorder(item: ShoppingItem) {
+		this.hh();
+		if (item.source === 'auto') {
+			const { error } = await supabase!.from('shopping_items').delete().eq('id', item.id);
+			if (error) throw error;
+			this.items = this.items.filter((x) => x.id !== item.id);
+		} else {
+			const { error } = await supabase!.from('shopping_items').update({ ordered_at: null, delivery_date: null }).eq('id', item.id);
+			if (error) throw error;
+			this.items = this.items.map((x) => (x.id === item.id ? { ...x, ordered_at: null, delivery_date: null } : x));
+		}
+	}
+
+	/** Bezorgd: alles van deze bestelling gaat in één keer in de voorraad. */
+	async delivered(items: ShoppingItem[]) {
+		this.hh();
+		const now = new Date().toISOString();
+		for (const i of items) {
+			const p = i.product_id ? pantry.product(i.product_id) : undefined;
+			if (p) await pantry.add(p.id, i.qty ?? p.pack, pantry.defaultExpiry(p));
+			const { error } = await supabase!.from('shopping_items').update({ checked_at: now, checked_by: auth.session?.user.id }).eq('id', i.id);
+			if (error) throw error;
+			this.items = this.items.map((x) => (x.id === i.id ? { ...x, checked_at: now } : x));
+		}
 	}
 
 	/** Afgevinkt in de afgelopen uren, met de mogelijkheid om terug te zetten. */

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { pantry } from '#lib/pantry.svelte.js';
-	import { searchOff, lookupBarcode, matchStore, offSoldAt, type OffProduct } from '#lib/off.js';
+	import { searchOff, lookupBarcode, matchStore, offSoldAt, contributeToOff, type OffProduct } from '#lib/off.js';
+	import { supabase } from '#lib/supabase.js';
+	import OffPhotos from './OffPhotos.svelte';
 	import { fmtQty } from '#lib/format.js';
 	import type { Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
@@ -9,7 +11,9 @@
 	/** onOpen: bestaand product openen; onDone: nieuw product opgeslagen */
 	let { onOpen, onDone }: { onOpen: (p: Product) => void; onDone: (p: Product) => void } = $props();
 
-	let mode = $state<'search' | 'scan' | 'form'>('search');
+	let mode = $state<'search' | 'scan' | 'form' | 'photos'>('search');
+	let savedProduct = $state<Product | null>(null);
+	let sharing = $state<Promise<string>>(Promise.resolve('failed'));
 	let q = $state('');
 	let offResults = $state<OffProduct[]>([]);
 	let offBusy = $state(false);
@@ -58,6 +62,19 @@
 		mode = 'form';
 	}
 
+	function saved(p: Product, share?: boolean) {
+		if (share && supabase && p.barcode) {
+			savedProduct = p;
+			sharing = contributeToOff(supabase, { barcode: p.barcode, name: p.name, brand: p.brand, unit: p.unit, pack: p.pack, category: p.category, store: pantry.store(p.store_id)?.name ?? null }).then((r) => {
+				if (r === 'added') pantry.patchProduct(p.id, { off_code: p.barcode }).catch(() => {});
+				return r;
+			});
+			mode = 'photos';
+			return;
+		}
+		onDone(p);
+	}
+
 	function manual() {
 		offUnknown = false;
 		draft = { name: q.trim(), store_id: storeFilter || null };
@@ -88,12 +105,14 @@
 	}
 </script>
 
-{#if mode === 'scan'}
+{#if mode === 'photos' && savedProduct}
+	<OffPhotos product={savedProduct} shared={sharing} onDone={() => savedProduct && onDone(savedProduct)} />
+{:else if mode === 'scan'}
 	<Scanner {onCode} onClose={() => (mode = 'search')} />
 {:else if mode === 'form'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
 	{#key draft}
-		<ProductForm initial={draft} isNew {offUnknown} onSaved={onDone} onCancel={() => (mode = 'search')} />
+		<ProductForm initial={draft} isNew {offUnknown} onSaved={saved} onCancel={() => (mode = 'search')} />
 	{/key}
 {:else}
 	<div class="stack">

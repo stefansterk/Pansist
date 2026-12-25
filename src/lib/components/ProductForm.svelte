@@ -3,12 +3,10 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { CATEGORIES, DIETS, UNITS, type Product } from '#lib/types.js';
 	import { fmtQty } from '#lib/format.js';
-	import { canContribute, contributeToOff } from '#lib/off.js';
-	import { supabase } from '#lib/supabase.js';
-	import { toast } from '#lib/toast.svelte.js';
+	import { canContribute } from '#lib/off.js';
 
 	type Draft = Partial<Product> & { name: string };
-	let { initial, isNew, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; offUnknown?: boolean; onSaved: (p: Product) => void; onCancel: () => void } = $props();
+	let { initial, isNew, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; offUnknown?: boolean; onSaved: (p: Product, share?: boolean) => void; onCancel: () => void } = $props();
 	// svelte-ignore state_referenced_locally
 	let shareOff = $state(offUnknown);
 
@@ -39,18 +37,7 @@
 		try {
 			const p = await pantry.saveProduct({ ...f, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
 			if (isNew && startStock > 0) await pantry.add(p.id, startStock * p.pack, pantry.defaultExpiry(p));
-			if (offUnknown && shareOff && canContribute(p) && supabase) {
-				// Op de achtergrond, zodat je niet hoeft te wachten.
-				contributeToOff(supabase, { barcode: p.barcode!, name: p.name, brand: p.brand, unit: p.unit, pack: p.pack, category: p.category, store: pantry.store(p.store_id)?.name ?? null }).then((r) => {
-					if (r === 'added') {
-						toast.show(`Bedankt! ${p.name} staat nu ook in Open Food Facts.`);
-						pantry.patchProduct(p.id, { off_code: p.barcode }).catch(() => {});
-					} else if (r === 'exists') toast.show(`${p.name} stond intussen al in Open Food Facts.`);
-					else if (r === 'not_configured') toast.show('Delen met Open Food Facts is nog niet ingesteld.', 'warn');
-					else toast.show('Delen met Open Food Facts lukte niet. Je product is wel opgeslagen.', 'warn');
-				});
-			}
-			onSaved(p);
+			onSaved(p, offUnknown && shareOff && canContribute(p));
 		} catch (err) {
 			const m = friendlyError(err);
 			error = /duplicate key.*barcode/.test(m) ? 'Er is al een product met deze barcode.' : m;

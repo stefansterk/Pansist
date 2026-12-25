@@ -167,3 +167,27 @@ export function offSoldAt(o: Pick<OffProduct, 'stores' | 'brands'>, storeName: s
 export function matchStore<T extends { id: string; name: string }>(o: Pick<OffProduct, 'stores' | 'brands'>, stores: T[]): T | null {
 	return stores.find((s) => offSoldAt(o, s.name)) ?? null;
 }
+
+/** Foto verkleinen (max. 1600 px, JPEG) en uploaden naar een zelf toegevoegd product. */
+export async function uploadOffPhoto(
+	supabase: import('@supabase/supabase-js').SupabaseClient,
+	code: string,
+	field: 'front' | 'ingredients' | 'nutrition',
+	file: File
+): Promise<void> {
+	const bitmap = await createImageBitmap(file);
+	const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+	const canvas = document.createElement('canvas');
+	canvas.width = Math.round(bitmap.width * scale);
+	canvas.height = Math.round(bitmap.height * scale);
+	canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+	bitmap.close();
+	if (Math.min(canvas.width, canvas.height) < 160) throw new Error('De foto is te klein.');
+	const blob: Blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Foto verwerken lukte niet.'))), 'image/jpeg', 0.85));
+	const form = new FormData();
+	form.set('code', code);
+	form.set('field', field);
+	form.set('image', new File([blob], `${field}.jpg`, { type: 'image/jpeg' }));
+	const { error } = await supabase.functions.invoke('off-foto', { body: form });
+	if (error) throw new Error('Uploaden lukte niet.');
+}

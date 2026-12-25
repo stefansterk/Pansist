@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
 
   // Maximaal aantal bijdragen per huishouden per dag
   const since = new Date(Date.now() - 86400000).toISOString();
-  const countRes = await sb(`/rest/v1/off_contributions?select=id&household_id=eq.${household}&created_at=gte.${since}`, { headers: { Prefer: "count=exact", Range: "0-0" } });
+  const countRes = await sb(`/rest/v1/off_contributions?select=id&household_id=eq.${household}&created_at=gte.${since}&status=in.(toegevoegd,bestond_al,mislukt)`, { headers: { Prefer: "count=exact", Range: "0-0" } });
   const total = Number(countRes.headers.get("content-range")?.split("/")[1] ?? 0);
   if (total >= DAILY_LIMIT) return json(req, { error: "limit" }, 429);
 

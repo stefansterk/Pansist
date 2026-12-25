@@ -30,6 +30,8 @@
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (kitchen.lastCooked(a.id) ?? '').localeCompare(kitchen.lastCooked(b.id) ?? '') || a.name.localeCompare(b.name, 'nl'))
 			.slice(0, 30)
 	);
+	const suggested = $derived(q.trim() ? [] : kitchen.suggestions(date, [], 3).filter((x) => x.score > -10));
+	const fair = $derived(kitchen.fairCook());
 	const portions = $derived(Math.max(1, eaters.length + guests));
 	const recipe = $derived(kitchen.recipe(recipeId));
 	const needs = $derived(recipeId ? kitchen.needs(recipeId, portions) : { needs: [], unknown: [] });
@@ -119,6 +121,17 @@
 
 		{#if kind === 'recept'}
 			{#if picking || !recipe}
+				{#if suggested.length}
+					<div class="sugtitle">Voorstellen voor deze dag</div>
+					<ul class="card plain pick">
+						{#each suggested as x (x.r.id)}
+							<li><button onclick={() => { recipeId = x.r.id; picking = false; }}>
+								<span class="name">✨ {x.r.name}</span>
+								<span class="sub" style="margin: 0">{[dietName(kitchen.dietOf(x.r)), ...x.reasons].join(' · ')}</span>
+							</button></li>
+						{/each}
+					</ul>
+				{/if}
 				<input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" />
 				<ul class="card plain pick">
 					{#each options as r (r.id)}
@@ -150,7 +163,7 @@
 
 		{#if kind === 'recept' || kind === 'restjes'}
 			<fieldset>
-				<legend>Wie kookt?</legend>
+				<legend>Wie kookt?{#if fair && cooks.length === 0}<button class="btn link fairbtn" onclick={() => (cooks = [fair.id])}>Voorstel: {fair.name} (kookte minst vaak)</button>{/if}</legend>
 				<div class="people">
 					{#each kitchen.members as m (m.id)}
 						<button role="checkbox" aria-checked={cooks.includes(m.id)} class={{ on: cooks.includes(m.id) }} onclick={() => (cooks = toggle(cooks, m.id))}>{m.name}{m.id === auth.member?.id ? ' (ik)' : ''}</button>
@@ -206,6 +219,8 @@
 	.pick { max-height: 40dvh; overflow: auto; }
 	.pick button { width: 100%; text-align: left; border: none; background: none; color: var(--ink); display: flex; flex-direction: column; gap: 2px; padding: 4px 0; cursor: pointer; }
 	.name { font-weight: 600; }
+	.sugtitle { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+	.fairbtn { min-height: 28px; font-size: 13px; padding: 0 0 0 8px; }
 	.chosen { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 	.warnnote { background: #fdf0d2; color: #8a5300; }
 	@media (prefers-color-scheme: dark) { .warnnote { background: #3d3214; color: var(--yellow); } }

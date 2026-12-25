@@ -104,7 +104,7 @@
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
 						<span class="meta">
-							<span class={['diet', d]}>{dietName(d)}</span>
+							{#if d}<span class={['diet', d]}>{dietName(d)}</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
 						</span>

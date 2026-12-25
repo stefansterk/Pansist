@@ -6,6 +6,8 @@
 	import Logo from '#lib/components/Logo.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import StoresCard from '#lib/components/StoresCard.svelte';
+	import PlanningSettings from '#lib/components/PlanningSettings.svelte';
+	import CalendarCard from '#lib/components/CalendarCard.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
@@ -245,7 +247,11 @@
 		{/if}
 	</section>
 
-	{#if auth.member}<StoresCard />{/if}
+	{#if auth.member}
+		<PlanningSettings />
+		<CalendarCard />
+		<StoresCard />
+	{/if}
 
 	<section class="card stack" aria-labelledby="account">
 		<h2 id="account">Account</h2>

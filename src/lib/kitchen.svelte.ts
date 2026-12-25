@@ -5,7 +5,8 @@ import { pantry } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
-import { strictestDiet, type Diet, type HouseholdMember, type Ingredient, type MealPlan, type Recipe } from './types';
+import { strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type MealPlan, type Recipe } from './types';
+import { addDaysISO, daysUntil } from './format';
 
 export type Need = { product_id: string; qty: number };
 export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[] };
@@ -18,6 +19,7 @@ class Kitchen {
 	ingredients = $state<Ingredient[]>([]);
 	plans = $state<MealPlan[]>([]);
 	members = $state<HouseholdMember[]>([]);
+	settings = $state<HouseholdSettings | null>(null);
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
@@ -27,15 +29,16 @@ class Kitchen {
 		if (this.household === hh && this.loaded) return;
 		this.household = hh;
 		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-		const [r, i, p, m] = await Promise.all([
+		const [r, i, p, m, st] = await Promise.all([
 			supabase.from('recipes').select('*').order('name'),
 			supabase.from('recipe_ingredients').select('*').order('sort'),
 			supabase.from('meal_plans').select('*').gte('date', from).order('date'),
-			supabase.from('members').select('id, name, role').eq('household_id', hh).order('created_at')
+			supabase.from('members').select('id, name, role').eq('household_id', hh).order('created_at'),
+			supabase.from('household_settings').select('*').maybeSingle()
 		]);
 		const err = r.error ?? i.error ?? p.error ?? m.error;
 		if (err) {
-			const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[] }>('kitchen', hh);
+			const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[]; settings: HouseholdSettings | null }>('kitchen', hh);
 			this.household = '';
 			if (!snap) {
 				this.error = err.message;
@@ -49,6 +52,7 @@ class Kitchen {
 		this.ingredients = (i.data as Ingredient[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
 		this.plans = p.data as MealPlan[];
 		this.members = m.data as HouseholdMember[];
+		this.settings = (st.data as HouseholdSettings | null) ?? null;
 		this.loaded = true;
 		this.snapshot();
 		this.subscribe(hh);
@@ -78,7 +82,7 @@ class Kitchen {
 	}
 
 	snapshot() {
-		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.recipes, ingredients: this.ingredients, plans: this.plans, members: this.members });
+		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.recipes, ingredients: this.ingredients, plans: this.plans, members: this.members, settings: this.settings });
 	}
 
 	reset() {
@@ -100,12 +104,20 @@ class Kitchen {
 	ingredientsOf(rid: string) {
 		return this.ingredients.filter((i) => i.recipe_id === rid).sort((a, b) => a.sort - b.sort);
 	}
-	dietOf(r: Recipe): Diet {
+	/** Dieet van een gerecht: zelf ingesteld, anders afgeleid uit gekoppelde producten en woorden in namen. */
+	dietOf(r: Recipe): Diet | null {
 		if (r.diet) return r.diet;
-		const ds = this.ingredientsOf(r.id)
-			.map((i) => (i.product_id ? pantry.product(i.product_id)?.diet : undefined))
-			.filter((d): d is Diet => !!d);
+		const ings = this.ingredientsOf(r.id);
+		const ds = ings.map((i) => (i.product_id ? pantry.product(i.product_id)?.diet : undefined)).filter((d): d is Diet => !!d);
+		const text = [r.name, ...ings.map((i) => i.name)].join(' ').toLowerCase();
+		if (/\b(kip|kippen|gehakt|rund|varken|spek|ham|worst|rookworst|bacon|lam|kalkoen|biefstuk|shoarma|chorizo|salami)/.test(text)) ds.push('vlees');
+		else if (/\b(zalm|tonijn|vis|kabeljauw|garnal|mosselen|makreel|pangasius|tilapia|ansjovis)/.test(text)) ds.push('vis');
+		if (ds.length === 0) return null;
 		return strictestDiet(ds);
+	}
+	isVeg(r: Recipe) {
+		const d = this.dietOf(r);
+		return d === 'vegan' || d === 'vega';
 	}
 	plan(date: string, meal: MealPlan['meal'] = 'diner') {
 		return this.plans.find((p) => p.date === date && p.meal === meal);
@@ -167,6 +179,107 @@ class Kitchen {
 	}
 	lastCooked(rid: string) {
 		return this.plans.filter((p) => p.recipe_id === rid && p.date <= todayISO()).map((p) => p.date).sort().pop() ?? null;
+	}
+
+	// ---------- slim plannen ----------
+
+	get prefs() {
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, ...(this.settings ?? {}) };
+	}
+
+	/** Producten die binnen twee dagen over datum gaan en nog niet in een planning zitten. */
+	useFirst(): { product_id: string; expires: string }[] {
+		const planned = new Set<string>();
+		const today = todayISO();
+		for (const p of this.plans) {
+			if (p.kind !== 'recept' || !p.recipe_id || p.cooked_at || p.date < today || p.date > addDaysISO(today, 2)) continue;
+			for (const n of this.needs(p.recipe_id, this.portions(p)).needs) planned.add(n.product_id);
+		}
+		const out: { product_id: string; expires: string }[] = [];
+		for (const prod of pantry.products) {
+			const e = pantry.nextExpiry(prod.id);
+			if (e && daysUntil(e) <= 2 && daysUntil(e) >= -1 && pantry.stockOf(prod.id) > 0 && !planned.has(prod.id)) out.push({ product_id: prod.id, expires: e });
+		}
+		return out.sort((a, b) => a.expires.localeCompare(b.expires));
+	}
+
+	/** Waarom en hoe sterk een gerecht past op een dag. Hoger = beter. */
+	score(r: Recipe, date: string, extraPlanned: { date: string; recipe_id: string }[] = []) {
+		const reasons: string[] = [];
+		let s = 0;
+		const prefs = this.prefs;
+		const allPlans = [...this.plans.filter((p) => p.recipe_id).map((p) => ({ date: p.date, recipe_id: p.recipe_id! })), ...extraPlanned];
+		// Niet te vaak hetzelfde
+		const near = allPlans.filter((p) => p.recipe_id === r.id && Math.abs(daysUntil(p.date) - daysUntil(date)) < prefs.no_repeat_days);
+		if (near.length) s -= 20;
+		const last = allPlans.filter((p) => p.recipe_id === r.id && p.date < date).map((p) => p.date).sort().pop();
+		if (!last) { s += 2; } else if (daysUntil(date) - daysUntil(last) > 21) { s += 3; reasons.push('lang niet gegeten'); }
+		if (r.favorite) { s += 4; reasons.push('favoriet'); }
+		if (r.rating) s += r.rating - 3;
+		// Wat er in huis is
+		const { needs } = this.needs(r.id, r.servings);
+		if (needs.length) {
+			const have = needs.filter((n) => pantry.stockOf(n.product_id) + 1e-9 >= n.qty).length;
+			s += (have / needs.length) * 4;
+			if (have === needs.length) reasons.push('alles in huis');
+		}
+		// Eerst opmaken wat over datum gaat
+		const expiring = this.useFirst().map((x) => x.product_id);
+		const uses = needs.filter((n) => expiring.includes(n.product_id)).map((n) => pantry.product(n.product_id)?.name).filter(Boolean);
+		if (uses.length) { s += 6 * uses.length; reasons.push(`gebruikt ${uses.join(', ')}`); }
+		// Vega-doel voor de week van deze dag
+		const d = this.dietOf(r);
+		const weekStart = addDaysISO(date, -((new Date(date + 'T12:00:00').getDay() + 6) % 7));
+		const weekPlans = allPlans.filter((p) => p.date >= weekStart && p.date < addDaysISO(weekStart, 7));
+		const vegCount = weekPlans.filter((p) => { const rr = this.recipe(p.recipe_id); return rr && this.isVeg(rr); }).length;
+		if (d && (d === 'vegan' || d === 'vega') && vegCount < prefs.veg_target) { s += 4; reasons.push('vega-dag'); }
+		// Doordeweeks liever snel
+		const wd = new Date(date + 'T12:00:00').getDay();
+		if (prefs.quick_weekdays && wd >= 1 && wd <= 4 && r.prep_minutes) {
+			if (r.prep_minutes <= 30) { s += 2; reasons.push('snel klaar'); } else if (r.prep_minutes > 45) s -= 2;
+		}
+		return { score: s, reasons };
+	}
+
+	suggestions(date: string, extraPlanned: { date: string; recipe_id: string }[] = [], limit = 3) {
+		return this.recipes
+			.map((r) => ({ r, ...this.score(r, date, extraPlanned) }))
+			.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name))
+			.slice(0, limit);
+	}
+
+	/** Voorstellen voor alle lege dagen, zonder dubbele gerechten. */
+	fillWeek(dates: string[]) {
+		const extra: { date: string; recipe_id: string }[] = [];
+		const out: { date: string; recipe_id: string; reasons: string[] }[] = [];
+		for (const d of dates) {
+			if (this.plan(d) || d < todayISO()) continue;
+			const best = this.suggestions(d, extra, 8).find((x) => !extra.some((e) => e.recipe_id === x.r.id) && x.score > -10);
+			if (!best) continue;
+			extra.push({ date: d, recipe_id: best.r.id });
+			out.push({ date: d, recipe_id: best.r.id, reasons: best.reasons });
+		}
+		return out;
+	}
+
+	/** Wie heeft de afgelopen 30 dagen het minst gekookt? */
+	cookCounts() {
+		const since = addDaysISO(todayISO(), -30);
+		const counts = new Map(this.members.map((m) => [m.id, 0]));
+		for (const p of this.plans) if (p.date >= since && p.date <= todayISO()) for (const c of p.cooks) counts.set(c, (counts.get(c) ?? 0) + 1);
+		return counts;
+	}
+	fairCook(): HouseholdMember | null {
+		if (this.members.length < 2) return null;
+		const c = this.cookCounts();
+		return [...this.members].sort((a, b) => (c.get(a.id) ?? 0) - (c.get(b.id) ?? 0))[0] ?? null;
+	}
+
+	async saveSettings(s: Partial<HouseholdSettings>) {
+		const household_id = this.hh();
+		const { data, error } = await supabase!.from('household_settings').upsert({ ...this.prefs, ...s, household_id }).select().single();
+		if (error) throw error;
+		this.settings = data as HouseholdSettings;
 	}
 
 	// ---------- wijzigen ----------

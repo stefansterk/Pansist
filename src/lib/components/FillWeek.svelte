@@ -1,0 +1,79 @@
+<script lang="ts">
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { friendlyError } from '#lib/auth.svelte.js';
+	import { dietName } from '#lib/types.js';
+
+	let { dates, onDone }: { dates: string[]; onDone: () => void } = $props();
+
+	// svelte-ignore state_referenced_locally
+	let proposals = $state(kitchen.fillWeek(dates).map((p) => ({ ...p, keep: true })));
+	// svelte-ignore state_referenced_locally
+	const skipped = dates.filter((d) => d >= new Date().toISOString().slice(0, 10) && !kitchen.plan(d)).length - proposals.length;
+	let busy = $state(false);
+	let error = $state('');
+
+	const label = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'short' });
+
+	function swap(i: number) {
+		const others = proposals.filter((_, j) => j !== i).map((p) => ({ date: p.date, recipe_id: p.recipe_id }));
+		const current = proposals[i];
+		const options = kitchen.suggestions(current.date, others, 12).filter((x) => !others.some((o) => o.recipe_id === x.r.id));
+		const idx = options.findIndex((x) => x.r.id === current.recipe_id);
+		const next = options[(idx + 1) % options.length];
+		if (next) proposals[i] = { ...current, recipe_id: next.r.id, reasons: next.reasons, keep: true };
+	}
+
+	async function save() {
+		busy = true;
+		error = '';
+		try {
+			for (const p of proposals.filter((x) => x.keep)) await kitchen.savePlan({ date: p.date, kind: 'recept', recipe_id: p.recipe_id, cooks: [], eaters: null, guests: 0 });
+			onDone();
+		} catch (e) {
+			error = friendlyError(e);
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<div class="stack">
+	{#if proposals.length === 0}
+		<p style="margin: 0">{kitchen.recipes.length < 2 ? 'Voeg eerst een paar gerechten toe, dan kan Pansist voorstellen doen.' : 'Alle dagen zijn al gepland.'}</p>
+		<button class="btn" onclick={onDone}>Sluiten</button>
+	{:else}
+		<p class="sub" style="margin: 0">Voorstellen voor de lege dagen. Pansist let op wat je lang niet hebt gegeten, wat over datum gaat, wat in huis is en je vega-doel ({kitchen.prefs.veg_target} per week). Al geplande dagen blijven zoals ze zijn.</p>
+		{#if skipped > 0}<div class="note">Voor {skipped === 1 ? 'één dag' : `${skipped} dagen`} is er geen gerecht dat je niet al binnen {kitchen.prefs.no_repeat_days} dagen eet. Voeg meer gerechten toe of plan die zelf.</div>{/if}
+		<ul class="list">
+			{#each proposals as p, i (p.date)}
+				<li class={{ off: !p.keep }}>
+					<label class="keep"><input type="checkbox" bind:checked={p.keep} aria-label={`${label(p.date)} meenemen`} /></label>
+					<div class="txt">
+						<span class="day">{label(p.date)}</span>
+						<span class="name">{kitchen.recipe(p.recipe_id)?.name}</span>
+						<span class="why">{[kitchen.recipe(p.recipe_id) ? dietName(kitchen.dietOf(kitchen.recipe(p.recipe_id)!)) : '', ...p.reasons].filter(Boolean).join(' · ')}</span>
+					</div>
+					<button class="btn link" onclick={() => swap(i)}>Ander</button>
+				</li>
+			{/each}
+		</ul>
+		{#if error}<div class="error" role="alert">{error}</div>{/if}
+		<div class="two">
+			<button class="btn" onclick={onDone} disabled={busy}>Annuleren</button>
+			<button class="btn primary" onclick={save} disabled={busy || !proposals.some((p) => p.keep)}>{busy ? 'Opslaan…' : `${proposals.filter((p) => p.keep).length} dagen plannen`}</button>
+		</div>
+	{/if}
+</div>
+
+<style>
+	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+	.list li { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 8px 10px 4px; }
+	.list li.off { opacity: 0.5; }
+	.keep { width: 40px; display: grid; place-items: center; }
+	.keep input { width: 22px; height: 22px; accent-color: var(--green); }
+	.txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+	.day { font-size: 12px; color: var(--muted); text-transform: capitalize; }
+	.name { font-weight: 600; }
+	.why { font-size: 13px; color: var(--muted); }
+</style>

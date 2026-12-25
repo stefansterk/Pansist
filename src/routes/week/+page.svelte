@@ -11,6 +11,8 @@
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import DaySheet from '#lib/components/DaySheet.svelte';
+	import FillWeek from '#lib/components/FillWeek.svelte';
+	import { fmtDate } from '#lib/format.js';
 
 	$effect(() => {
 		if (auth.member) {
@@ -23,14 +25,17 @@
 	let dayOpen = $state(false);
 	let dayDate = $state('');
 	let preset = $state<string | null>(null);
+	let fillOpen = $state(false);
+	const useFirst = $derived(kitchen.loaded && pantry.loaded ? kitchen.useFirst() : []);
 
 	const planRecipe = $derived(page.url.searchParams.get('plan'));
 	const start = $derived(addDaysISO(todayISO(), offset * 7));
 	const dates = $derived(Array.from({ length: 7 }, (_, i) => addDaysISO(start, i)));
+	const emptyDays = $derived(dates.filter((d) => d >= todayISO() && !kitchen.plan(d)).length);
 	const checks = $derived(kitchen.loaded && pantry.loaded ? kitchen.checkDays(dates) : new Map());
 	const rows = $derived(dates.map((d) => { const p = kitchen.plan(d); return { d, p, r: p?.recipe_id ? kitchen.recipe(p.recipe_id) : undefined, c: checks.get(d) }; }));
 	const planned = $derived(dates.filter((d) => kitchen.plan(d)).length);
-	const veg = $derived(dates.filter((d) => { const p = kitchen.plan(d); const r = p?.recipe_id ? kitchen.recipe(p.recipe_id) : undefined; return r && ['vegan', 'vega'].includes(kitchen.dietOf(r)); }).length);
+	const veg = $derived(dates.filter((d) => { const p = kitchen.plan(d); const r = p?.recipe_id ? kitchen.recipe(p.recipe_id) : undefined; return r && kitchen.isVeg(r); }).length);
 
 	const weekday = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
 	const dayNum = (iso: string) => new Date(iso + 'T12:00:00').getDate();
@@ -78,6 +83,15 @@
 		<p class="sub">Laden…</p>
 	{:else}
 		{#if offset !== 0}<button class="btn link" onclick={() => (offset = 0)}>Terug naar vandaag</button>{/if}
+		{#if useFirst.length}
+			<div class="usefirst">
+				<strong>Eerst opmaken:</strong>
+				{useFirst.map((u) => `${pantry.product(u.product_id)?.name} (${fmtDate(u.expires)})`).join(', ')}
+			</div>
+		{/if}
+		{#if emptyDays > 0 && kitchen.recipes.length >= 2}
+			<button class="btn fill" onclick={() => (fillOpen = true)}>✨ Vul {emptyDays === 1 ? 'de lege dag' : `de ${emptyDays} lege dagen`} met voorstellen</button>
+		{/if}
 		<ol class="days">
 			{#each rows as { d, p, r, c } (d)}
 				<li>
@@ -93,7 +107,7 @@
 							{:else if p.kind === 'recept'}
 								<span class="name">{r?.name ?? 'Gerecht verwijderd'}</span>
 								<span class="meta">
-									{#if r}<span>{dietName(kitchen.dietOf(r))}</span>{/if}
+									{#if r && kitchen.dietOf(r)}<span>{dietName(kitchen.dietOf(r))}</span>{/if}
 									{#if r?.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 									<span>{kitchen.portions(p)} pers.</span>
 									{#if p.cooks.length}<span>🍳 {initials(p.cooks).join(', ')}</span>{/if}
@@ -124,6 +138,10 @@
 	{/if}
 </main>
 
+<Sheet bind:open={fillOpen} title="Week vullen">
+	<FillWeek {dates} onDone={() => (fillOpen = false)} />
+</Sheet>
+
 <Sheet bind:open={dayOpen} title={dayDate ? new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}>
 	{#key dayDate + (preset ?? '')}
 		<DaySheet date={dayDate} presetRecipe={preset} onDone={done} />
@@ -134,6 +152,9 @@
 	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 	.nav { display: flex; gap: 8px; }
 	.nav button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 22px; cursor: pointer; }
+	.usefirst { background: #fdf0d2; color: #8a5300; border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.45; }
+	@media (prefers-color-scheme: dark) { .usefirst { background: #3d3214; color: var(--yellow); } }
+	.fill { border-style: dashed; border-color: var(--green); color: var(--green-ink); }
 	.banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 	.days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 	.day { width: 100%; display: flex; gap: 14px; align-items: stretch; text-align: left; padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }

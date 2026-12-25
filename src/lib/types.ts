@@ -100,4 +100,12 @@ export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'l
 
 const DIET_RANK: Diet[] = ['vegan', 'vega', 'vis', 'vlees'];
 export const strictestDiet = (ds: Diet[]): Diet => ds.reduce<Diet>((a, d) => (DIET_RANK.indexOf(d) > DIET_RANK.indexOf(a) ? d : a), 'vegan');
-export const dietName = (d: Diet) => DIETS.find((x) => x.id === d)?.name ?? d;
+export const dietName = (d: Diet | null) => (d ? (DIETS.find((x) => x.id === d)?.name ?? d) : '');
+
+export type HouseholdSettings = {
+	household_id: string;
+	veg_target: number;
+	no_repeat_days: number;
+	dinner_time: string;
+	quick_weekdays: boolean;
+};

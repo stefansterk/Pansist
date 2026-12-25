@@ -3,7 +3,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { parseIngredient, matchProduct, fmtIngredientQty } from '#lib/ingredients.js';
-	import { DIETS, type Diet, type Recipe } from '#lib/types.js';
+	import { DIETS, type Diet, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
 	type Row = { key: number; text: string; product_id: string | null; touched: boolean };
 	type Init = Partial<Recipe> & { name: string; lines?: string[] };
@@ -20,6 +20,7 @@
 	let steps = $state(start.steps ?? '');
 	let source = $state(start.source_url ?? '');
 	let favorite = $state(start.favorite ?? false);
+	let mealType = $state<MealType>(start.meal_type ?? 'diner');
 
 	function rowFromText(text: string, product_id: string | null = null): Row {
 		const p = parseIngredient(text);
@@ -53,7 +54,7 @@
 					return { product_id: r.product_id, name: p.name.slice(0, 120), qty: p.qty, unit: p.unit };
 				});
 			const rec = await kitchen.saveRecipe(
-				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite },
+				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite, meal_type: mealType },
 				ings
 			);
 			onSaved(rec);
@@ -78,6 +79,12 @@
 		<div class="field">
 			<label for="rf-prep">Minuten</label>
 			<input id="rf-prep" class="input" type="number" inputmode="numeric" min="1" bind:value={prep} placeholder="—" />
+		</div>
+		<div class="field">
+			<label for="rf-type">Soort</label>
+			<select id="rf-type" class="input" bind:value={mealType}>
+				{#each MEAL_TYPES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+			</select>
 		</div>
 		<div class="field">
 			<label for="rf-diet">Dieet</label>

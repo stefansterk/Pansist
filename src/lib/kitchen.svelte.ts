@@ -262,6 +262,7 @@ class Kitchen {
 
 	suggestions(date: string, extraPlanned: { date: string; recipe_id: string }[] = [], limit = 3) {
 		return this.recipes
+			.filter((r) => (r.meal_type ?? 'diner') === 'diner')
 			.map((r) => ({ r, ...this.score(r, date, extraPlanned) }))
 			.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name))
 			.slice(0, limit);
@@ -341,6 +342,14 @@ class Kitchen {
 		const { error } = await supabase!.from('recipes').update({ favorite: !r.favorite }).eq('id', r.id);
 		if (error) throw error;
 		this.recipes = this.recipes.map((x) => (x.id === r.id ? { ...x, favorite: !r.favorite } : x));
+	}
+
+	async setRating(r: Recipe, n: number) {
+		this.hh();
+		const rating = r.rating === n ? null : n;
+		const { error } = await supabase!.from('recipes').update({ rating }).eq('id', r.id);
+		if (error) throw error;
+		this.recipes = this.recipes.map((x) => (x.id === r.id ? { ...x, rating } : x));
 	}
 
 	async deleteRecipe(id: string) {

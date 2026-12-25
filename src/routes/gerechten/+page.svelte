@@ -5,7 +5,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
-	import { dietName, type Diet, type Recipe } from '#lib/types.js';
+	import { dietName, MEAL_TYPES, type Diet, type MealType, type Recipe } from '#lib/types.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import { fmtEuro } from '#lib/format.js';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -21,6 +21,8 @@
 
 	let q = $state('');
 	let diet = $state<Diet | 'alle'>('alle');
+	let type = $state<MealType | 'alle'>('alle');
+	const typesUsed = $derived(MEAL_TYPES.filter((t) => kitchen.recipes.some((r) => (r.meal_type ?? 'diner') === t.id)));
 	let addOpen = $state(false);
 	let addMode = $state<'kies' | 'link' | 'form'>('kies');
 	let draft = $state<Partial<Recipe> & { name: string; lines?: string[] }>({ name: '' });
@@ -33,8 +35,8 @@
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const list = $derived(
 		kitchen.recipes
-			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietOf(r) === diet))
-			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name, 'nl'))
+			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietOf(r) === diet) && (type === 'alle' || (r.meal_type ?? 'diner') === type))
+			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name, 'nl'))
 			.map((r) => ({ r, d: kitchen.dietOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id) }))
 	);
 
@@ -94,6 +96,12 @@
 		</div>
 	{:else}
 		<input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" />
+		{#if typesUsed.length > 1}
+			<div class="seg" role="group" aria-label="Soort">
+				<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alles</button>
+				{#each typesUsed as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name}</button>{/each}
+			</div>
+		{/if}
 		<div class="chips" role="group" aria-label="Dieet">
 			{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
 				<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{label}</button>
@@ -105,6 +113,8 @@
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
 						<span class="meta">
+							{#if r.rating}<span class="rate" aria-label={`${r.rating} van 5 sterren`}>{'★'.repeat(r.rating)}</span>{/if}
+							{#if (r.meal_type ?? 'diner') !== 'diner'}<span>{MEAL_TYPES.find((t) => t.id === r.meal_type)?.name}</span>{/if}
 							{#if d}<span class={['diet', d]}>{dietName(d)}</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
@@ -166,4 +176,8 @@
 	.meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 	.diet { font-weight: 600; }
 	.diet.vegan, .diet.vega { color: var(--green); }
+	.rate { color: #e0a100; letter-spacing: -1px; }
+	.seg { display: flex; background: var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
+	.seg button { flex: 1; min-height: 36px; border: none; border-radius: 9px; background: none; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
+	.seg button.on { background: var(--surface, #fff); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 </style>

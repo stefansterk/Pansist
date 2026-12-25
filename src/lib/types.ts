@@ -67,8 +67,17 @@ export type Recipe = {
 	image_url: string | null;
 	favorite: boolean;
 	rating: number | null;
+	meal_type: MealType;
 	updated_at: string;
 };
+
+export type MealType = 'diner' | 'lunch' | 'ontbijt' | 'bakken';
+export const MEAL_TYPES: { id: MealType; name: string }[] = [
+	{ id: 'diner', name: 'Avondeten' },
+	{ id: 'lunch', name: 'Lunch' },
+	{ id: 'ontbijt', name: 'Ontbijt' },
+	{ id: 'bakken', name: 'Bakken' }
+];
 
 export type Ingredient = {
 	id: string;

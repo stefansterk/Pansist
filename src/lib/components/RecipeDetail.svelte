@@ -40,6 +40,12 @@
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}
 			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}>{r.favorite ? '★ Favoriet' : '☆ Favoriet'}</button>
 		</div>
+		<div class="stars" role="group" aria-label="Waardering">
+			<span class="sub" style="margin: 0">Hoe lekker?</span>
+			{#each [1, 2, 3, 4, 5] as n (n)}
+				<button class={{ on: (r.rating ?? 0) >= n }} onclick={() => kitchen.setRating(r, n)} aria-label={`${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={r.rating === n}>★</button>
+			{/each}
+		</div>
 
 		<section class="card">
 			<h3>Ingrediënten</h3>
@@ -87,4 +93,8 @@
 	.legend { font-size: 12px; color: var(--muted); margin: 8px 0 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 	.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
 	.warn { color: var(--danger) !important; }
+	.stars { display: flex; align-items: center; gap: 2px; }
+	.stars .sub { margin-right: 8px !important; }
+	.stars button { width: 36px; height: 36px; border: none; background: none; font-size: 24px; color: var(--line); cursor: pointer; padding: 0; }
+	.stars button.on { color: #e0a100; }
 </style>

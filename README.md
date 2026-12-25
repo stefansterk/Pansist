@@ -6,7 +6,7 @@ Voorraad, weekmenu en boodschappen voor je huishouden. Gebouwd met SvelteKit en 
 
 Fase 1: de basis van de app.
 
-- Inloggen met je e-mailadres en een code van 6 cijfers, zonder wachtwoord.
+- Inloggen met je e-mailadres en een code uit de mail, zonder wachtwoord.
 - Een huishouden aanmaken via een aanmaaklink van de beheerder.
 - Leden uitnodigen met een link die één keer werkt en 7 dagen geldig is.
 - Vijf tabbladen: Week, Lijst, Voorraad, Gerechten en Meer. De inhoud van de eerste vier volgt in latere fasen.

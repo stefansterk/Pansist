@@ -291,6 +291,13 @@ class Shopping {
 		if (!this.items.some((x) => x.id === data.id)) this.items = [...this.items, { ...(data as ShoppingItem), qty: data.qty === null ? null : Number(data.qty) }];
 	}
 
+	async moveManual(id: string, store_id: string | null) {
+		this.hh();
+		const { error } = await supabase!.from('shopping_items').update({ store_id }).eq('id', id);
+		if (error) throw error;
+		this.items = this.items.map((x) => (x.id === id ? { ...x, store_id } : x));
+	}
+
 	async removeManual(id: string) {
 		this.hh();
 		const { error } = await supabase!.from('shopping_items').delete().eq('id', id);

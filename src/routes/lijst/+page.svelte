@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
@@ -34,7 +35,7 @@
 	const storeTabs = $derived([
 		...pantry.stores.map((s) => ({ id: s.id, name: s.name, color: s.color, n: now.filter((l) => l.store_id === s.id).length })),
 		{ id: 'geen', name: 'Geen winkel', color: null, n: now.filter((l) => !l.store_id || !pantry.store(l.store_id)).length }
-	].filter((t) => t.n > 0 || t.id === store));
+	].filter((t) => t.id !== 'geen' || t.n > 0 || t.id === store));
 
 	const inStore = (l: Line) => store === 'alle' || (store === 'geen' ? !l.store_id || !pantry.store(l.store_id) : l.store_id === store);
 	const groups = $derived(
@@ -109,6 +110,13 @@
 		return run(l.key, () => shopping.check(l));
 	}
 
+	let menuFor = $state<string>('');
+	async function moveStore(l: Line, sid: string | null) {
+		menuFor = '';
+		if (l.manual) await run(l.key, () => shopping.moveManual(l.manual!.id, sid));
+		else if (l.product_id) await run(l.key, () => pantry.patchProduct(l.product_id!, { store_id: sid }));
+	}
+
 	let priceFor = $state<string>('');
 	let priceText = $state('');
 	async function savePaid(item: ShoppingItem) {
@@ -127,7 +135,7 @@
 <main class="page stack">
 	<div>
 		<h1>Boodschappen</h1>
-		<div class="sub">{ready ? `${now.length} op de lijst${later.length ? ` · ${later.length} voor later` : ''}` : (auth.household?.name ?? '')}</div>
+		<div class="sub">{ready ? `${now.length} op de lijst${later.length ? ` · ${later.length} voor later` : ''}${total > 0 ? ` · ± ${fmtEuro(total)}` : ''}` : (auth.household?.name ?? '')}</div>
 	</div>
 
 	{#if !shopping.online}
@@ -142,7 +150,7 @@
 		<p class="sub">Laden…</p>
 	{:else}
 		<form class="addrow" onsubmit={add}>
-			<input class="input" placeholder="Iets toevoegen" bind:value={text} aria-label="Iets toevoegen aan de lijst" autocomplete="off" />
+			<input class="input" placeholder={activeStore ? `Toevoegen aan ${activeStore.name}` : 'Iets toevoegen'} bind:value={text} aria-label="Iets toevoegen aan de lijst" autocomplete="off" />
 			<button class="btn primary" disabled={busy === 'add' || !text.trim()}>Voeg toe</button>
 		</form>
 		{#if suggestions.length}
@@ -153,7 +161,7 @@
 			</div>
 		{/if}
 
-		{#if storeTabs.length > 1 || store !== 'alle'}
+		{#if pantry.stores.length}
 			<div class="chips" role="tablist" aria-label="Winkel">
 				<button role="tab" aria-selected={store === 'alle'} class={{ on: store === 'alle' }} onclick={() => (store = 'alle')}>Alle ({now.length})</button>
 				{#each storeTabs as t (t.id)}
@@ -212,10 +220,19 @@
 								{/if}
 							</div>
 							{#if costOf(l) !== null}<span class="cost">{fmtEuro(costOf(l)!)}</span>{/if}
-							{#if l.manual}
-								<button class="x" onclick={() => run(l.key, () => shopping.removeManual(l.manual!.id))} aria-label={`${l.name} van de lijst halen`}>×</button>
-							{/if}
+							<button class="x" onclick={() => (menuFor = menuFor === l.key ? '' : l.key)} aria-label={`Meer voor ${l.name}`} aria-expanded={menuFor === l.key}>⋯</button>
 						</li>
+						{#if menuFor === l.key}
+							<li class="menu">
+								<span class="sub" style="margin: 0">{l.manual ? 'Halen bij' : 'Vaste winkel'}:</span>
+								{#each pantry.stores as st (st.id)}
+									<button class={{ on: l.store_id === st.id }} onclick={() => moveStore(l, st.id)}>{st.name}</button>
+								{/each}
+								<button class={{ on: !l.store_id }} onclick={() => moveStore(l, null)}>Geen</button>
+								{#if l.manual}<button class="rm" onclick={() => { menuFor = ''; run(l.key, () => shopping.removeManual(l.manual!.id)); }}>Van de lijst halen</button>{/if}
+								{#if !l.manual && l.product_id}<a class="rm" href={resolve('/voorraad')}>Minimum aanpassen bij Voorraad</a>{/if}
+							</li>
+						{/if}
 					{/each}
 				</ul>
 			</section>
@@ -316,6 +333,11 @@
 	.txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
 	.name { font-weight: 600; }
 	.meta { font-size: 13px; color: var(--muted); }
+	.menu { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 8px 12px 52px !important; min-height: 0 !important; border-top: none !important; }
+	.menu button, .menu a { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+	.menu button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
+	.menu .rm { color: var(--danger); border-color: transparent; background: none; }
+	.menu a.rm { color: var(--green); }
 	.x { width: 40px; height: 40px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 	.toggle { border: none; background: none; color: var(--ink); font-weight: 600; font-size: 15px; text-align: left; padding: 8px 0; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
 	.cost { font-size: 14px; font-weight: 600; color: var(--muted); padding: 0 4px; white-space: nowrap; }

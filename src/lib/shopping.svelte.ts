@@ -1,0 +1,340 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from './supabase';
+import { auth } from './auth.svelte';
+import { pantry } from './pantry.svelte';
+import { kitchen } from './kitchen.svelte';
+import { addDaysISO, daysUntil, todayISO } from './format';
+import { readSnapshot, saveSnapshot } from './snapshot';
+
+export type ShoppingItem = {
+	id: string;
+	household_id: string;
+	product_id: string | null;
+	name: string;
+	qty: number | null;
+	unit: string | null;
+	store_id: string | null;
+	source: 'handmatig' | 'auto';
+	checked_at: string | null;
+	checked_by: string | null;
+	created_at: string;
+};
+
+/** Een regel op de lijst: automatisch berekend of handmatig toegevoegd. */
+export type Line = {
+	key: string;
+	product_id: string | null;
+	name: string;
+	qty: number | null; // in de eenheid van het product (of vrije eenheid bij handmatig)
+	unit: string | null;
+	store_id: string | null;
+	category: string;
+	reasons: string[];
+	later: string | null; // vanaf deze datum kopen (verse producten voor later in de week)
+	manual: ShoppingItem | null;
+};
+
+type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; at: string };
+
+const HORIZON = 7;
+
+class Shopping {
+	loaded = $state(false);
+	items = $state<ShoppingItem[]>([]);
+	pending = $state<Pending[]>([]);
+	online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
+	private channel: RealtimeChannel | null = null;
+	private household = '';
+
+	constructor() {
+		if (typeof window !== 'undefined') {
+			window.addEventListener('online', () => { this.online = true; this.flush(); });
+			window.addEventListener('offline', () => (this.online = false));
+		}
+	}
+
+	async load() {
+		const hh = auth.member?.household_id;
+		if (!supabase || !hh) return;
+		if (this.household === hh && this.loaded) return;
+		this.household = hh;
+		this.pending = this.readPending();
+		const since = new Date(Date.now() - 36 * 3600000).toISOString();
+		const { data, error } = await supabase.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at');
+		if (error) {
+			const snap = readSnapshot<ShoppingItem[]>('shopping', hh);
+			this.items = snap?.data ?? [];
+			this.loaded = true;
+			this.household = '';
+			return;
+		}
+		this.items = (data as ShoppingItem[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
+		this.loaded = true;
+		this.snapshot();
+		this.subscribe(hh);
+		this.flush();
+	}
+
+	private subscribe(hh: string) {
+		if (!supabase) return;
+		this.channel?.unsubscribe();
+		this.channel = supabase
+			.channel(`shopping-${hh}`)
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_items', filter: `household_id=eq.${hh}` }, (ev) => {
+				if (ev.eventType === 'DELETE') this.items = this.items.filter((x) => x.id !== (ev.old as ShoppingItem).id);
+				else {
+					const row = { ...(ev.new as ShoppingItem), qty: (ev.new as ShoppingItem).qty === null ? null : Number((ev.new as ShoppingItem).qty) };
+					this.items = this.items.some((x) => x.id === row.id) ? this.items.map((x) => (x.id === row.id ? row : x)) : [...this.items, row];
+				}
+			})
+			.subscribe();
+	}
+
+	snapshot() {
+		const hh = auth.member?.household_id;
+		if (hh) saveSnapshot('shopping', hh, this.items);
+	}
+
+	reset() {
+		this.channel?.unsubscribe();
+		this.channel = null;
+		this.loaded = false;
+		this.household = '';
+		this.items = [];
+	}
+
+	// ---------- de lijst berekenen ----------
+
+	/** Alle open regels: wat de weekplanning en de minimale voorraad vragen, plus handmatige items. */
+	get lines(): Line[] {
+		const today = todayISO();
+		const end = addDaysISO(today, HORIZON);
+		const pendingBuys = new Map<string, number>();
+		for (const p of this.pending) if (p.kind === 'buy' && p.line) pendingBuys.set(p.line.product_id, (pendingBuys.get(p.line.product_id) ?? 0) + p.line.qty);
+		const pendingChecks = new Set(this.pending.filter((p) => p.kind === 'check').map((p) => p.itemId));
+		const openManual = this.items.filter((i) => !i.checked_at && !pendingChecks.has(i.id));
+
+		// Behoefte per product per dag uit de planning
+		const perProduct = new Map<string, { date: string; qty: number; why: string }[]>();
+		for (const plan of kitchen.plans) {
+			if (plan.meal !== 'diner' || plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.date < today || plan.date >= end) continue;
+			const r = kitchen.recipe(plan.recipe_id);
+			const wd = plan.date === today ? 'vandaag' : new Date(plan.date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
+			for (const n of kitchen.needs(plan.recipe_id, kitchen.portions(plan)).needs) {
+				const list = perProduct.get(n.product_id) ?? [];
+				list.push({ date: plan.date, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}` });
+				perProduct.set(n.product_id, list);
+			}
+		}
+
+		const out: Line[] = [];
+		for (const p of pantry.products) {
+			const manualQty = openManual.filter((i) => i.product_id === p.id).reduce((s, i) => s + (i.qty ?? p.pack), 0);
+			let running = pantry.stockOf(p.id) + manualQty + (pendingBuys.get(p.id) ?? 0);
+			const shelf = pantry.shelfDays(p);
+			let now = 0;
+			let later = 0;
+			let laterFrom: string | null = null;
+			const reasons: string[] = [];
+			const laterReasons: string[] = [];
+			for (const d of (perProduct.get(p.id) ?? []).sort((a, b) => a.date.localeCompare(b.date))) {
+				if (running + 1e-9 >= d.qty) {
+					running -= d.qty;
+					continue;
+				}
+				const short = d.qty - Math.max(0, running);
+				running = 0;
+				if (shelf && daysUntil(d.date) >= shelf) {
+					later += short;
+					laterFrom = laterFrom ?? addDaysISO(d.date, -Math.min(2, shelf - 1));
+					laterReasons.push(d.why);
+				} else {
+					now += short;
+					reasons.push(d.why);
+				}
+			}
+			if (p.min_qty > 0 && running + 1e-9 < p.min_qty) {
+				now += p.min_qty - Math.max(0, running);
+				reasons.push(running <= 0 ? 'op' : 'bijna op');
+			}
+			const round = (q: number) => Math.ceil(q / p.pack - 1e-9) * p.pack;
+			if (now > 1e-9) out.push({ key: `auto-${p.id}`, product_id: p.id, name: p.name, qty: round(now), unit: p.unit, store_id: p.store_id, category: p.category, reasons, later: null, manual: null });
+			if (later > 1e-9) out.push({ key: `later-${p.id}`, product_id: p.id, name: p.name, qty: round(later), unit: p.unit, store_id: p.store_id, category: p.category, reasons: laterReasons, later: laterFrom, manual: null });
+		}
+		for (const i of openManual) {
+			const p = i.product_id ? pantry.product(i.product_id) : undefined;
+			out.push({ key: `m-${i.id}`, product_id: i.product_id, name: p?.name ?? i.name, qty: i.qty ?? (p ? p.pack : null), unit: p ? p.unit : i.unit, store_id: i.store_id ?? p?.store_id ?? null, category: p?.category ?? 'overig', reasons: ['zelf toegevoegd'], later: null, manual: i });
+		}
+		return out;
+	}
+
+	/** Afgevinkt in de afgelopen uren, met de mogelijkheid om terug te zetten. */
+	get done(): { item: ShoppingItem; pending: boolean }[] {
+		const unchecks = new Set(this.pending.filter((p) => p.kind === 'uncheck').map((p) => p.itemId));
+		const list = this.items.filter((i) => i.checked_at && !unchecks.has(i.id)).map((item) => ({ item, pending: false }));
+		for (const p of this.pending) {
+			if (p.kind === 'buy' && p.line) list.push({ item: { id: p.id, household_id: '', product_id: p.line.product_id, name: p.line.name, qty: p.line.qty, unit: null, store_id: p.line.store_id, source: 'auto', checked_at: p.at, checked_by: null, created_at: p.at }, pending: true });
+			if (p.kind === 'check') {
+				const it = this.items.find((x) => x.id === p.itemId);
+				if (it && !it.checked_at) list.push({ item: { ...it, checked_at: p.at }, pending: true });
+			}
+		}
+		return list.sort((a, b) => (b.item.checked_at ?? '').localeCompare(a.item.checked_at ?? ''));
+	}
+
+	// ---------- acties ----------
+
+	private hh() {
+		const h = auth.member?.household_id;
+		if (!supabase || !h) throw new Error('Niet ingelogd.');
+		return h;
+	}
+
+	async addManual(name: string, product_id: string | null, qty: number | null, store_id: string | null) {
+		const household_id = this.hh();
+		const p = product_id ? pantry.product(product_id) : undefined;
+		const { data, error } = await supabase!
+			.from('shopping_items')
+			.insert({ household_id, product_id, name: (p?.name ?? name).trim().slice(0, 80), qty, unit: p ? p.unit : null, store_id: store_id ?? p?.store_id ?? null, source: 'handmatig', added_by: auth.session?.user.id })
+			.select()
+			.single();
+		if (error) throw error;
+		if (!this.items.some((x) => x.id === data.id)) this.items = [...this.items, { ...(data as ShoppingItem), qty: data.qty === null ? null : Number(data.qty) }];
+	}
+
+	async removeManual(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('shopping_items').delete().eq('id', id);
+		if (error) throw error;
+		this.items = this.items.filter((x) => x.id !== id);
+	}
+
+	/** Afvinken: het gekochte gaat meteen in de voorraad. Zonder internet wordt het bewaard en later verwerkt. */
+	async check(line: Line) {
+		const at = new Date().toISOString();
+		if (line.manual && !line.product_id) {
+			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, at });
+			return this.doCheckManual(line.manual.id, null, null);
+		}
+		const qty = line.qty ?? pantry.product(line.product_id!)?.pack ?? 1;
+		if (line.manual) {
+			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, at });
+			return this.doCheckManual(line.manual.id, line.product_id, qty);
+		}
+		const l = { product_id: line.product_id!, qty, name: line.name, store_id: line.store_id };
+		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at });
+		return this.doBuy(l);
+	}
+
+	async uncheck(item: ShoppingItem, isPending: boolean) {
+		if (isPending) {
+			this.pending = this.pending.filter((p) => p.id !== item.id && p.itemId !== item.id);
+			return this.savePending();
+		}
+		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'uncheck', itemId: item.id, at: new Date().toISOString() });
+		return this.doUncheck(item);
+	}
+
+	private async doBuy(l: { product_id: string; qty: number; name: string; store_id: string | null }) {
+		const household_id = this.hh();
+		const p = pantry.product(l.product_id);
+		if (!p) return;
+		await pantry.add(p.id, l.qty, pantry.defaultExpiry(p));
+		const { data, error } = await supabase!
+			.from('shopping_items')
+			.insert({ household_id, product_id: p.id, name: p.name, qty: l.qty, unit: p.unit, store_id: l.store_id, source: 'auto', added_by: auth.session?.user.id, checked_at: new Date().toISOString(), checked_by: auth.session?.user.id })
+			.select()
+			.single();
+		if (error) throw error;
+		if (!this.items.some((x) => x.id === data.id)) this.items = [...this.items, { ...(data as ShoppingItem), qty: Number(data.qty) }];
+	}
+
+	private async doCheckManual(id: string, product_id: string | null, qty: number | null) {
+		this.hh();
+		if (product_id && qty) {
+			const p = pantry.product(product_id);
+			if (p) await pantry.add(p.id, qty, pantry.defaultExpiry(p));
+		}
+		const now = new Date().toISOString();
+		const { error } = await supabase!.from('shopping_items').update({ checked_at: now, checked_by: auth.session?.user.id }).eq('id', id);
+		if (error) throw error;
+		this.items = this.items.map((x) => (x.id === id ? { ...x, checked_at: now } : x));
+	}
+
+	private async doUncheck(item: ShoppingItem) {
+		this.hh();
+		if (item.product_id && item.qty) await pantry.use(item.product_id, Math.min(item.qty, pantry.stockOf(item.product_id)));
+		if (item.source === 'auto') {
+			const { error } = await supabase!.from('shopping_items').delete().eq('id', item.id);
+			if (error) throw error;
+			this.items = this.items.filter((x) => x.id !== item.id);
+		} else {
+			const { error } = await supabase!.from('shopping_items').update({ checked_at: null, checked_by: null }).eq('id', item.id);
+			if (error) throw error;
+			this.items = this.items.map((x) => (x.id === item.id ? { ...x, checked_at: null } : x));
+		}
+	}
+
+	async clearDone() {
+		this.hh();
+		const ids = this.items.filter((i) => i.checked_at).map((i) => i.id);
+		if (!ids.length) return;
+		const { error } = await supabase!.from('shopping_items').delete().in('id', ids);
+		if (error) throw error;
+		this.items = this.items.filter((i) => !i.checked_at);
+	}
+
+	// ---------- zonder internet ----------
+
+	private queue(p: Pending) {
+		this.pending = [...this.pending, p];
+		this.savePending();
+	}
+	private pendingKey() {
+		return `pansist:pending:${auth.member?.household_id ?? ''}`;
+	}
+	private readPending(): Pending[] {
+		try {
+			return JSON.parse(localStorage.getItem(this.pendingKey()) ?? '[]');
+		} catch {
+			return [];
+		}
+	}
+	private savePending() {
+		try {
+			localStorage.setItem(this.pendingKey(), JSON.stringify(this.pending));
+		} catch {
+			/* niets */
+		}
+	}
+	private flushing = false;
+	async flush() {
+		if (this.flushing || !this.online || !this.pending.length || !auth.member) return;
+		this.flushing = true;
+		try {
+			while (this.pending.length) {
+				const p = this.pending[0];
+				if (p.kind === 'buy' && p.line) await this.doBuy(p.line);
+				if (p.kind === 'check' && p.itemId) {
+					const it = this.items.find((x) => x.id === p.itemId);
+					if (it && !it.checked_at) {
+						const prod = it.product_id ? pantry.product(it.product_id) : undefined;
+						await this.doCheckManual(it.id, prod?.id ?? null, prod ? (it.qty ?? prod.pack) : null);
+					}
+				}
+				if (p.kind === 'uncheck' && p.itemId) {
+					const it = this.items.find((x) => x.id === p.itemId);
+					if (it?.checked_at) await this.doUncheck(it);
+				}
+				this.pending = this.pending.slice(1);
+				this.savePending();
+			}
+		} catch {
+			/* volgende keer opnieuw */
+		} finally {
+			this.flushing = false;
+		}
+	}
+}
+
+export const shopping = new Shopping();

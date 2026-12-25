@@ -4,6 +4,7 @@ import { auth } from './auth.svelte';
 import type { Batch, Product, Store } from './types';
 import { CATEGORIES } from './types';
 import { addDaysISO, daysUntil, todayISO } from './format';
+import { readSnapshot, saveSnapshot } from './snapshot';
 
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
 
@@ -29,14 +30,24 @@ class Pantry {
 		]);
 		const err = s.error ?? p.error ?? b.error;
 		if (err) {
-			this.error = err.message;
+			const snap = readSnapshot<{ stores: Store[]; products: Product[]; batches: Batch[] }>('pantry', hh);
+			if (!snap) {
+				this.error = err.message;
+				this.household = '';
+				return;
+			}
+			this.stores = snap.data.stores;
+			this.products = snap.data.products;
+			this.batches = snap.data.batches;
+			this.loaded = true;
+			this.household = '';
 			return;
 		}
 		this.stores = s.data as Store[];
-		this.products = p.data as Product[];
+		this.products = (p.data as Product[]).map((x) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) }));
 		this.batches = (b.data as Batch[]).map((x) => ({ ...x, qty: Number(x.qty) }));
-		this.products.forEach((x) => { x.pack = Number(x.pack); x.min_qty = Number(x.min_qty); });
 		this.loaded = true;
+		this.snapshot();
 		this.subscribe(hh);
 	}
 
@@ -63,6 +74,10 @@ class Pantry {
 				(this.batches = apply(this.batches, ev, (x: Batch) => ({ ...x, qty: Number(x.qty) })))
 			)
 			.subscribe();
+	}
+
+	snapshot() {
+		if (this.household) saveSnapshot('pantry', this.household, { stores: this.stores, products: this.products, batches: this.batches });
 	}
 
 	reset() {

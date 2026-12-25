@@ -7,6 +7,9 @@
 	import { auth } from '#lib/auth.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import TabBar from '#lib/components/TabBar.svelte';
+	import { pantry } from '#lib/pantry.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { shopping } from '#lib/shopping.svelte.js';
 	import Logo from '#lib/components/Logo.svelte';
 
 	let { children } = $props();
@@ -16,7 +19,19 @@
 	const isOpen = $derived(open.some((p) => page.url.pathname.startsWith(p)));
 	const inApp = $derived(!isOpen);
 
-	onMount(() => auth.init());
+	onMount(() => {
+		auth.init();
+		// Bij wegklikken de laatste stand bewaren, voor gebruik zonder internet.
+		const save = () => {
+			if (document.visibilityState === 'hidden') {
+				pantry.snapshot();
+				kitchen.snapshot();
+				shopping.snapshot();
+			}
+		};
+		document.addEventListener('visibilitychange', save);
+		return () => document.removeEventListener('visibilitychange', save);
+	});
 
 	$effect(() => {
 		if (!auth.ready || !isConfigured || isOpen) return;

@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { shopping } from '#lib/shopping.svelte.js';
+	import { pantry } from '#lib/pantry.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	const listCount = $derived(pantry.loaded && kitchen.loaded && shopping.loaded ? shopping.lines.filter((l) => !l.later).length : 0);
 
 	const tabs = [
 		{ href: '/week', label: 'Week', icon: 'M4 7h16M4 7v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v1M8 3v4M16 3v4' },
@@ -17,6 +21,7 @@
 		<a href={resolve(t.href)} aria-current={isActive(t.href) ? 'page' : undefined} class={{ active: isActive(t.href) }}>
 			<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d={t.icon} /></svg>
 			<span>{t.label}</span>
+			{#if t.href === '/lijst' && listCount > 0}<span class="badge" aria-label={`${listCount} op de lijst`}>{listCount}</span>{/if}
 		</a>
 	{/each}
 </nav>
@@ -36,4 +41,6 @@
 		color: var(--muted); text-decoration: none; font-size: 12px; font-weight: 500;
 	}
 	a.active { color: var(--green); font-weight: 600; }
+	a { position: relative; }
+	.badge { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e08a3c; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
 </style>

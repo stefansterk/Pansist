@@ -23,7 +23,7 @@
 		try {
 			const { BarcodeDetector, prepareZXingModule } = await import('barcode-detector/ponyfill');
 			prepareZXingModule({
-				overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? asset('/zxing/zxing_reader.wasm' as Parameters<typeof asset>[0]) : prefix + path) }
+				overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? asset('zxing/zxing_reader.wasm' as Parameters<typeof asset>[0]) : prefix + path) }
 			});
 			const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
 			stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });

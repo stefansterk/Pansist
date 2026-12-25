@@ -4,6 +4,7 @@ import { auth } from './auth.svelte';
 import { pantry } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
+import { readSnapshot, saveSnapshot } from './snapshot';
 import { strictestDiet, type Diet, type HouseholdMember, type Ingredient, type MealPlan, type Recipe } from './types';
 
 export type Need = { product_id: string; qty: number };
@@ -34,7 +35,14 @@ class Kitchen {
 		]);
 		const err = r.error ?? i.error ?? p.error ?? m.error;
 		if (err) {
-			this.error = err.message;
+			const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[] }>('kitchen', hh);
+			this.household = '';
+			if (!snap) {
+				this.error = err.message;
+				return;
+			}
+			Object.assign(this, snap.data);
+			this.loaded = true;
 			return;
 		}
 		this.recipes = r.data as Recipe[];
@@ -42,6 +50,7 @@ class Kitchen {
 		this.plans = p.data as MealPlan[];
 		this.members = m.data as HouseholdMember[];
 		this.loaded = true;
+		this.snapshot();
 		this.subscribe(hh);
 	}
 
@@ -66,6 +75,10 @@ class Kitchen {
 			)
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans', filter }, (ev) => (this.plans = apply(this.plans, ev)))
 			.subscribe();
+	}
+
+	snapshot() {
+		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.recipes, ingredients: this.ingredients, plans: this.plans, members: this.members });
 	}
 
 	reset() {

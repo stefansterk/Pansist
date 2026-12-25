@@ -19,7 +19,7 @@
 			<a class="btn primary block" href={resolve('/week')}>Bekijk de app</a>
 		{/if}
 	</div>
-	<p class="sub center">Nog geen account? Je hebt een uitnodiging nodig van iemand uit je huishouden.</p>
+	<p class="sub center">Nog geen account? Je hebt een uitnodiging nodig van iemand uit je huishouden.<br /><a href={resolve('/privacy')}>Privacyverklaring</a></p>
 </main>
 
 <style>

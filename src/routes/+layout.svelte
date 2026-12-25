@@ -12,7 +12,7 @@
 	let { children } = $props();
 
 	// Pagina's die je zonder huishouden mag zien.
-	const open = ['/login', '/start', '/doe-mee'].map((p) => resolve(p as '/login'));
+	const open = ['/login', '/start', '/doe-mee', '/privacy'].map((p) => resolve(p as '/login'));
 	const isOpen = $derived(open.some((p) => page.url.pathname.startsWith(p)));
 	const inApp = $derived(!isOpen);
 

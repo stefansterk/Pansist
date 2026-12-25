@@ -4,38 +4,94 @@
 	import { auth, friendlyError, type Member } from '#lib/auth.svelte.js';
 	import { supabase, isConfigured } from '#lib/supabase.js';
 	import Logo from '#lib/components/Logo.svelte';
+	import Confirm from '#lib/components/Confirm.svelte';
 
-	let members = $state<Pick<Member, 'id' | 'name' | 'role'>[]>([]);
+	type Row = Pick<Member, 'id' | 'name' | 'role'>;
+	let members = $state<Row[]>([]);
 	let inviteLink = $state('');
 	let copied = $state(false);
 	let busy = $state(false);
 	let error = $state('');
+	let notice = $state('');
+
+	const isAdmin = $derived(auth.member?.role === 'beheerder');
+	const others = $derived(members.filter((m) => m.id !== auth.member?.id));
+
+	// Bewerken van namen
+	let editing = $state<'' | 'me' | 'household'>('');
+	let draft = $state('');
+
+	// Bevestigingen
+	let confirm = $state<{ kind: '' | 'remove' | 'admin' | 'leave' | 'delete'; member?: Row }>({ kind: '' });
+	let confirmOpen = $state(false);
+
+	async function loadMembers() {
+		if (!supabase || !auth.member) return;
+		const { data } = await supabase
+			.from('members')
+			.select('id, name, role')
+			.eq('household_id', auth.member.household_id)
+			.order('created_at');
+		members = (data as Row[] | null) ?? [];
+	}
 
 	$effect(() => {
-		if (supabase && auth.member) {
-			supabase
-				.from('members')
-				.select('id, name, role')
-				.eq('household_id', auth.member.household_id)
-				.order('created_at')
-				.then(({ data }: { data: Pick<Member, 'id' | 'name' | 'role'>[] | null }) => (members = data ?? []));
-		}
+		if (auth.member) loadMembers();
 	});
 
-	async function makeInvite() {
-		if (!supabase) return;
+	function rpcError(e: unknown) {
+		const m = friendlyError(e);
+		if (/not_admin/.test(m)) return 'Alleen de beheerder kan dit doen.';
+		if (/member_not_found/.test(m)) return 'Dit lid bestaat niet meer. Ververs de pagina.';
+		return m;
+	}
+
+	async function run(fn: () => Promise<unknown>, done?: string) {
 		busy = true;
 		error = '';
+		notice = '';
 		try {
-			const { data, error: err } = await supabase.rpc('create_member_invite');
-			if (err) throw err;
-			inviteLink = `${location.origin}${resolve('/doe-mee')}?code=${encodeURIComponent(data as string)}`;
-			copied = false;
+			await fn();
+			if (done) notice = done;
 		} catch (e) {
-			error = friendlyError(e);
+			error = rpcError(e);
+			throw new Error(error);
 		} finally {
 			busy = false;
 		}
+	}
+
+	function startEdit(what: 'me' | 'household') {
+		editing = what;
+		draft = what === 'me' ? (auth.member?.name ?? '') : (auth.household?.name ?? '');
+	}
+
+	async function saveEdit(e: SubmitEvent) {
+		e.preventDefault();
+		const name = draft.trim();
+		if (!supabase || !name) return;
+		const what = editing;
+		await run(async () => {
+			const q =
+				what === 'me'
+					? supabase!.from('members').update({ name }).eq('id', auth.member!.id)
+					: supabase!.from('households').update({ name }).eq('id', auth.member!.household_id);
+			const { error: err } = await q;
+			if (err) throw err;
+			await auth.loadMembership();
+			await loadMembers();
+			editing = '';
+		}).catch(() => {});
+	}
+
+	async function makeInvite() {
+		if (!supabase) return;
+		await run(async () => {
+			const { data, error: err } = await supabase!.rpc('create_member_invite');
+			if (err) throw err;
+			inviteLink = `${location.origin}${resolve('/doe-mee')}?code=${encodeURIComponent(data as string)}`;
+			copied = false;
+		}).catch(() => {});
 	}
 
 	async function share() {
@@ -49,6 +105,58 @@
 		}
 		await navigator.clipboard.writeText(inviteLink);
 		copied = true;
+	}
+
+	async function download() {
+		if (!supabase) return;
+		await run(async () => {
+			const { data, error: err } = await supabase!.rpc('export_my_data');
+			if (err) throw err;
+			const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+			const a = document.createElement('a');
+			a.href = URL.createObjectURL(blob);
+			a.download = `pansist-gegevens-${new Date().toISOString().slice(0, 10)}.json`;
+			a.click();
+			URL.revokeObjectURL(a.href);
+		}, 'Je gegevens zijn gedownload.').catch(() => {});
+	}
+
+	function ask(kind: 'remove' | 'admin' | 'leave' | 'delete', member?: Row) {
+		confirm = { kind, member };
+		confirmOpen = true;
+	}
+
+	const confirmText = $derived.by(() => {
+		const n = confirm.member?.name ?? '';
+		const alone = others.length === 0;
+		switch (confirm.kind) {
+			case 'remove':
+				return { title: `${n} verwijderen?`, text: `${n} kan daarna niet meer bij ${auth.household?.name}. Met een nieuwe uitnodiging kan ${n} later weer meedoen.`, label: 'Verwijderen', danger: true, word: '' };
+			case 'admin':
+				return { title: `${n} beheerder maken?`, text: `${n} wordt beheerder en jij wordt een gewoon lid. Er is altijd één beheerder.`, label: 'Beheerder maken', danger: false, word: '' };
+			case 'leave':
+				return alone
+					? { title: 'Huishouden verlaten?', text: `Je bent het laatste lid. Als je vertrekt, wordt ${auth.household?.name} met alle gegevens verwijderd. Dit kan niet ongedaan worden gemaakt.`, label: 'Verlaten en verwijderen', danger: true, word: 'verlaat' }
+					: { title: 'Huishouden verlaten?', text: `Je kunt daarna niet meer bij ${auth.household?.name}.${isAdmin ? ' Het langst aanwezige lid wordt beheerder.' : ''} Met een nieuwe uitnodiging kun je later weer meedoen.`, label: 'Verlaten', danger: true, word: '' };
+			case 'delete':
+				return { title: 'Account verwijderen?', text: `Je account en je e-mailadres worden verwijderd.${alone ? ` Omdat je het laatste lid bent, wordt ook ${auth.household?.name ?? 'je huishouden'} verwijderd.` : ''} Dit kan niet ongedaan worden gemaakt.`, label: 'Account verwijderen', danger: true, word: 'verwijder' };
+			default:
+				return { title: '', text: '', label: '', danger: false, word: '' };
+		}
+	});
+
+	async function doConfirm() {
+		if (!supabase) return;
+		const k = confirm.kind;
+		const m = confirm.member;
+		if (k === 'remove' && m) await run(async () => { const { error: e } = await supabase!.rpc('remove_member', { p_member: m.id }); if (e) throw e; await loadMembers(); }, `${m.name} is verwijderd.`);
+		if (k === 'admin' && m) await run(async () => { const { error: e } = await supabase!.rpc('make_admin', { p_member: m.id }); if (e) throw e; await auth.loadMembership(); await loadMembers(); }, `${m.name} is nu beheerder.`);
+		if (k === 'leave') await run(async () => { const { error: e } = await supabase!.rpc('leave_household'); if (e) throw e; await auth.loadMembership(); });
+		if (k === 'delete') {
+			await run(async () => { const { error: e } = await supabase!.rpc('delete_my_account'); if (e) throw e; });
+			await auth.signOut();
+			goto(resolve('/login'), { replaceState: true });
+		}
 	}
 
 	async function logout() {
@@ -66,30 +174,58 @@
 		<div class="sub">{auth.household?.name ?? 'Voorbeeldhuishouden'} · {isConfigured ? members.length : 0} leden</div>
 	</div>
 
-	<section class="card stack" aria-labelledby="leden">
-		<h2 id="leden">Leden</h2>
-		{#if !isConfigured}
-			<p class="sub" style="margin: 0">Hier zie je straks wie er bij je huishouden hoort.</p>
+	{#if notice}<div class="note" role="status">{notice}</div>{/if}
+	{#if error && !confirmOpen}<div class="error" role="alert">{error}</div>{/if}
+
+	<section class="card stack" aria-labelledby="hh">
+		<div class="head">
+			<h2 id="hh">Huishouden</h2>
+			{#if isAdmin && editing !== 'household'}<button class="btn link" onclick={() => startEdit('household')}>Naam wijzigen</button>{/if}
+		</div>
+		{#if editing === 'household'}
+			<form class="edit" onsubmit={saveEdit}>
+				<input class="input" bind:value={draft} maxlength="60" aria-label="Naam van het huishouden" />
+				<button class="btn primary" disabled={busy || !draft.trim()}>Opslaan</button>
+				<button type="button" class="btn" onclick={() => (editing = '')}>Annuleren</button>
+			</form>
 		{:else}
-			<ul class="list">
+			<p style="margin: 0">{auth.household?.name ?? 'Hier zie je straks je huishouden.'}</p>
+		{/if}
+
+		{#if isConfigured}
+			<ul class="list" aria-label="Leden">
 				{#each members as m (m.id)}
 					<li>
 						<span class="avatar" aria-hidden="true">{m.name.slice(0, 1).toUpperCase()}</span>
-						<span>{m.name}{m.id === auth.member?.id ? ' (jij)' : ''}</span>
-						{#if m.role === 'beheerder'}<span class="role">beheerder</span>{/if}
+						<div class="who">
+							<span>{m.name}{m.id === auth.member?.id ? ' (jij)' : ''}</span>
+							<span class="role">{m.role}</span>
+						</div>
+						{#if m.id === auth.member?.id}
+							{#if editing !== 'me'}<button class="btn link" onclick={() => startEdit('me')}>Wijzig</button>{/if}
+						{:else if isAdmin}
+							<button class="btn link" onclick={() => ask('admin', m)} disabled={busy}>Beheerder</button>
+							<button class="btn link warn" onclick={() => ask('remove', m)} disabled={busy}>Verwijder</button>
+						{/if}
 					</li>
 				{/each}
 			</ul>
+			{#if editing === 'me'}
+				<form class="edit" onsubmit={saveEdit}>
+					<input class="input" bind:value={draft} maxlength="40" aria-label="Jouw naam" />
+					<button class="btn primary" disabled={busy || !draft.trim()}>Opslaan</button>
+					<button type="button" class="btn" onclick={() => (editing = '')}>Annuleren</button>
+				</form>
+			{/if}
 			{#if inviteLink}
 				<div class="note stack" style="gap: 8px">
-					<span>Deze link werkt één keer en 7 dagen lang. Stuur hem naar degene die je wilt uitnodigen.</span>
+					<span>Deze link werkt één keer en is 7 dagen geldig. Stuur hem naar degene die je wilt uitnodigen.</span>
 					<input class="input" readonly value={inviteLink} aria-label="Uitnodigingslink" onfocus={(e) => e.currentTarget.select()} />
 					<button class="btn primary" onclick={share}>{copied ? 'Gekopieerd' : 'Delen of kopiëren'}</button>
 				</div>
-			{:else}
-				<button class="btn" onclick={makeInvite} disabled={busy}>{busy ? 'Bezig…' : '+ Iemand uitnodigen'}</button>
+			{:else if auth.member}
+				<button class="btn" onclick={makeInvite} disabled={busy}>+ Iemand uitnodigen</button>
 			{/if}
-			{#if error}<div class="error" role="alert">{error}</div>{/if}
 		{/if}
 	</section>
 
@@ -104,12 +240,33 @@
 		{/if}
 	</section>
 
+	{#if auth.session}
+		<section class="card stack" aria-labelledby="privacy">
+			<h2 id="privacy">Privacy en gegevens</h2>
+			<a class="row-link" href={resolve('/privacy')}>Privacyverklaring <span aria-hidden="true">›</span></a>
+			<button class="row-link" onclick={download} disabled={busy}>Mijn gegevens downloaden <span aria-hidden="true">›</span></button>
+			{#if auth.member}<button class="row-link warn" onclick={() => ask('leave')} disabled={busy}>Huishouden verlaten <span aria-hidden="true">›</span></button>{/if}
+			<button class="row-link warn" onclick={() => ask('delete')} disabled={busy}>Account verwijderen <span aria-hidden="true">›</span></button>
+		</section>
+	{:else}
+		<a class="sub" style="text-align: center" href={resolve('/privacy')}>Privacyverklaring</a>
+	{/if}
+
 	<p class="sub" style="text-align: center">Pansist · versie {__APP_VERSION__}</p>
 </main>
 
+<Confirm bind:open={confirmOpen} title={confirmText.title} text={confirmText.text} confirmLabel={confirmText.label} danger={confirmText.danger} typeWord={confirmText.word} onConfirm={doConfirm} />
+
 <style>
+	.head { display: flex; justify-content: space-between; align-items: center; }
 	.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 	.list li { display: flex; align-items: center; gap: 10px; }
-	.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--green-soft); color: var(--green-ink); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
-	.role { margin-left: auto; font-size: 12px; color: var(--muted); }
+	.who { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+	.avatar { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; background: var(--green-soft); color: var(--green-ink); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+	.role { font-size: 12px; color: var(--muted); }
+	.edit { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+	.warn { color: var(--danger) !important; }
+	.row-link { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0; border: none; background: none; color: var(--ink); text-decoration: none; font-size: 16px; text-align: left; cursor: pointer; border-top: 1px solid var(--line); }
+	.row-link:first-of-type { border-top: none; }
+	@media (max-width: 400px) { .edit { grid-template-columns: 1fr 1fr; } .edit .input { grid-column: 1 / -1; } }
 </style>

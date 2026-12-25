@@ -10,5 +10,5 @@
 		<h1>Gerechten</h1>
 		<div class="sub">{auth.household?.name ?? 'Jouw huishouden'}</div>
 	</div>
-	<Empty title="Nog geen gerechten" text="Voeg je eigen gerechten toe of importeer ze vanaf een receptsite." phase="Komt in fase 4" />
+	<Empty title="Nog geen gerechten" text="Voeg je eigen gerechten toe of importeer ze vanaf een receptsite." phase="Komt in fase 2" />
 </main>

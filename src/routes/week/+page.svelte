@@ -10,5 +10,5 @@
 		<h1>Komende 7 dagen</h1>
 		<div class="sub">{auth.household?.name ?? 'Jouw huishouden'}</div>
 	</div>
-	<Empty title="Nog niets gepland" text="Hier plan je straks per dag wat er gegeten wordt, wie kookt en wie mee-eet." phase="Komt in fase 4" />
+	<Empty title="Nog niets gepland" text="Hier plan je straks per dag wat er gegeten wordt, wie kookt en wie mee-eet." phase="Komt in fase 2" />
 </main>

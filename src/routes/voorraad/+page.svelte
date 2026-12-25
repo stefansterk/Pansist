@@ -10,5 +10,5 @@
 		<h1>Voorraad</h1>
 		<div class="sub">{auth.household?.name ?? 'Jouw huishouden'}</div>
 	</div>
-	<Empty title="Nog geen producten" text="Houd bij wat je in huis hebt, met houdbaarheid en wat bijna op is." phase="Komt in fase 3" />
+	<Empty title="Nog geen producten" text="Houd bij wat je in huis hebt, met houdbaarheid en wat bijna op is." phase="Komt in fase 2" />
 </main>

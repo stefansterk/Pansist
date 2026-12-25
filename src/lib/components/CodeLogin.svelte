@@ -1,0 +1,99 @@
+<script lang="ts">
+	import { auth, friendlyError } from '#lib/auth.svelte.js';
+
+	let { allowNewAccount = false, onDone }: { allowNewAccount?: boolean; onDone?: () => void } = $props();
+
+	let step = $state<'email' | 'code'>('email');
+	let email = $state('');
+	let code = $state('');
+	let busy = $state(false);
+	let error = $state('');
+	let resendIn = $state(0);
+	let timer: ReturnType<typeof setInterval> | undefined;
+
+	function startCooldown() {
+		resendIn = 60;
+		clearInterval(timer);
+		timer = setInterval(() => {
+			resendIn -= 1;
+			if (resendIn <= 0) clearInterval(timer);
+		}, 1000);
+	}
+
+	async function send(e?: SubmitEvent) {
+		e?.preventDefault();
+		error = '';
+		email = email.trim().toLowerCase();
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+			error = 'Vul een geldig e-mailadres in.';
+			return;
+		}
+		busy = true;
+		try {
+			await auth.sendCode(email, allowNewAccount);
+			step = 'code';
+			code = '';
+			startCooldown();
+		} catch (err) {
+			error = friendlyError(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function verify(e?: SubmitEvent) {
+		e?.preventDefault();
+		error = '';
+		const token = code.replace(/\D/g, '');
+		if (token.length !== 6) {
+			error = 'De code bestaat uit 6 cijfers.';
+			return;
+		}
+		busy = true;
+		try {
+			await auth.verifyCode(email, token);
+			onDone?.();
+		} catch (err) {
+			error = friendlyError(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function onCodeInput() {
+		code = code.replace(/\D/g, '').slice(0, 6);
+		if (code.length === 6 && !busy) verify();
+	}
+</script>
+
+{#if step === 'email'}
+	<form class="stack" onsubmit={send}>
+		<div class="field">
+			<label for="email">E-mailadres</label>
+			<input id="email" class="input" type="email" autocomplete="email" inputmode="email" placeholder="naam@voorbeeld.nl" bind:value={email} required />
+		</div>
+		{#if error}<div class="error" role="alert">{error}</div>{/if}
+		<button class="btn primary block" disabled={busy}>{busy ? 'Bezig…' : 'Stuur mij een code'}</button>
+		<p class="sub" style="margin: 0">Geen wachtwoord nodig. Je krijgt een code van 6 cijfers per e-mail.</p>
+	</form>
+{:else}
+	<form class="stack" onsubmit={verify}>
+		<p style="margin: 0">We hebben een code gestuurd naar <strong>{email}</strong>.</p>
+		<div class="field">
+			<label for="code">Code uit de e-mail</label>
+			<input id="code" class="input code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" bind:value={code} oninput={onCodeInput} maxlength="6" />
+		</div>
+		{#if error}<div class="error" role="alert">{error}</div>{/if}
+		<button class="btn primary block" disabled={busy || code.length !== 6}>{busy ? 'Controleren…' : 'Inloggen'}</button>
+		<div style="display: flex; justify-content: space-between; gap: 8px">
+			<button type="button" class="btn link" onclick={() => { step = 'email'; error = ''; }}>Ander e-mailadres</button>
+			<button type="button" class="btn link" disabled={resendIn > 0 || busy} onclick={() => send()}>
+				{resendIn > 0 ? `Opnieuw sturen (${resendIn})` : 'Opnieuw sturen'}
+			</button>
+		</div>
+	</form>
+{/if}
+
+<style>
+	.code { font-size: 26px; letter-spacing: 0.4em; text-align: center; font-variant-numeric: tabular-nums; }
+</style>

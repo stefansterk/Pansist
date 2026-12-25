@@ -42,6 +42,13 @@ Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.gith
 5. Ga naar **Authentication → URL Configuration**: zet de Site URL op `https://stefansterk.github.io/Pansist/` en voeg bij Redirect URLs `https://stefansterk.github.io/Pansist/**` toe.
 6. Stel voor betrouwbare e-mail later een eigen SMTP-dienst in onder **Authentication → Emails → SMTP Settings**. De ingebouwde mailer van Supabase verstuurt maar een paar e-mails per uur.
 
+## Bijdragen aan Open Food Facts (eenmalig)
+
+Producten die Open Food Facts nog niet kent, kunnen leden na het scannen delen. Dat gaat via de functie `off-bijdragen` onder het Open Food Facts-account van Pansist; bestaande producten worden nooit overschreven en er gaan geen persoonsgegevens mee. Per huishouden maximaal 30 per dag.
+
+1. Maak een account op [openfoodfacts.org](https://world.openfoodfacts.org).
+2. Zet in Supabase onder **Edge Functions → Secrets**: `OFF_USER` (de gebruikersnaam) en `OFF_PASSWORD` (het wachtwoord).
+
 ## Een huishouden laten aanmaken
 
 Als beheerder maak je in de SQL Editor een aanmaaklink:

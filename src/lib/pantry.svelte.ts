@@ -152,6 +152,14 @@ class Pantry {
 		return np;
 	}
 
+	/** Alleen de opgegeven velden wijzigen. */
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet'>>) {
+		this.hh();
+		const { error } = await supabase!.from('products').update(fields).eq('id', id);
+		if (error) throw error;
+		this.products = this.products.map((x) => (x.id === id ? { ...x, ...fields } : x));
+	}
+
 	async deleteProduct(id: string) {
 		this.hh();
 		const { error } = await supabase!.from('products').delete().eq('id', id);

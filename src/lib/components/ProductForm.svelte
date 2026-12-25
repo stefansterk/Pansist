@@ -3,9 +3,14 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { CATEGORIES, DIETS, UNITS, type Product } from '#lib/types.js';
 	import { fmtQty } from '#lib/format.js';
+	import { canContribute, contributeToOff } from '#lib/off.js';
+	import { supabase } from '#lib/supabase.js';
+	import { toast } from '#lib/toast.svelte.js';
 
 	type Draft = Partial<Product> & { name: string };
-	let { initial, isNew, onSaved, onCancel }: { initial: Draft; isNew: boolean; onSaved: (p: Product) => void; onCancel: () => void } = $props();
+	let { initial, isNew, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; offUnknown?: boolean; onSaved: (p: Product) => void; onCancel: () => void } = $props();
+	// svelte-ignore state_referenced_locally
+	let shareOff = $state(offUnknown);
 
 	// svelte-ignore state_referenced_locally
 	let f = $state<Draft>({ category: 'overig', unit: 'st', pack: 1, min_qty: 0, diet: 'vegan', store_id: null, shelf_days: null, ...initial });
@@ -34,6 +39,17 @@
 		try {
 			const p = await pantry.saveProduct({ ...f, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
 			if (isNew && startStock > 0) await pantry.add(p.id, startStock * p.pack, pantry.defaultExpiry(p));
+			if (offUnknown && shareOff && canContribute(p) && supabase) {
+				// Op de achtergrond, zodat je niet hoeft te wachten.
+				contributeToOff(supabase, { barcode: p.barcode!, name: p.name, brand: p.brand, unit: p.unit, pack: p.pack, category: p.category }).then((r) => {
+					if (r === 'added') {
+						toast.show(`Bedankt! ${p.name} staat nu ook in Open Food Facts.`);
+						pantry.patchProduct(p.id, { off_code: p.barcode }).catch(() => {});
+					} else if (r === 'exists') toast.show(`${p.name} stond intussen al in Open Food Facts.`);
+					else if (r === 'not_configured') toast.show('Delen met Open Food Facts is nog niet ingesteld.', 'warn');
+					else toast.show('Delen met Open Food Facts lukte niet. Je product is wel opgeslagen.', 'warn');
+				});
+			}
 			onSaved(p);
 		} catch (err) {
 			const m = friendlyError(err);
@@ -126,6 +142,13 @@
 		</div>
 	{/if}
 
+	{#if offUnknown && canContribute(f)}
+		<label class="share">
+			<input type="checkbox" bind:checked={shareOff} />
+			<span><strong>Ook delen met Open Food Facts</strong><br /><span class="hint">Dan herkent iedereen dit product voortaan bij het scannen. Alleen de productgegevens gaan mee, niets over jou.</span></span>
+		</label>
+	{/if}
+
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 	<div class="two">
 		<button type="button" class="btn" onclick={onCancel}>Annuleren</button>
@@ -140,5 +163,7 @@
 	.stepper .btn { font-size: 22px; padding: 0; }
 	.stepper output { text-align: center; font-weight: 600; }
 	.hint { font-size: 13px; color: var(--muted); }
+	.share { display: flex; gap: 12px; align-items: flex-start; background: var(--green-soft); border-radius: 12px; padding: 12px; font-size: 14px; line-height: 1.4; }
+	.share input { width: 22px; height: 22px; margin-top: 1px; accent-color: var(--green); flex-shrink: 0; }
 	.img { width: 72px; height: 72px; object-fit: contain; border-radius: 12px; background: #fff; align-self: center; }
 </style>

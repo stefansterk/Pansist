@@ -11,6 +11,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import Logo from '#lib/components/Logo.svelte';
+	import Toast from '#lib/components/Toast.svelte';
 
 	let { children } = $props();
 
@@ -55,6 +56,7 @@
 	{:else}
 		{@render children()}
 		{#if inApp}<TabBar />{/if}
+		<Toast />
 	{/if}
 {/if}
 

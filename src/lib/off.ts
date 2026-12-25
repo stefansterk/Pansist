@@ -85,3 +85,39 @@ export async function lookupBarcode(code: string, signal?: AbortSignal): Promise
 	if (data.status !== 1 || !data.product) return null;
 	return normalize({ ...data.product, code });
 }
+
+const OFF_CATEGORY: Partial<Record<Category, string>> = {
+	groente: 'en:fruits-and-vegetables-based-foods',
+	brood: 'en:breads',
+	vlees: 'en:meats',
+	zuivel: 'en:dairies',
+	droog: 'en:cereals-and-potatoes',
+	conserven: 'en:canned-foods',
+	diepvries: 'en:frozen-foods',
+	drinken: 'en:beverages',
+	snoep: 'en:snacks'
+};
+
+/** Huishoudartikelen horen niet in Open Food Facts (dat is alleen voor voedsel). */
+export const canContribute = (p: { barcode?: string | null; category?: Category }) => !!p.barcode && p.category !== 'huishouden';
+
+/** Een onbekend product delen met Open Food Facts, via de functie van Pansist. */
+export async function contributeToOff(
+	supabase: import('@supabase/supabase-js').SupabaseClient,
+	p: { barcode: string; name: string; brand: string | null; unit: Unit; pack: number; category: Category }
+): Promise<'added' | 'exists' | 'not_configured' | 'failed'> {
+	const quantity = p.unit === 'st' ? (p.pack > 1 ? `${p.pack} stuks` : '') : `${p.pack} ${p.unit}`;
+	const { data, error } = await supabase.functions.invoke('off-bijdragen', {
+		body: { code: p.barcode, name: p.name, brand: p.brand, quantity, category: OFF_CATEGORY[p.category] ?? '' }
+	});
+	if (error) {
+		try {
+			const code = (await (error as { context?: Response }).context?.json())?.error;
+			if (code === 'not_configured') return 'not_configured';
+		} catch {
+			/* geen JSON */
+		}
+		return 'failed';
+	}
+	return data?.result === 'exists' ? 'exists' : 'added';
+}

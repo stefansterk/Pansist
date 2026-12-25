@@ -16,6 +16,7 @@
 	let offError = $state('');
 	let draft = $state<Partial<Product> & { name: string }>({ name: '' });
 	let notice = $state('');
+	let offUnknown = $state(false);
 	let ctrl: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -46,12 +47,14 @@
 	function fromOff(o: OffProduct) {
 		const existing = pantry.products.find((p) => p.barcode === o.code);
 		if (existing) return onOpen(existing);
+		offUnknown = false;
 		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, category: o.category, diet: o.diet, image_url: o.image };
 		notice = '';
 		mode = 'form';
 	}
 
 	function manual() {
+		offUnknown = false;
 		draft = { name: q.trim() };
 		notice = '';
 		mode = 'form';
@@ -61,6 +64,7 @@
 		const existing = pantry.products.find((p) => p.barcode === code);
 		if (existing) return onOpen(existing);
 		mode = 'form';
+		offUnknown = false;
 		draft = { name: '', barcode: code };
 		notice = 'Zoeken bij Open Food Facts…';
 		try {
@@ -68,7 +72,11 @@
 			if (o) {
 				fromOff(o);
 				notice = 'Gevonden bij Open Food Facts. Controleer de gegevens.';
-			} else notice = 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in.';
+			} else {
+				offUnknown = true;
+				draft = { name: '', barcode: code };
+				notice = 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in, en deel het als je wilt, dan herkent iedereen het voortaan.';
+			}
 		} catch {
 			notice = 'Open Food Facts is even niet bereikbaar. Vul het zelf in.';
 		}
@@ -80,7 +88,7 @@
 {:else if mode === 'form'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
 	{#key draft}
-		<ProductForm initial={draft} isNew onSaved={onDone} onCancel={() => (mode = 'search')} />
+		<ProductForm initial={draft} isNew {offUnknown} onSaved={onDone} onCancel={() => (mode = 'search')} />
 	{/key}
 {:else}
 	<div class="stack">

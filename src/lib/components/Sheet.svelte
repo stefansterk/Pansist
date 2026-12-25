@@ -1,0 +1,32 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	let { open = $bindable(false), title, children }: { open?: boolean; title: string; children: Snippet } = $props();
+	let dialog: HTMLDialogElement | undefined = $state();
+	$effect(() => {
+		if (!dialog) return;
+		if (open && !dialog.open) dialog.showModal();
+		else if (!open && dialog.open) dialog.close();
+	});
+</script>
+
+<dialog bind:this={dialog} onclose={() => (open = false)} aria-label={title} onclick={(e) => e.target === dialog && (open = false)}>
+	<div class="inner">
+		<div class="bar">
+			<h2>{title}</h2>
+			<button class="close" onclick={() => (open = false)} aria-label="Sluiten">
+				<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+			</button>
+		</div>
+		{#if open}{@render children()}{/if}
+	</div>
+</dialog>
+
+<style>
+	dialog { border: none; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92dvh; border-radius: 22px 22px 0 0; background: var(--bg); color: var(--ink); }
+	dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+	@media (min-width: 640px) { dialog { margin: auto; border-radius: 22px; } }
+	.inner { padding: 16px 16px calc(env(safe-area-inset-bottom) + 20px); }
+	.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+	.bar h2 { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.close { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; border: none; background: var(--card); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+</style>

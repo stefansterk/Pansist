@@ -1,0 +1,223 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from './supabase';
+import { auth } from './auth.svelte';
+import type { Batch, Product, Store } from './types';
+import { CATEGORIES } from './types';
+import { addDaysISO, daysUntil, todayISO } from './format';
+
+export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
+
+/** Gedeelde gegevens van het huishouden: winkels, producten en voorraad, live bijgewerkt. */
+class Pantry {
+	loaded = $state(false);
+	error = $state('');
+	stores = $state<Store[]>([]);
+	products = $state<Product[]>([]);
+	batches = $state<Batch[]>([]);
+	private channel: RealtimeChannel | null = null;
+	private household = '';
+
+	async load() {
+		const hh = auth.member?.household_id;
+		if (!supabase || !hh) return;
+		if (this.household === hh && this.loaded) return;
+		this.household = hh;
+		const [s, p, b] = await Promise.all([
+			supabase.from('stores').select('*').order('sort').order('name'),
+			supabase.from('products').select('*').order('name'),
+			supabase.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false })
+		]);
+		const err = s.error ?? p.error ?? b.error;
+		if (err) {
+			this.error = err.message;
+			return;
+		}
+		this.stores = s.data as Store[];
+		this.products = p.data as Product[];
+		this.batches = (b.data as Batch[]).map((x) => ({ ...x, qty: Number(x.qty) }));
+		this.products.forEach((x) => { x.pack = Number(x.pack); x.min_qty = Number(x.min_qty); });
+		this.loaded = true;
+		this.subscribe(hh);
+	}
+
+	private subscribe(hh: string) {
+		if (!supabase) return;
+		this.channel?.unsubscribe();
+		const filter = `household_id=eq.${hh}`;
+		const apply = <T extends { id: string }>(list: T[], ev: { eventType: string; new: unknown; old: unknown }, norm: (x: T) => T = (x) => x): T[] => {
+			if (ev.eventType === 'DELETE') return list.filter((x) => x.id !== (ev.old as T).id);
+			const row = norm(ev.new as T);
+			const i = list.findIndex((x) => x.id === row.id);
+			if (i === -1) return [...list, row];
+			const copy = [...list];
+			copy[i] = row;
+			return copy;
+		};
+		this.channel = supabase
+			.channel(`pantry-${hh}`)
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'stores', filter }, (ev) => (this.stores = apply(this.stores, ev)))
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter }, (ev) =>
+				(this.products = apply(this.products, ev, (x: Product) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) })))
+			)
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'pantry_batches', filter }, (ev) =>
+				(this.batches = apply(this.batches, ev, (x: Batch) => ({ ...x, qty: Number(x.qty) })))
+			)
+			.subscribe();
+	}
+
+	reset() {
+		this.channel?.unsubscribe();
+		this.channel = null;
+		this.loaded = false;
+		this.household = '';
+		this.stores = [];
+		this.products = [];
+		this.batches = [];
+	}
+
+	// ---------- afgeleide gegevens ----------
+
+	product(id: string) {
+		return this.products.find((p) => p.id === id);
+	}
+	store(id: string | null) {
+		return id ? this.stores.find((s) => s.id === id) : undefined;
+	}
+	batchesOf(pid: string) {
+		return this.batches
+			.filter((b) => b.product_id === pid)
+			.sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999'));
+	}
+	stockOf(pid: string) {
+		return this.batches.reduce((s, b) => (b.product_id === pid ? s + b.qty : s), 0);
+	}
+	statusOf(p: Product): Status {
+		const q = this.stockOf(p.id);
+		if (p.min_qty > 0 && q <= 0) return 'op';
+		if (p.min_qty > 0 && q < p.min_qty) return 'bijna';
+		return q > 0 ? 'ok' : 'leeg';
+	}
+	/** Eerstvolgende houdbaarheidsdatum, of null */
+	nextExpiry(pid: string) {
+		return this.batchesOf(pid).find((b) => b.expires_on)?.expires_on ?? null;
+	}
+	shelfDays(p: Pick<Product, 'shelf_days' | 'category'>) {
+		return p.shelf_days ?? CATEGORIES.find((c) => c.id === p.category)?.shelf ?? null;
+	}
+	defaultExpiry(p: Pick<Product, 'shelf_days' | 'category'>) {
+		const d = this.shelfDays(p);
+		return d ? addDaysISO(todayISO(), d) : null;
+	}
+	expiringSoon(pid: string, within = 2) {
+		const e = this.nextExpiry(pid);
+		return e !== null && daysUntil(e) <= within;
+	}
+
+	// ---------- wijzigen ----------
+
+	private hh() {
+		const h = auth.member?.household_id;
+		if (!supabase || !h) throw new Error('Niet ingelogd.');
+		return h;
+	}
+
+	async saveProduct(p: Partial<Product> & { name: string }) {
+		const household_id = this.hh();
+		const row = { ...p, household_id, name: p.name.trim(), brand: p.brand?.trim() || null };
+		if (p.id) {
+			const { data, error } = await supabase!.from('products').update(row).eq('id', p.id).select().single();
+			if (error) throw error;
+			this.products = this.products.map((x) => (x.id === p.id ? { ...(data as Product), pack: Number(data.pack), min_qty: Number(data.min_qty) } : x));
+			return data as Product;
+		}
+		const { data, error } = await supabase!.from('products').insert({ ...row, created_by: auth.session?.user.id }).select().single();
+		if (error) throw error;
+		const np = { ...(data as Product), pack: Number(data.pack), min_qty: Number(data.min_qty) };
+		if (!this.products.some((x) => x.id === np.id)) this.products = [...this.products, np];
+		return np;
+	}
+
+	async deleteProduct(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('products').delete().eq('id', id);
+		if (error) throw error;
+		this.products = this.products.filter((p) => p.id !== id);
+		this.batches = this.batches.filter((b) => b.product_id !== id);
+	}
+
+	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. */
+	async add(pid: string, qty: number, expires_on: string | null) {
+		const household_id = this.hh();
+		if (qty <= 0) return;
+		const same = this.batchesOf(pid).find((b) => b.expires_on === expires_on);
+		if (same) {
+			const { error } = await supabase!.from('pantry_batches').update({ qty: same.qty + qty }).eq('id', same.id);
+			if (error) throw error;
+			this.batches = this.batches.map((b) => (b.id === same.id ? { ...b, qty: b.qty + qty } : b));
+			return;
+		}
+		const { data, error } = await supabase!
+			.from('pantry_batches')
+			.insert({ household_id, product_id: pid, qty, expires_on, added_by: auth.session?.user.id })
+			.select()
+			.single();
+		if (error) throw error;
+		if (!this.batches.some((b) => b.id === data.id)) this.batches = [...this.batches, { ...(data as Batch), qty: Number(data.qty) }];
+	}
+
+	/** Verbruiken: haalt eerst weg uit de partij die het eerst over datum gaat. */
+	async use(pid: string, qty: number) {
+		this.hh();
+		let left = qty;
+		for (const b of this.batchesOf(pid)) {
+			if (left <= 1e-9) break;
+			if (b.qty <= left + 1e-9) {
+				const { error } = await supabase!.from('pantry_batches').delete().eq('id', b.id);
+				if (error) throw error;
+				this.batches = this.batches.filter((x) => x.id !== b.id);
+				left -= b.qty;
+			} else {
+				const nq = b.qty - left;
+				const { error } = await supabase!.from('pantry_batches').update({ qty: nq }).eq('id', b.id);
+				if (error) throw error;
+				this.batches = this.batches.map((x) => (x.id === b.id ? { ...x, qty: nq } : x));
+				left = 0;
+			}
+		}
+	}
+
+	/** Zet de totale voorraad op een exact getal (na tellen). */
+	async setStock(p: Product, qty: number) {
+		const cur = this.stockOf(p.id);
+		if (qty > cur) await this.add(p.id, qty - cur, this.defaultExpiry(p));
+		else if (qty < cur) await this.use(p.id, cur - qty);
+	}
+
+	async removeBatch(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('pantry_batches').delete().eq('id', id);
+		if (error) throw error;
+		this.batches = this.batches.filter((b) => b.id !== id);
+	}
+
+	async saveStore(s: Partial<Store> & { name: string }) {
+		const household_id = this.hh();
+		const row = { ...s, household_id, name: s.name.trim() };
+		const q = s.id ? supabase!.from('stores').update(row).eq('id', s.id).select().single() : supabase!.from('stores').insert({ ...row, sort: this.stores.length }).select().single();
+		const { data, error } = await q;
+		if (error) throw error;
+		const st = data as Store;
+		this.stores = this.stores.some((x) => x.id === st.id) ? this.stores.map((x) => (x.id === st.id ? st : x)) : [...this.stores, st];
+		return st;
+	}
+
+	async deleteStore(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('stores').delete().eq('id', id);
+		if (error) throw error;
+		this.stores = this.stores.filter((s) => s.id !== id);
+		this.products = this.products.map((p) => (p.store_id === id ? { ...p, store_id: null } : p));
+	}
+}
+
+export const pantry = new Pantry();

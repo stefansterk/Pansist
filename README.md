@@ -37,14 +37,7 @@ Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.gith
 3. Ga naar **Authentication → Sign In / Providers → Email**:
    - Zet Email aan en laat **Confirm email** aanstaan.
    - Stel de lengte van de eenmalige code (Email OTP Length) in op **6**.
-4. Zet in **twee** sjablonen onder **Authentication → Emails** de code in plaats van een link: **Magic Link** (voor bestaande accounts) én **Confirm signup** (voor de eerste keer inloggen). Bijvoorbeeld:
-
-   ```html
-   <h2>Je inlogcode voor Pansist</h2>
-   <p>Vul deze code in de app in:</p>
-   <p style="font-size:28px;letter-spacing:6px"><strong>{{ .Token }}</strong></p>
-   <p>De code is één uur geldig. Heb je niet geprobeerd in te loggen? Dan kun je deze e-mail negeren.</p>
-   ```
+4. Koppel eerst een eigen maildienst onder **Authentication → Emails → SMTP Settings**. Zonder eigen maildienst kun je de sjablonen niet aanpassen en gaat mail alleen naar leden van je Supabase-account. Plak daarna de inhoud van `supabase/templates/confirm-signup.html` in **Confirm signup** (onderwerp: `Je code voor Pansist`) en van `supabase/templates/magic-link.html` in **Magic Link** (onderwerp: `Je inlogcode voor Pansist`).
 
 5. Ga naar **Authentication → URL Configuration**: zet de Site URL op `https://stefansterk.github.io/Pansist/` en voeg bij Redirect URLs `https://stefansterk.github.io/Pansist/**` toe.
 6. Stel voor betrouwbare e-mail later een eigen SMTP-dienst in onder **Authentication → Emails → SMTP Settings**. De ingebouwde mailer van Supabase verstuurt maar een paar e-mails per uur.

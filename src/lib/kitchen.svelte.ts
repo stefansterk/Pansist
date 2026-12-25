@@ -1,3 +1,4 @@
+import { average, gradeOf, type Grade } from './nutri';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
@@ -196,6 +197,28 @@ class Kitchen {
 		if (known === 0) return null;
 		return { cost: cost / r.servings, complete: known === needs.length && unknown.length === 0 };
 	}
+	/** Indicatie van de Nutri-Score van een gerecht: gemiddelde van de gekoppelde producten, gewogen naar hoeveelheid. */
+	nutriOf(rid: string): { grade: Grade; approx: boolean } | null {
+		const r = this.recipe(rid);
+		if (!r) return null;
+		const { needs, unknown } = this.needs(rid, r.servings);
+		const items = needs.map((n) => {
+			const p = pantry.product(n.product_id);
+			return { grade: gradeOf(p), weight: p?.unit === 'st' ? n.qty * 100 : n.qty };
+		});
+		const avg = average(items);
+		if (!avg) return null;
+		return { grade: avg.grade, approx: avg.coverage < 0.8 || unknown.length > 0 };
+	}
+
+	/** Indicatie voor een reeks dagen: gemiddelde van de geplande gerechten. */
+	weekNutri(dates: string[]): { grade: Grade; rated: number; planned: number } | null {
+		const ids = dates.map((d) => this.plan(d)).filter((p) => p?.kind === 'recept' && p.recipe_id).map((p) => p!.recipe_id!);
+		const items = ids.map((id) => ({ grade: this.nutriOf(id)?.grade ?? null, weight: 1 }));
+		const avg = average(items);
+		return avg ? { grade: avg.grade, rated: items.filter((i) => i.grade).length, planned: ids.length } : null;
+	}
+
 	lastCooked(rid: string) {
 		return this.plans.filter((p) => p.recipe_id === rid && p.date <= todayISO()).map((p) => p.date).sort().pop() ?? null;
 	}

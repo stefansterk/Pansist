@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { gradeOf } from '#lib/nutri.js';
+	import Nutri from './Nutri.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtQty, fmtStock, fmtPack, fmtDate, daysUntil } from '#lib/format.js';
@@ -57,6 +59,7 @@
 			<div>
 				<div class="sub" style="margin: 0">{[p.brand, catName(p.category), fmtPack(p), pantry.store(p.store_id)?.name].filter(Boolean).join(' · ')}</div>
 				<div class="big">{fmtStock(p, stock)}{#if fmtStock(p, stock).includes('×')}<span class="sub"> ({fmtQty(p.unit, stock)})</span>{/if}</div>
+				{#if gradeOf(p)}<div class="ns"><Nutri grade={gradeOf(p)!} size="md" /><span class="sub" style="margin: 0">Nutri-Score via Open Food Facts</span></div>{/if}
 				{#if p.min_qty > 0}<div class="sub" style="margin: 0">Minimaal {fmtQty(p.unit, p.min_qty)} in huis</div>{/if}
 			</div>
 		</div>
@@ -125,4 +128,5 @@
 	.date.over { color: var(--danger); font-weight: 600; }
 	.warn { color: var(--danger) !important; }
 	@media (prefers-color-scheme: dark) { .date.soon { color: var(--yellow); } }
+	.ns { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 </style>

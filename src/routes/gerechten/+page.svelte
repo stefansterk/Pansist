@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Nutri from '#lib/components/Nutri.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/auth.svelte.js';
@@ -37,7 +38,7 @@
 		kitchen.recipes
 			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietOf(r) === diet) && (type === 'alle' || (r.meal_type ?? 'diner') === type))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name, 'nl'))
-			.map((r) => ({ r, d: kitchen.dietOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id) }))
+			.map((r) => ({ r, d: kitchen.dietOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id) }))
 	);
 
 	function openAdd() {
@@ -108,11 +109,12 @@
 			{/each}
 		</div>
 		<ul class="card list">
-			{#each list as { r, d, av, cost } (r.id)}
+			{#each list as { r, d, av, cost, ns } (r.id)}
 				<li>
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
 						<span class="meta">
+							{#if ns}<Nutri grade={ns.grade} approx={ns.approx} />{/if}
 							{#if r.rating}<span class="rate" aria-label={`${r.rating} van 5 sterren`}>{'★'.repeat(r.rating)}</span>{/if}
 							{#if (r.meal_type ?? 'diner') !== 'diner'}<span>{MEAL_TYPES.find((t) => t.id === r.meal_type)?.name}</span>{/if}
 							{#if d}<span class={['diet', d]}>{dietName(d)}</span>{/if}

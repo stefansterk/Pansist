@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Nutri from './Nutri.svelte';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
@@ -25,6 +26,7 @@
 	}
 	const stepsList = $derived((r?.steps ?? '').split('\n').map((s) => s.trim()).filter(Boolean));
 	const last = $derived(kitchen.lastCooked(recipeId));
+	const ns = $derived(r ? kitchen.nutriOf(r.id) : null);
 </script>
 
 {#if !r}
@@ -40,6 +42,9 @@
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}
 			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}>{r.favorite ? '★ Favoriet' : '☆ Favoriet'}</button>
 		</div>
+		{#if ns}
+			<div class="ns"><Nutri grade={ns.grade} approx={ns.approx} size="md" /><span class="sub" style="margin: 0">{ns.approx ? 'Schatting op basis van de ingrediënten met een Nutri-Score' : 'Gemiddelde Nutri-Score van de ingrediënten'}</span></div>
+		{/if}
 		<div class="stars" role="group" aria-label="Waardering">
 			<span class="sub" style="margin: 0">Hoe lekker?</span>
 			{#each [1, 2, 3, 4, 5] as n (n)}
@@ -97,4 +102,5 @@
 	.stars .sub { margin-right: 8px !important; }
 	.stars button { width: 36px; height: 36px; border: none; background: none; font-size: 24px; color: var(--line); cursor: pointer; padding: 0; }
 	.stars button.on { color: #e0a100; }
+	.ns { display: flex; align-items: center; gap: 8px; }
 </style>

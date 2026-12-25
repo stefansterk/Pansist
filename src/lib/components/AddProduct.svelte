@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Nutri from './Nutri.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { searchOff, lookupBarcode, matchStore, offSoldAt, contributeToOff, type OffProduct } from '#lib/off.js';
 	import { supabase } from '#lib/supabase.js';
@@ -57,7 +58,7 @@
 		if (existing) return onOpen(existing);
 		offUnknown = false;
 		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
-		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null };
+		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore };
 		notice = '';
 		mode = 'form';
 	}
@@ -152,7 +153,7 @@
 					{#if o.image}<img src={o.image} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
 					<span class="txt">
 						<span class="name">{o.name}</span>
-						<span class="meta">{[o.brand, fmtQty(o.unit, o.pack), matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
+						<span class="meta">{#if o.nutriscore !== 'onbekend'}<Nutri grade={o.nutriscore} /> {/if}{[o.brand, fmtQty(o.unit, o.pack), matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
 					</span>
 				</button>
 			{:else}

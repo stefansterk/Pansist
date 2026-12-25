@@ -21,6 +21,7 @@ export type Product = {
 	store_id: string | null;
 	image_url: string | null;
 	off_code: string | null;
+	nutriscore: 'a' | 'b' | 'c' | 'd' | 'e' | 'onbekend' | null;
 	updated_at: string;
 };
 

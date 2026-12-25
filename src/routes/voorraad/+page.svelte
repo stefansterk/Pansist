@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { gradeOf } from '#lib/nutri.js';
+	import Nutri from '#lib/components/Nutri.svelte';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
@@ -156,6 +158,7 @@
 								<span class="name">{p.name}</span>
 								<span class="meta">
 									<span class={['qty', st]}>{fmtStock(p, stock)}</span>
+									{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
 									{#if st === 'bijna'}<span class="badge bijna">bijna op</span>{/if}
 									{#if st === 'op'}<span class="badge op">op</span>{/if}
 									{#if exp && daysUntil(exp) <= 2}<span class={['badge', daysUntil(exp) < 0 ? 'op' : 'bijna']}>{daysUntil(exp) < 0 ? 'over datum' : `tot ${fmtDate(exp)}`}</span>{/if}

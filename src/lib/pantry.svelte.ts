@@ -1,3 +1,4 @@
+import { lookupNutriScores } from './off';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
@@ -54,6 +55,24 @@ class Pantry {
 		this.loaded = true;
 		this.snapshot();
 		this.subscribe(hh);
+		this.fillNutriScores().catch(() => {});
+	}
+
+	/** Haalt op de achtergrond de Nutri-Score op voor producten met een barcode die nog niet opgezocht zijn. */
+	private async fillNutriScores() {
+		const todo = this.products.filter((p) => p.barcode && p.nutriscore == null);
+		if (!todo.length || !supabase) return;
+		const found = await lookupNutriScores(todo.map((p) => p.barcode!));
+		const byGrade: Record<string, string[]> = {};
+		for (const p of todo) {
+			const g = found[p.barcode!];
+			if (g) (byGrade[g] ??= []).push(p.id);
+		}
+		for (const [g, ids] of Object.entries(byGrade)) {
+			const { error } = await supabase.from('products').update({ nutriscore: g }).in('id', ids);
+			if (error) return;
+			this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, nutriscore: g as Product['nutriscore'] } : x));
+		}
 	}
 
 	private subscribe(hh: string) {

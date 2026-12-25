@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Nutri from '#lib/components/Nutri.svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -35,6 +36,7 @@
 	const dates = $derived(Array.from({ length: 7 }, (_, i) => addDaysISO(start, i)));
 	const ready = $derived(kitchen.loaded && pantry.loaded);
 	const checks = $derived(ready ? kitchen.checkDays(dates) : new Map());
+	const weekNs = $derived(ready ? kitchen.weekNutri(dates) : null);
 	const plansInView = $derived(dates.map((d) => kitchen.plan(d)).filter((p): p is MealPlan => !!p));
 	const veg = $derived(plansInView.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r); }).length);
 	const weekCost = $derived(plansInView.reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id) : null; return s + (c ? c.cost * kitchen.portions(p) : 0); }, 0));
@@ -146,6 +148,7 @@
 			<span class="chip ok">{plansInView.length} gepland</span>
 			<span class={['chip', veg >= kitchen.prefs.veg_target ? 'ok' : 'warn']}>{veg}/{kitchen.prefs.veg_target} vega</span>
 			{#if weekCost > 0}<span class="chip">± {fmtEuro(weekCost)}</span>{/if}
+			{#if weekNs}<span class="chip" title={`Gemiddelde van ${weekNs.rated} van de ${weekNs.planned} gerechten met een Nutri-Score`}><Nutri grade={weekNs.grade} approx={weekNs.rated < weekNs.planned} /> gemiddeld</span>{/if}
 		</div>
 
 		{#if expired.length || soon.length}

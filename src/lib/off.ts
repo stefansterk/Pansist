@@ -1,4 +1,5 @@
 import type { Category, Diet, Unit } from './types';
+import { isGrade, type Grade } from './nutri';
 
 /** Een product zoals Open Food Facts het kent, omgezet naar onze velden. */
 export type OffProduct = {
@@ -13,9 +14,10 @@ export type OffProduct = {
 	/** Winkels en merken volgens Open Food Facts (vrij ingevuld, dus vaak onvolledig). */
 	stores: string[];
 	brands: string[];
+	nutriscore: Grade | 'onbekend';
 };
 
-const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags';
+const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags,nutriscore_grade';
 
 type Raw = Record<string, unknown>;
 
@@ -74,7 +76,7 @@ function normalize(r: Raw): OffProduct | null {
 	const tags = [...((r.categories_tags as string[]) ?? []), ...((r.labels_tags as string[]) ?? []), ...((r.ingredients_analysis_tags as string[]) ?? [])];
 	const category = guessCategory(tags);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...parseQuantity(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category), stores, brands };
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...parseQuantity(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend' };
 }
 
 export async function searchOff(q: string, signal?: AbortSignal, pageSize = 20): Promise<OffProduct[]> {
@@ -190,4 +192,17 @@ export async function uploadOffPhoto(
 	form.set('image', new File([blob], `${field}.jpg`, { type: 'image/jpeg' }));
 	const { error } = await supabase.functions.invoke('off-foto', { body: form });
 	if (error) throw new Error('Uploaden lukte niet.');
+}
+
+/** Nutri-Scores opzoeken voor producten met een barcode (max. 24 per keer, één verzoek). */
+export async function lookupNutriScores(codes: string[], signal?: AbortSignal): Promise<Record<string, Grade | 'onbekend'>> {
+	const list = [...new Set(codes)].filter((c) => /^\d{6,14}$/.test(c)).slice(0, 24);
+	if (!list.length) return {};
+	const res = await fetch(`https://world.openfoodfacts.org/api/v2/search?code=${list.join(',')}&fields=code,nutriscore_grade&page_size=${list.length}`, { signal });
+	if (!res.ok) throw new Error('Open Food Facts gaf geen antwoord');
+	const data = (await res.json()) as { products?: { code: string; nutriscore_grade?: string }[] };
+	const out: Record<string, Grade | 'onbekend'> = {};
+	for (const c of list) out[c] = 'onbekend';
+	for (const p of data.products ?? []) if (p.code in out && isGrade(p.nutriscore_grade)) out[p.code] = p.nutriscore_grade;
+	return out;
 }

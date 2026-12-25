@@ -93,6 +93,8 @@ Deno.serve(async (req) => {
   if (brand) form.set("brands", brand);
   const quantity = clean(body.quantity, 20);
   if (/^\d+([.,]\d+)?\s?(g|kg|ml|cl|l|stuks?)$/i.test(quantity)) form.set("quantity", quantity);
+  const store = clean(body.store, 40);
+  if (/^[\p{L}0-9 '&.-]{2,40}$/u.test(store)) form.set("stores", store);
   const category = clean(body.category, 60);
   if (CATEGORIES.has(category)) form.set("categories", category);
 

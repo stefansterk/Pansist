@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { pantry } from '#lib/pantry.svelte.js';
-	import { searchOff, lookupBarcode, type OffProduct } from '#lib/off.js';
+	import { searchOff, lookupBarcode, matchStore, offSoldAt, type OffProduct } from '#lib/off.js';
 	import { fmtQty } from '#lib/format.js';
 	import type { Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
@@ -17,11 +17,15 @@
 	let draft = $state<Partial<Product> & { name: string }>({ name: '' });
 	let notice = $state('');
 	let offUnknown = $state(false);
+	let storeFilter = $state<string>('');
+	const filterStore = $derived(pantry.stores.find((s) => s.id === storeFilter));
 	let ctrl: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-	const own = $derived(q.trim().length < 1 ? [] : pantry.products.filter((p) => norm(`${p.name} ${p.brand ?? ''}`).includes(norm(q.trim()))).slice(0, 8));
+	const own = $derived(q.trim().length < 1 ? [] : pantry.products.filter((p) => norm(`${p.name} ${p.brand ?? ''}`).includes(norm(q.trim())) && (!storeFilter || p.store_id === storeFilter)).slice(0, 8));
+	// Winkelfilter: Open Food Facts kan niet op winkel zoeken, dus ruimer ophalen en hier filteren.
+	const shown = $derived(filterStore ? offResults.filter((o) => offSoldAt(o, filterStore.name)) : offResults);
 
 	function onInput() {
 		clearTimeout(timer);
@@ -35,7 +39,7 @@
 			ctrl = new AbortController();
 			offBusy = true;
 			try {
-				offResults = await searchOff(q.trim(), ctrl.signal);
+				offResults = await searchOff(q.trim(), ctrl.signal, storeFilter ? 100 : 20);
 			} catch (e) {
 				if ((e as Error).name !== 'AbortError') offError = (e as Error).message;
 			} finally {
@@ -48,14 +52,15 @@
 		const existing = pantry.products.find((p) => p.barcode === o.code);
 		if (existing) return onOpen(existing);
 		offUnknown = false;
-		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, category: o.category, diet: o.diet, image_url: o.image };
+		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
+		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null };
 		notice = '';
 		mode = 'form';
 	}
 
 	function manual() {
 		offUnknown = false;
-		draft = { name: q.trim() };
+		draft = { name: q.trim(), store_id: storeFilter || null };
 		notice = '';
 		mode = 'form';
 	}
@@ -74,7 +79,7 @@
 				notice = 'Gevonden bij Open Food Facts. Controleer de gegevens.';
 			} else {
 				offUnknown = true;
-				draft = { name: '', barcode: code };
+				draft = { name: '', barcode: code, store_id: storeFilter || null };
 				notice = 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in, en deel het als je wilt, dan herkent iedereen het voortaan.';
 			}
 		} catch {
@@ -99,6 +104,17 @@
 			</button>
 		</div>
 
+		{#if pantry.stores.length}
+			<div class="chips" role="group" aria-label="Winkel">
+				<button class={{ on: !storeFilter }} onclick={() => { storeFilter = ''; onInput(); }}>Alle winkels</button>
+				{#each pantry.stores as s (s.id)}
+					<button class={{ on: storeFilter === s.id }} onclick={() => { storeFilter = s.id; onInput(); }}>
+						{#if s.color}<span class="dot" style="background: {s.color}" aria-hidden="true"></span>{/if}{s.name}
+					</button>
+				{/each}
+			</div>
+		{/if}
+
 		{#if own.length}
 			<div class="group">Al in je lijst</div>
 			{#each own as p (p.id)}
@@ -112,16 +128,23 @@
 		{#if q.trim().length >= 3}
 			<div class="group">Open Food Facts {offBusy ? '· zoeken…' : ''}</div>
 			{#if offError}<div class="error">{offError}</div>{/if}
-			{#each offResults as o (o.code)}
+			{#each shown as o (o.code)}
 				<button class="item" onclick={() => fromOff(o)}>
 					{#if o.image}<img src={o.image} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
 					<span class="txt">
 						<span class="name">{o.name}</span>
-						<span class="meta">{[o.brand, fmtQty(o.unit, o.pack)].filter(Boolean).join(' · ')}</span>
+						<span class="meta">{[o.brand, fmtQty(o.unit, o.pack), matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
 					</span>
 				</button>
 			{:else}
-				{#if !offBusy && !offError}<p class="sub" style="margin: 0">Niets gevonden.</p>{/if}
+				{#if !offBusy && !offError}
+					{#if filterStore && offResults.length}
+						<p class="sub" style="margin: 0">Niets gevonden bij {filterStore.name}. Open Food Facts weet niet van elk product waar het te koop is.</p>
+						<button class="btn" onclick={() => { storeFilter = ''; onInput(); }}>Zoek bij alle winkels</button>
+					{:else}
+						<p class="sub" style="margin: 0">Niets gevonden.</p>
+					{/if}
+				{/if}
 			{/each}
 		{/if}
 
@@ -131,6 +154,11 @@
 {/if}
 
 <style>
+	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
+	.dot { width: 10px; height: 10px; border-radius: 50%; }
 	.row { display: grid; grid-template-columns: 1fr 50px; gap: 8px; }
 	.scan { padding: 0; }
 	.group { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }

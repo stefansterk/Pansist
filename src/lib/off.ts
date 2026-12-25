@@ -10,9 +10,12 @@ export type OffProduct = {
 	image: string | null;
 	category: Category;
 	diet: Diet;
+	/** Winkels en merken volgens Open Food Facts (vrij ingevuld, dus vaak onvolledig). */
+	stores: string[];
+	brands: string[];
 };
 
-const FIELDS = 'code,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags';
+const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags';
 
 type Raw = Record<string, unknown>;
 
@@ -60,17 +63,22 @@ function normalize(r: Raw): OffProduct | null {
 	const name = String(r.product_name_nl || r.product_name || '').trim();
 	if (!name || !r.code) return null;
 	const brandsRaw = r.brands;
-	const brand = (Array.isArray(brandsRaw) ? brandsRaw : String(brandsRaw ?? '').split(','))
+	const brands = (Array.isArray(brandsRaw) ? brandsRaw : String(brandsRaw ?? '').split(','))
 		.map((b) => String(b).replace(/^[a-z]{2}:/, '').trim())
-		.filter(Boolean)[0] ?? null;
+		.filter(Boolean);
+	// "albert-heijn" (zo slaat Open Food Facts sommige merken op) → "Albert Heijn"
+	const pretty = (b: string) => (/^[a-z0-9-]+$/.test(b) ? b.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : b);
+	const brand = brands[0] ? pretty(brands[0]) : null;
+	const storesRaw = r.stores;
+	const stores = (Array.isArray(storesRaw) ? storesRaw : String(storesRaw ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
 	const tags = [...((r.categories_tags as string[]) ?? []), ...((r.labels_tags as string[]) ?? []), ...((r.ingredients_analysis_tags as string[]) ?? [])];
 	const category = guessCategory(tags);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...parseQuantity(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category) };
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...parseQuantity(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category), stores, brands };
 }
 
-export async function searchOff(q: string, signal?: AbortSignal): Promise<OffProduct[]> {
-	const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=nl&page_size=20&fields=${FIELDS}`;
+export async function searchOff(q: string, signal?: AbortSignal, pageSize = 20): Promise<OffProduct[]> {
+	const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=nl&page_size=${pageSize}&fields=${FIELDS}`;
 	const res = await fetch(url, { signal });
 	if (!res.ok) throw new Error('Open Food Facts is even niet bereikbaar.');
 	const data = (await res.json()) as { hits?: Raw[] };
@@ -104,11 +112,11 @@ export const canContribute = (p: { barcode?: string | null; category?: Category 
 /** Een onbekend product delen met Open Food Facts, via de functie van Pansist. */
 export async function contributeToOff(
 	supabase: import('@supabase/supabase-js').SupabaseClient,
-	p: { barcode: string; name: string; brand: string | null; unit: Unit; pack: number; category: Category }
+	p: { barcode: string; name: string; brand: string | null; unit: Unit; pack: number; category: Category; store?: string | null }
 ): Promise<'added' | 'exists' | 'not_configured' | 'failed'> {
 	const quantity = p.unit === 'st' ? (p.pack > 1 ? `${p.pack} stuks` : '') : `${p.pack} ${p.unit}`;
 	const { data, error } = await supabase.functions.invoke('off-bijdragen', {
-		body: { code: p.barcode, name: p.name, brand: p.brand, quantity, category: OFF_CATEGORY[p.category] ?? '' }
+		body: { code: p.barcode, name: p.name, brand: p.brand, quantity, category: OFF_CATEGORY[p.category] ?? '', store: p.store ?? '' }
 	});
 	if (error) {
 		try {
@@ -120,4 +128,42 @@ export async function contributeToOff(
 		return 'failed';
 	}
 	return data?.result === 'exists' ? 'exists' : 'added';
+}
+
+// ---------- winkels herkennen ----------
+
+const slug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** Extra namen waaronder een winkel in Open Food Facts voorkomt (winkel of huismerk). */
+const ALIASES: Record<string, string[]> = {
+	'albert-heijn': ['ah', 'albert-heijn', 'ah-terra', 'ah-excellent', 'ah-biologisch', 'ah-basic'],
+	jumbo: ['jumbo'],
+	lidl: ['lidl'],
+	aldi: ['aldi'],
+	plus: ['plus'],
+	dirk: ['dirk', 'dirk-van-den-broek', '1-de-beste'],
+	picnic: ['picnic'],
+	'pieter-pot': ['pieter-pot'],
+	coop: ['coop'],
+	vomar: ['vomar'],
+	hoogvliet: ['hoogvliet'],
+	spar: ['spar'],
+	ekoplaza: ['ekoplaza']
+};
+
+function aliasesFor(storeName: string): string[] {
+	const s = slug(storeName);
+	return ALIASES[s] ?? [s];
+}
+
+/** Verkoopt deze winkel het product volgens Open Food Facts (winkelveld, of het huismerk)? */
+export function offSoldAt(o: Pick<OffProduct, 'stores' | 'brands'>, storeName: string): boolean {
+	const names = aliasesFor(storeName);
+	const values = [...o.stores, ...o.brands].map(slug);
+	return values.some((v) => names.some((n) => v === n || v.startsWith(n + '-')));
+}
+
+/** De eerste eigen winkel die bij het product past. */
+export function matchStore<T extends { id: string; name: string }>(o: Pick<OffProduct, 'stores' | 'brands'>, stores: T[]): T | null {
+	return stores.find((s) => offSoldAt(o, s.name)) ?? null;
 }

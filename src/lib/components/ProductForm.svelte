@@ -41,7 +41,7 @@
 			if (isNew && startStock > 0) await pantry.add(p.id, startStock * p.pack, pantry.defaultExpiry(p));
 			if (offUnknown && shareOff && canContribute(p) && supabase) {
 				// Op de achtergrond, zodat je niet hoeft te wachten.
-				contributeToOff(supabase, { barcode: p.barcode!, name: p.name, brand: p.brand, unit: p.unit, pack: p.pack, category: p.category }).then((r) => {
+				contributeToOff(supabase, { barcode: p.barcode!, name: p.name, brand: p.brand, unit: p.unit, pack: p.pack, category: p.category, store: pantry.store(p.store_id)?.name ?? null }).then((r) => {
 					if (r === 'added') {
 						toast.show(`Bedankt! ${p.name} staat nu ook in Open Food Facts.`);
 						pantry.patchProduct(p.id, { off_code: p.barcode }).catch(() => {});

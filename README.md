@@ -18,25 +18,22 @@ Zolang er geen Supabase-project is gekoppeld, draait de app als voorbeeldweergav
 
 ```sh
 npm install
-cp .env.example .env   # vul de Supabase-gegevens in, of laat leeg voor de voorbeeldweergave
+npm run dev            # gebruikt het echte Supabase-project
+VITE_SUPABASE_URL=off npm run dev   # voorbeeldweergave zonder database
 npm run dev
 ```
 
 ## GitHub Pages instellen (eenmalig)
 
 1. Ga in de repository naar **Settings → Pages** en kies bij **Source** de optie **GitHub Actions**.
-2. Zodra er een Supabase-project is, ga je naar **Settings → Secrets and variables → Actions → Variables** en voeg je twee variabelen toe:
-   - `SUPABASE_URL`
-   - `SUPABASE_ANON_KEY` (de publishable key)
-
-   Beide waarden zijn openbaar. De beveiliging zit in de regels van de database (Row Level Security).
+2. Het adres en de publieke sleutel van het Supabase-project staan in `src/lib/supabase.ts`. Beide zijn openbaar; de beveiliging zit in de regels van de database (Row Level Security). Wil je een ander project gebruiken, zet dan onder **Settings → Secrets and variables → Actions → Variables** de variabelen `SUPABASE_URL` en `SUPABASE_ANON_KEY`.
 
 Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.github.io/Pansist/`.
 
 ## Supabase instellen (eenmalig)
 
 1. Maak een nieuw project aan in de regio Europe (Frankfurt) of Europe (Ireland), voor de AVG.
-2. Voer `supabase/migrations/20261225000000_fase1_huishoudens.sql` uit in de **SQL Editor**.
+2. Voer de bestanden in `supabase/migrations/` op volgorde uit in de **SQL Editor**. (Voor het project Pansist is dit al gedaan.)
 3. Ga naar **Authentication → Sign In / Providers → Email**:
    - Zet Email aan en laat **Confirm email** aanstaan.
    - Stel de lengte van de eenmalige code (Email OTP Length) in op **6**.

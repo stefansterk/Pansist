@@ -1,7 +1,7 @@
 -- Pansist fase 1: huishoudens, leden en uitnodigingen.
 -- Uitvoeren in het eigen Supabase-project van Pansist (SQL Editor of `supabase db push`).
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- Huishoudens
 create table public.households (
@@ -23,7 +23,7 @@ create index members_household_idx on public.members(household_id);
 
 -- Aanmaaklinks: alleen de app-beheerder maakt deze aan (via de SQL Editor), één huishouden per link.
 create table public.household_create_links (
-  code text primary key default encode(gen_random_bytes(12), 'hex'),
+  code text primary key default encode(extensions.gen_random_bytes(12), 'hex'),
   note text,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default now() + interval '14 days',
@@ -33,7 +33,7 @@ create table public.household_create_links (
 
 -- Uitnodigingen binnen een huishouden: één keer bruikbaar, 7 dagen geldig.
 create table public.member_invites (
-  code text primary key default encode(gen_random_bytes(12), 'hex'),
+  code text primary key default encode(extensions.gen_random_bytes(12), 'hex'),
   household_id uuid not null references public.households(id) on delete cascade,
   created_by uuid not null references auth.users(id) on delete cascade,
   created_at timestamptz not null default now(),
@@ -111,3 +111,12 @@ revoke all on function public.accept_member_invite(text, text) from public, anon
 grant execute on function public.create_household(text, text, text) to authenticated;
 grant execute on function public.create_member_invite() to authenticated;
 grant execute on function public.accept_member_invite(text, text) to authenticated;
+
+-- Rechten per kolom: leden mogen alleen hun naam wijzigen (niet hun rol of huishouden),
+-- de beheerder alleen de naam van het huishouden.
+revoke all on public.households, public.members, public.household_create_links, public.member_invites from anon, authenticated;
+grant select on public.households, public.members to authenticated;
+grant update (name) on public.households to authenticated;
+grant update (name) on public.members to authenticated;
+revoke all on function public.my_household_id() from public, anon;
+grant execute on function public.my_household_id() to authenticated;

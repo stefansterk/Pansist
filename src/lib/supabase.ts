@@ -11,7 +11,7 @@ const key = (env.VITE_SUPABASE_ANON_KEY as string) || 'sb_publishable_EefIj3f3dF
 export const supabase: SupabaseClient | null =
 	url && key
 		? createClient(url, key, {
-				auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+				auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 			})
 		: null;
 

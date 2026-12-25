@@ -55,7 +55,8 @@ class Auth {
 		if (!supabase) throw new Error('Nog geen database gekoppeld.');
 		const { error } = await supabase.auth.signInWithOtp({
 			email,
-			options: { shouldCreateUser: allowNewAccount }
+			// Valt de mail toch als link uit, dan komt die terug op deze pagina en logt je daar in.
+			options: { shouldCreateUser: allowNewAccount, emailRedirectTo: location.href.split('#')[0] }
 		});
 		if (error) throw error;
 	}

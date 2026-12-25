@@ -33,6 +33,7 @@
 			await auth.sendCode(email, allowNewAccount);
 			step = 'code';
 			code = '';
+			lastLength = 0;
 			startCooldown();
 		} catch (err) {
 			error = friendlyError(err);
@@ -45,8 +46,8 @@
 		e?.preventDefault();
 		error = '';
 		const token = code.replace(/\D/g, '');
-		if (token.length !== 6) {
-			error = 'De code bestaat uit 6 cijfers.';
+		if (token.length < 6) {
+			error = 'Vul de hele code uit de e-mail in.';
 			return;
 		}
 		busy = true;
@@ -60,9 +61,13 @@
 		}
 	}
 
+	// De lengte van de code is een instelling in Supabase (6 tot 10 cijfers). Bij plakken of
+	// automatisch invullen komt de hele code in één keer binnen: dan meteen controleren.
+	let lastLength = 0;
 	function onCodeInput() {
-		code = code.replace(/\D/g, '').slice(0, 6);
-		if (code.length === 6 && !busy) verify();
+		code = code.replace(/\D/g, '').slice(0, 10);
+		if (code.length >= 6 && code.length - lastLength > 1 && !busy) verify();
+		lastLength = code.length;
 	}
 </script>
 
@@ -82,10 +87,10 @@
 		<p class="sub" style="margin: 0">Open de link op dit apparaat, dan kom je vanzelf hier terug.</p>
 		<div class="field">
 			<label for="code">Code uit de e-mail</label>
-			<input id="code" class="input code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" bind:value={code} oninput={onCodeInput} maxlength="6" />
+			<input id="code" class="input code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" bind:value={code} oninput={onCodeInput} maxlength="10" />
 		</div>
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
-		<button class="btn primary block" disabled={busy || code.length !== 6}>{busy ? 'Controleren…' : 'Inloggen'}</button>
+		<button class="btn primary block" disabled={busy || code.length < 6}>{busy ? 'Controleren…' : 'Inloggen'}</button>
 		<div style="display: flex; justify-content: space-between; gap: 8px">
 			<button type="button" class="btn link" onclick={() => { step = 'email'; error = ''; }}>Ander e-mailadres</button>
 			<button type="button" class="btn link" disabled={resendIn > 0 || busy} onclick={() => send()}>

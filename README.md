@@ -31,7 +31,7 @@ npm run dev
 
    Beide waarden zijn openbaar. De beveiliging zit in de regels van de database (Row Level Security).
 
-Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.github.io/pansist/`.
+Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.github.io/Pansist/`.
 
 ## Supabase instellen (eenmalig)
 
@@ -49,7 +49,7 @@ Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.gith
    <p>De code is één uur geldig. Heb je niet geprobeerd in te loggen? Dan kun je deze e-mail negeren.</p>
    ```
 
-5. Ga naar **Authentication → URL Configuration** en stel de Site URL in op `https://stefansterk.github.io/pansist/`.
+5. Ga naar **Authentication → URL Configuration** en stel de Site URL in op `https://stefansterk.github.io/Pansist/`.
 6. Stel voor betrouwbare e-mail later een eigen SMTP-dienst in onder **Authentication → Emails → SMTP Settings**. De ingebouwde mailer van Supabase verstuurt maar een paar e-mails per uur.
 
 ## Een huishouden laten aanmaken
@@ -60,7 +60,7 @@ Als beheerder maak je in de SQL Editor een aanmaaklink:
 insert into household_create_links (note) values ('Familie Jansen') returning code;
 ```
 
-Stuur daarna deze link: `https://stefansterk.github.io/pansist/start?code=<code>`
+Stuur daarna deze link: `https://stefansterk.github.io/Pansist/start?code=<code>`
 
 De link werkt één keer en is 14 dagen geldig. Wie hem opent, maakt het huishouden aan en wordt daar beheerder van. Daarna nodigt het huishouden zelf zijn leden uit via **Meer → Iemand uitnodigen**.
 

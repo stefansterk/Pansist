@@ -226,7 +226,16 @@ class Kitchen {
 	// ---------- slim plannen ----------
 
 	get prefs() {
-		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, ...(this.settings ?? {}) };
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], ...(this.settings ?? {}) };
+	}
+
+	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
+	conflicts(rid: string): { allergy: string[]; avoid: string[] } {
+		const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+		const names = [this.recipe(rid)?.name ?? '', ...this.ingredientsOf(rid).map((i) => i.name)].map(norm);
+		const hit = (w: string) => names.some((n) => n.includes(norm(w.trim())));
+		const { allergies, avoid } = this.prefs;
+		return { allergy: allergies.filter((w) => w.trim() && hit(w)), avoid: avoid.filter((w) => w.trim() && hit(w)) };
 	}
 
 	/** Producten die binnen twee dagen over datum gaan en nog niet in een planning zitten. */
@@ -258,6 +267,9 @@ class Kitchen {
 		if (!last) { s += 2; } else if (daysUntil(date) - daysUntil(last) > 21) { s += 3; reasons.push('lang niet gegeten'); }
 		if (r.favorite) { s += 4; reasons.push('favoriet'); }
 		if (r.rating) s += r.rating - 3;
+		const bad = this.conflicts(r.id);
+		if (bad.allergy.length) { s -= 100; reasons.unshift(`bevat ${bad.allergy.join(', ')} (allergie)`); }
+		else if (bad.avoid.length) { s -= 50; reasons.unshift(`bevat ${bad.avoid.join(', ')}`); }
 		// Wat er in huis is
 		const { needs } = this.needs(r.id, r.servings);
 		if (needs.length) {

@@ -1,0 +1,163 @@
+// MCP-server van Pansist: koppel je eigen AI (Claude, ChatGPT, ...) aan je huishouden.
+// Streamable HTTP zonder sessies. Inloggen met de persoonlijke sleutel uit Meer → Eigen AI,
+// als "Authorization: Bearer <sleutel>" of, voor apps die alleen een adres accepteren, als ?key=<sleutel>.
+// Alle data-toegang loopt via de databasefunctie mcp_call, die de sleutel controleert en alles tot het
+// huishouden van die sleutel beperkt.
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+const PUBLIC_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "sb_publishable_EefIj3f3dFBjmR3P8vlHwA_XWbZgy0j";
+const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+const str = (description: string) => ({ type: "string", description });
+const TOOLS = [
+  {
+    name: "huishouden",
+    description: "Wie er in het huishouden zitten, allergieën, wat jullie niet eten, voorkeuren voor de planning en de datum van vandaag. Roep dit als eerste aan.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "week_bekijken",
+    description: "Het geplande avondeten per dag.",
+    inputSchema: { type: "object", properties: { van: str("Eerste dag, JJJJ-MM-DD (standaard vandaag)"), dagen: { type: "integer", minimum: 1, maximum: 31, description: "Aantal dagen (standaard 7)" } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "gerechten_zoeken",
+    description: "Gerechten van het huishouden, met favorieten, sterren, wanneer ze laatst gegeten zijn en de ingrediënten. Zonder zoekterm krijg je alles.",
+    inputSchema: { type: "object", properties: { zoek: str("Deel van de naam of een ingrediënt"), soort: { type: "string", enum: ["diner", "lunch", "ontbijt", "bakken"] } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "gerecht_bekijken",
+    description: "Eén gerecht met hoeveelheden, bereiding en wat er al in voorraad is.",
+    inputSchema: { type: "object", properties: { id: str("Id uit gerechten_zoeken") }, required: ["id"] },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "gerecht_toevoegen",
+    description: "Een nieuw gerecht opslaan. Ingrediënten met dezelfde naam als een product in de voorraad worden daaraan gekoppeld. Houd rekening met de allergieën uit 'huishouden'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        naam: str("Naam van het gerecht"),
+        personen: { type: "integer", minimum: 1, maximum: 50 },
+        minuten: { type: "integer", minimum: 1, maximum: 1440, description: "Bereidingstijd" },
+        soort: { type: "string", enum: ["diner", "lunch", "ontbijt", "bakken"] },
+        stappen: str("Bereiding, één stap per regel"),
+        bron: str("Link naar het originele recept"),
+        ingredienten: {
+          type: "array",
+          maxItems: 60,
+          items: { type: "object", properties: { naam: str("Bijv. rundergehakt"), hoeveelheid: { type: "number" }, eenheid: str("g, ml, el, tl, stuks, ...") }, required: ["naam"] },
+        },
+      },
+      required: ["naam"],
+    },
+  },
+  {
+    name: "week_plannen",
+    description: "Avondeten op een dag zetten. Vraag de gebruiker eerst of het voorstel goed is. Een dag die al gepland is wordt alleen vervangen met overschrijven=true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        datum: str("JJJJ-MM-DD"),
+        gerecht_id: str("Id uit gerechten_zoeken (bij soort recept)"),
+        soort: { type: "string", enum: ["recept", "restjes", "uit", "geen"], description: "Standaard recept" },
+        notitie: str("Optioneel"),
+        overschrijven: { type: "boolean" },
+      },
+      required: ["datum"],
+    },
+  },
+  {
+    name: "voorraad_bekijken",
+    description: "Wat er in huis is, met minimum, eerste houdbaarheidsdatum en Nutri-Score.",
+    inputSchema: { type: "object", properties: { alleen_in_huis: { type: "boolean", description: "Alleen producten die er nu zijn" } } },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "boodschappenlijst",
+    description: "Wat er op de boodschappenlijst staat en welke producten onder het minimum zijn.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "boodschap_toevoegen",
+    description: "Iets op de boodschappenlijst zetten.",
+    inputSchema: { type: "object", properties: { naam: str("Wat"), hoeveelheid: { type: "number" }, eenheid: str("Optioneel") }, required: ["naam"] },
+  },
+];
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type, mcp-protocol-version, mcp-session-id, accept",
+  "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method: string; params?: Record<string, unknown> };
+
+async function callTool(key: string, name: string, args: unknown) {
+  const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/mcp_call`, {
+    method: "POST",
+    headers: { apikey: PUBLIC_KEY, Authorization: `Bearer ${PUBLIC_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_key: key, p_tool: name, p_args: args ?? {} }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = (body && typeof body === "object" && "message" in body ? String(body.message) : "") || "Pansist is even niet bereikbaar";
+    return { isError: true, content: [{ type: "text", text: msg }] };
+  }
+  return { content: [{ type: "text", text: JSON.stringify(body, null, 1) }], structuredContent: Array.isArray(body) ? { items: body } : body };
+}
+
+async function handle(msg: Rpc, key: string) {
+  const reply = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id ?? null, result });
+  const fail = (code: number, message: string) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
+  switch (msg.method) {
+    case "initialize": {
+      const asked = String(msg.params?.protocolVersion ?? "");
+      return reply({
+        protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "pansist", title: "Pansist", version: "1.0.0" },
+        instructions:
+          "Pansist is de huishoud-app voor voorraad, weekmenu en boodschappen. Begin met 'huishouden' voor allergieën en voorkeuren. " +
+          "Stel gerechten voor uit 'gerechten_zoeken' en vraag de gebruiker om akkoord voordat je iets plant of opslaat. Antwoord in het Nederlands.",
+      });
+    }
+    case "ping":
+      return reply({});
+    case "tools/list":
+      return reply({ tools: TOOLS });
+    case "tools/call": {
+      const name = String(msg.params?.name ?? "");
+      if (!TOOLS.some((t) => t.name === name)) return fail(-32602, `Onbekende tool: ${name}`);
+      return reply(await callTool(key, name, msg.params?.arguments));
+    }
+    default:
+      return msg.id === undefined ? null : fail(-32601, `Methode niet ondersteund: ${msg.method}`);
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return new Response("Gebruik dit adres als MCP-server in je AI-app.", { status: 405, headers: { ...cors, Allow: "POST" } });
+  const url = new URL(req.url);
+  const key = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim() || url.searchParams.get("key") || "";
+  if (!/^pansist_[0-9a-f]{48}$/.test(key)) {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Geen geldige Pansist-sleutel. Maak er een in de app bij Meer → Eigen AI." } }, 401);
+  }
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Ongeldige JSON" } }, 400);
+  }
+  const batch = Array.isArray(body) ? body : [body];
+  if (batch.length === 0 || batch.length > 20) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Ongeldig verzoek" } }, 400);
+  const out = (await Promise.all(batch.map((m) => handle(m as Rpc, key)))).filter((x) => x !== null);
+  if (out.length === 0) return new Response(null, { status: 202, headers: cors });
+  return json(Array.isArray(body) ? out : out[0]);
+});

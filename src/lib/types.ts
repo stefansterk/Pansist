@@ -119,6 +119,8 @@ export type HouseholdSettings = {
 	no_repeat_days: number;
 	dinner_time: string;
 	quick_weekdays: boolean;
+	allergies: string[];
+	avoid: string[];
 };
 
 export type Price = {

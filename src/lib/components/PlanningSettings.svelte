@@ -20,6 +20,19 @@
 		}
 	}
 	const p = $derived(kitchen.prefs);
+	let drafts = $state({ allergies: '', avoid: '' });
+	const groups: { kind: 'allergies' | 'avoid'; label: string; ph: string }[] = [
+		{ kind: 'allergies', label: 'Allergieën', ph: 'Bijv. pinda, noten, gluten' },
+		{ kind: 'avoid', label: 'Eten we liever niet', ph: 'Bijv. koriander, spruitjes' }
+	];
+	function addWord(kind: 'allergies' | 'avoid', e: SubmitEvent) {
+		e.preventDefault();
+		const w = drafts[kind].trim().toLowerCase().slice(0, 40);
+		if (!w || p[kind].includes(w)) return;
+		set({ [kind]: [...p[kind], w] });
+		drafts[kind] = '';
+	}
+	const removeWord = (kind: 'allergies' | 'avoid', w: string) => set({ [kind]: p[kind].filter((x) => x !== w) });
 </script>
 
 <section class="card stack" aria-labelledby="planning">
@@ -50,7 +63,33 @@
 	</label>
 </section>
 
+<section class="card stack" aria-labelledby="allergie">
+	<h2 id="allergie">Allergieën en niet eten</h2>
+	<p class="sub" style="margin: 0">Geldt voor het hele huishouden. Gerechten met deze ingrediënten worden niet voorgesteld en krijgen een waarschuwing. Je eigen AI krijgt dit ook te zien.</p>
+	{#each groups as { kind, label, ph } (kind)}
+		<div class="words">
+			<div class="lbl">{label}</div>
+			<div class="tags">
+				{#each p[kind] as w (w)}
+					<button class={['tag', kind === 'allergies' && 'al']} onclick={() => removeWord(kind, w)} disabled={busy} aria-label={`${w} weghalen`}>{w} <span aria-hidden="true">×</span></button>
+				{:else}
+					<span class="sub" style="margin: 0">Nog niets</span>
+				{/each}
+			</div>
+			<form class="add" onsubmit={(e) => addWord(kind, e)}>
+				<input class="input" placeholder={ph} bind:value={drafts[kind]} maxlength="40" aria-label={`${label} toevoegen`} />
+				<button class="btn" disabled={busy}>Toevoegen</button>
+			</form>
+		</div>
+	{/each}
+</section>
+
 <style>
+	.words { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+	.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+	.tag { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+	.tag.al { background: #fdebd9; border-color: transparent; color: #8a5300; font-weight: 600; }
+	.add { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 	.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 	.row:first-of-type { border-top: none; padding-top: 0; }
 	.lbl { font-weight: 600; }

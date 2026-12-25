@@ -16,3 +16,4 @@ export const supabase: SupabaseClient | null =
 		: null;
 
 export const isConfigured = supabase !== null;
+export const functionsUrl = url ? `${url}/functions/v1` : null;

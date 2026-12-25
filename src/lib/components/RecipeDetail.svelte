@@ -26,6 +26,7 @@
 	}
 	const stepsList = $derived((r?.steps ?? '').split('\n').map((s) => s.trim()).filter(Boolean));
 	const last = $derived(kitchen.lastCooked(recipeId));
+	const bad = $derived(r ? kitchen.conflicts(r.id) : null);
 	const ns = $derived(r ? kitchen.nutriOf(r.id) : null);
 </script>
 
@@ -42,6 +43,9 @@
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}
 			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}>{r.favorite ? '★ Favoriet' : '☆ Favoriet'}</button>
 		</div>
+		{#if bad && (bad.allergy.length || bad.avoid.length)}
+			<p class="warn" role="note">{bad.allergy.length ? `Let op: bevat ${bad.allergy.join(', ')} (allergie)` : `Bevat ${bad.avoid.join(', ')}, dat eten jullie liever niet`}</p>
+		{/if}
 		{#if ns}
 			<div class="ns"><Nutri grade={ns.grade} approx={ns.approx} size="md" /><span class="sub" style="margin: 0">{ns.approx ? 'Schatting op basis van de ingrediënten met een Nutri-Score' : 'Gemiddelde Nutri-Score van de ingrediënten'}</span></div>
 		{/if}
@@ -103,4 +107,5 @@
 	.stars button { width: 36px; height: 36px; border: none; background: none; font-size: 24px; color: var(--line); cursor: pointer; padding: 0; }
 	.stars button.on { color: #e0a100; }
 	.ns { display: flex; align-items: center; gap: 8px; }
+	.warn { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fdebd9; color: #8a5300; font-weight: 600; }
 </style>

@@ -1,0 +1,261 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from './supabase';
+import { auth } from './auth.svelte';
+import { pantry } from './pantry.svelte';
+import { inProductUnit } from './ingredients';
+import { todayISO } from './format';
+import { strictestDiet, type Diet, type HouseholdMember, type Ingredient, type MealPlan, type Recipe } from './types';
+
+export type Need = { product_id: string; qty: number };
+export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[] };
+
+/** Gerechten, ingrediënten, planning en leden van het huishouden, live bijgewerkt. */
+class Kitchen {
+	loaded = $state(false);
+	error = $state('');
+	recipes = $state<Recipe[]>([]);
+	ingredients = $state<Ingredient[]>([]);
+	plans = $state<MealPlan[]>([]);
+	members = $state<HouseholdMember[]>([]);
+	private channel: RealtimeChannel | null = null;
+	private household = '';
+
+	async load() {
+		const hh = auth.member?.household_id;
+		if (!supabase || !hh) return;
+		if (this.household === hh && this.loaded) return;
+		this.household = hh;
+		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+		const [r, i, p, m] = await Promise.all([
+			supabase.from('recipes').select('*').order('name'),
+			supabase.from('recipe_ingredients').select('*').order('sort'),
+			supabase.from('meal_plans').select('*').gte('date', from).order('date'),
+			supabase.from('members').select('id, name, role').eq('household_id', hh).order('created_at')
+		]);
+		const err = r.error ?? i.error ?? p.error ?? m.error;
+		if (err) {
+			this.error = err.message;
+			return;
+		}
+		this.recipes = r.data as Recipe[];
+		this.ingredients = (i.data as Ingredient[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
+		this.plans = p.data as MealPlan[];
+		this.members = m.data as HouseholdMember[];
+		this.loaded = true;
+		this.subscribe(hh);
+	}
+
+	private subscribe(hh: string) {
+		if (!supabase) return;
+		this.channel?.unsubscribe();
+		const filter = `household_id=eq.${hh}`;
+		const apply = <T extends { id: string }>(list: T[], ev: { eventType: string; new: unknown; old: unknown }, norm: (x: T) => T = (x) => x): T[] => {
+			if (ev.eventType === 'DELETE') return list.filter((x) => x.id !== (ev.old as T).id);
+			const row = norm(ev.new as T);
+			const i = list.findIndex((x) => x.id === row.id);
+			if (i === -1) return [...list, row];
+			const c = [...list];
+			c[i] = row;
+			return c;
+		};
+		this.channel = supabase
+			.channel(`kitchen-${hh}`)
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipes', filter }, (ev) => (this.recipes = apply(this.recipes, ev)))
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipe_ingredients', filter }, (ev) =>
+				(this.ingredients = apply(this.ingredients, ev, (x: Ingredient) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) })))
+			)
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans', filter }, (ev) => (this.plans = apply(this.plans, ev)))
+			.subscribe();
+	}
+
+	reset() {
+		this.channel?.unsubscribe();
+		this.channel = null;
+		this.loaded = false;
+		this.household = '';
+		this.recipes = [];
+		this.ingredients = [];
+		this.plans = [];
+		this.members = [];
+	}
+
+	// ---------- afgeleid ----------
+
+	recipe(id: string | null) {
+		return id ? this.recipes.find((r) => r.id === id) : undefined;
+	}
+	ingredientsOf(rid: string) {
+		return this.ingredients.filter((i) => i.recipe_id === rid).sort((a, b) => a.sort - b.sort);
+	}
+	dietOf(r: Recipe): Diet {
+		if (r.diet) return r.diet;
+		const ds = this.ingredientsOf(r.id)
+			.map((i) => (i.product_id ? pantry.product(i.product_id)?.diet : undefined))
+			.filter((d): d is Diet => !!d);
+		return strictestDiet(ds);
+	}
+	plan(date: string, meal: MealPlan['meal'] = 'diner') {
+		return this.plans.find((p) => p.date === date && p.meal === meal);
+	}
+	member(id: string) {
+		return this.members.find((m) => m.id === id);
+	}
+	eatersOf(p: Pick<MealPlan, 'eaters'>) {
+		return p.eaters ?? this.members.map((m) => m.id);
+	}
+	portions(p: Pick<MealPlan, 'eaters' | 'guests'>) {
+		return Math.max(1, this.eatersOf(p).length + (p.guests ?? 0));
+	}
+	/** Benodigde hoeveelheden per product voor een gerecht en aantal porties. */
+	needs(rid: string, portions: number): { needs: Need[]; unknown: string[] } {
+		const r = this.recipe(rid);
+		if (!r) return { needs: [], unknown: [] };
+		const factor = portions / (r.servings || 1);
+		const needs: Need[] = [];
+		const unknown: string[] = [];
+		for (const ing of this.ingredientsOf(rid)) {
+			const prod = ing.product_id ? pantry.product(ing.product_id) : undefined;
+			const q = prod ? inProductUnit(ing.qty, ing.unit, prod) : null;
+			if (prod && q !== null) {
+				const ex = needs.find((n) => n.product_id === prod.id);
+				if (ex) ex.qty += q * factor;
+				else needs.push({ product_id: prod.id, qty: q * factor });
+			} else if (!/^(zout|peper|water|zout en peper)$/i.test(ing.name.trim())) unknown.push(ing.name);
+		}
+		return { needs, unknown };
+	}
+	/** Loopt de komende dagen af en kijkt per dag wat er nog ontbreekt, rekening houdend met eerdere dagen. */
+	checkDays(dates: string[]): Map<string, DayCheck> {
+		const today = todayISO();
+		const left = new Map<string, number>();
+		const stock = (pid: string) => (left.has(pid) ? left.get(pid)! : pantry.stockOf(pid));
+		const out = new Map<string, DayCheck>();
+		const all = this.plans
+			.filter((p) => p.meal === 'diner' && p.kind === 'recept' && p.recipe_id && !p.cooked_at && p.date >= today)
+			.sort((a, b) => a.date.localeCompare(b.date));
+		for (const p of all) {
+			const { needs, unknown } = this.needs(p.recipe_id!, this.portions(p));
+			const missing: DayCheck['missing'] = [];
+			for (const n of needs) {
+				const have = stock(n.product_id);
+				if (have + 1e-9 < n.qty) missing.push({ product_id: n.product_id, short: n.qty - Math.max(0, have) });
+				left.set(n.product_id, have - n.qty);
+			}
+			if (dates.includes(p.date)) out.set(p.date, { date: p.date, missing, unknown });
+		}
+		return out;
+	}
+	/** Hoeveel van de gekoppelde ingrediënten nu in huis is, voor de gerechtenlijst. */
+	availability(rid: string) {
+		const r = this.recipe(rid);
+		if (!r) return { have: 0, total: 0 };
+		const { needs } = this.needs(rid, r.servings);
+		return { have: needs.filter((n) => pantry.stockOf(n.product_id) + 1e-9 >= n.qty).length, total: needs.length };
+	}
+	lastCooked(rid: string) {
+		return this.plans.filter((p) => p.recipe_id === rid && p.date <= todayISO()).map((p) => p.date).sort().pop() ?? null;
+	}
+
+	// ---------- wijzigen ----------
+
+	private hh() {
+		const h = auth.member?.household_id;
+		if (!supabase || !h) throw new Error('Niet ingelogd.');
+		return h;
+	}
+
+	async saveRecipe(r: Partial<Recipe> & { name: string }, ings: Omit<Ingredient, 'id' | 'household_id' | 'recipe_id' | 'sort'>[]) {
+		const household_id = this.hh();
+		const row = { ...r, household_id, name: r.name.trim() };
+		const { data, error } = r.id
+			? await supabase!.from('recipes').update(row).eq('id', r.id).select().single()
+			: await supabase!.from('recipes').insert({ ...row, created_by: auth.session?.user.id }).select().single();
+		if (error) throw error;
+		const rec = data as Recipe;
+		// Ingrediënten vervangen
+		if (r.id) {
+			const { error: e1 } = await supabase!.from('recipe_ingredients').delete().eq('recipe_id', rec.id);
+			if (e1) throw e1;
+		}
+		let rows: Ingredient[] = [];
+		if (ings.length) {
+			const { data: d2, error: e2 } = await supabase!
+				.from('recipe_ingredients')
+				.insert(ings.map((i, sort) => ({ ...i, household_id, recipe_id: rec.id, sort })))
+				.select();
+			if (e2) throw e2;
+			rows = (d2 as Ingredient[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
+		}
+		this.recipes = this.recipes.some((x) => x.id === rec.id) ? this.recipes.map((x) => (x.id === rec.id ? rec : x)) : [...this.recipes, rec];
+		this.ingredients = [...this.ingredients.filter((i) => i.recipe_id !== rec.id), ...rows];
+		return rec;
+	}
+
+	async toggleFavorite(r: Recipe) {
+		this.hh();
+		const { error } = await supabase!.from('recipes').update({ favorite: !r.favorite }).eq('id', r.id);
+		if (error) throw error;
+		this.recipes = this.recipes.map((x) => (x.id === r.id ? { ...x, favorite: !r.favorite } : x));
+	}
+
+	async deleteRecipe(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('recipes').delete().eq('id', id);
+		if (error) throw error;
+		this.recipes = this.recipes.filter((r) => r.id !== id);
+		this.ingredients = this.ingredients.filter((i) => i.recipe_id !== id);
+		this.plans = this.plans.map((p) => (p.recipe_id === id ? { ...p, recipe_id: null } : p));
+	}
+
+	async savePlan(p: Partial<MealPlan> & { date: string }) {
+		const household_id = this.hh();
+		const row = { meal: 'diner', ...p, household_id };
+		const { data, error } = await supabase!.from('meal_plans').upsert(row, { onConflict: 'household_id,date,meal' }).select().single();
+		if (error) throw error;
+		const mp = data as MealPlan;
+		this.plans = this.plans.some((x) => x.id === mp.id) ? this.plans.map((x) => (x.id === mp.id ? mp : x)) : [...this.plans.filter((x) => !(x.date === mp.date && x.meal === mp.meal)), mp];
+		return mp;
+	}
+
+	async clearPlan(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('meal_plans').delete().eq('id', id);
+		if (error) throw error;
+		this.plans = this.plans.filter((p) => p.id !== id);
+	}
+
+	/** Gekookt: haalt de ingrediënten van de voorraad af en markeert de dag. */
+	async markCooked(p: MealPlan, deduct: Need[]) {
+		for (const n of deduct) await pantry.use(n.product_id, Math.min(n.qty, pantry.stockOf(n.product_id)));
+		await this.savePlan({ ...p, cooked_at: new Date().toISOString() });
+	}
+
+	async undoCooked(p: MealPlan) {
+		await this.savePlan({ ...p, cooked_at: null });
+	}
+
+	async importFromUrl(url: string) {
+		if (!supabase) throw new Error('Niet ingelogd.');
+		const { data, error } = await supabase.functions.invoke('recept-import', { body: { url } });
+		if (error) {
+			let code = '';
+			try {
+				code = (await (error as { context?: Response }).context?.json())?.error ?? '';
+			} catch {
+				/* geen JSON */
+			}
+			throw new Error(
+				code === 'no_recipe'
+					? 'Op deze pagina staat geen recept dat Pansist kan lezen. Vul het zelf in.'
+					: code === 'bad_url' || code === 'not_found'
+						? 'Deze link werkt niet. Controleer het adres.'
+						: code === 'unreachable'
+							? 'De website gaf geen antwoord of blokkeert het ophalen.'
+							: 'Importeren lukte niet. Probeer het later opnieuw.'
+			);
+		}
+		return data as { name: string; servings: number | null; prep_minutes: number | null; ingredients: string[]; steps: string[]; image: string | null; source_url: string };
+	}
+}
+
+export const kitchen = new Kitchen();

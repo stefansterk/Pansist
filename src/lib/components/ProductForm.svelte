@@ -14,6 +14,13 @@
 	let error = $state('');
 	// svelte-ignore state_referenced_locally
 	let more = $state(!isNew);
+	// Dieet volgt de soort, totdat iemand het zelf kiest (vlees → vlees, zuivel → vegetarisch).
+	// svelte-ignore state_referenced_locally
+	let dietTouched = $state(!isNew || !!initial.diet);
+	const dietFor = (c: string) => (c === 'vlees' ? 'vlees' : c === 'zuivel' ? 'vega' : 'vegan');
+	$effect(() => {
+		if (!dietTouched) f.diet = dietFor(f.category ?? 'overig');
+	});
 
 	const autoShelf = $derived(CATEGORIES.find((c) => c.id === f.category)?.shelf ?? null);
 	const minPacks = $derived(f.pack ? (f.min_qty ?? 0) / f.pack : 0);
@@ -94,7 +101,7 @@
 			</div>
 			<div class="field">
 				<label for="pf-diet">Dieet</label>
-				<select id="pf-diet" class="input" bind:value={f.diet}>
+				<select id="pf-diet" class="input" bind:value={f.diet} onchange={() => (dietTouched = true)}>
 					{#each DIETS as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
 				</select>
 			</div>

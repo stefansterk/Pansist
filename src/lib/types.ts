@@ -54,3 +54,50 @@ export const UNITS: { id: Unit; name: string; short: string }[] = [
 ];
 
 export const catName = (c: Category) => CATEGORIES.find((x) => x.id === c)?.name ?? 'Overig';
+
+export type Recipe = {
+	id: string;
+	household_id: string;
+	name: string;
+	servings: number;
+	prep_minutes: number | null;
+	diet: Diet | null;
+	steps: string | null;
+	source_url: string | null;
+	image_url: string | null;
+	favorite: boolean;
+	rating: number | null;
+	updated_at: string;
+};
+
+export type Ingredient = {
+	id: string;
+	household_id: string;
+	recipe_id: string;
+	product_id: string | null;
+	name: string;
+	qty: number | null;
+	unit: string | null;
+	sort: number;
+};
+
+export type MealKind = 'recept' | 'restjes' | 'uit' | 'geen';
+export type MealPlan = {
+	id: string;
+	household_id: string;
+	date: string;
+	meal: 'ontbijt' | 'lunch' | 'diner';
+	kind: MealKind;
+	recipe_id: string | null;
+	note: string | null;
+	cooks: string[];
+	eaters: string[] | null;
+	guests: number;
+	cooked_at: string | null;
+};
+
+export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid' };
+
+const DIET_RANK: Diet[] = ['vegan', 'vega', 'vis', 'vlees'];
+export const strictestDiet = (ds: Diet[]): Diet => ds.reduce<Diet>((a, d) => (DIET_RANK.indexOf(d) > DIET_RANK.indexOf(a) ? d : a), 'vegan');
+export const dietName = (d: Diet) => DIETS.find((x) => x.id === d)?.name ?? d;

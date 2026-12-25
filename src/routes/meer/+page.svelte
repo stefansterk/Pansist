@@ -7,6 +7,7 @@
 	import Confirm from '#lib/components/Confirm.svelte';
 	import StoresCard from '#lib/components/StoresCard.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
 
 	type Row = Pick<Member, 'id' | 'name' | 'role'>;
 	let members = $state<Row[]>([]);
@@ -153,10 +154,12 @@
 		const m = confirm.member;
 		if (k === 'remove' && m) await run(async () => { const { error: e } = await supabase!.rpc('remove_member', { p_member: m.id }); if (e) throw e; await loadMembers(); }, `${m.name} is verwijderd.`);
 		if (k === 'admin' && m) await run(async () => { const { error: e } = await supabase!.rpc('make_admin', { p_member: m.id }); if (e) throw e; await auth.loadMembership(); await loadMembers(); }, `${m.name} is nu beheerder.`);
-		if (k === 'leave') await run(async () => { const { error: e } = await supabase!.rpc('leave_household'); if (e) throw e; pantry.reset(); await auth.loadMembership(); });
+		if (k === 'leave') await run(async () => { const { error: e } = await supabase!.rpc('leave_household'); if (e) throw e; pantry.reset();
+		kitchen.reset(); await auth.loadMembership(); });
 		if (k === 'delete') {
 			await run(async () => { const { error: e } = await supabase!.rpc('delete_my_account'); if (e) throw e; });
 			pantry.reset();
+		kitchen.reset();
 			await auth.signOut();
 			goto(resolve('/login'), { replaceState: true });
 		}
@@ -164,6 +167,7 @@
 
 	async function logout() {
 		pantry.reset();
+		kitchen.reset();
 		await auth.signOut();
 		goto(resolve('/login'), { replaceState: true });
 	}

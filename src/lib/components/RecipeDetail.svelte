@@ -1,0 +1,90 @@
+<script lang="ts">
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { pantry } from '#lib/pantry.svelte.js';
+	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
+	import { fmtDate } from '#lib/format.js';
+	import { dietName } from '#lib/types.js';
+	import RecipeForm from './RecipeForm.svelte';
+	import Confirm from './Confirm.svelte';
+
+	let { recipeId, onClose, onPlan }: { recipeId: string; onClose: () => void; onPlan?: (rid: string) => void } = $props();
+
+	const r = $derived(kitchen.recipe(recipeId));
+	const ings = $derived(kitchen.ingredientsOf(recipeId));
+	const rows = $derived(ings.map((i) => ({ i, ok: inStock(i) })));
+	let editing = $state(false);
+	let confirmDelete = $state(false);
+
+	function inStock(i: { product_id: string | null; qty: number | null; unit: string | null }) {
+		if (!i.product_id) return null;
+		const p = pantry.product(i.product_id);
+		if (!p) return null;
+		const need = inProductUnit(i.qty, i.unit, p);
+		if (need === null) return pantry.stockOf(p.id) > 0;
+		return pantry.stockOf(p.id) + 1e-9 >= need;
+	}
+	const stepsList = $derived((r?.steps ?? '').split('\n').map((s) => s.trim()).filter(Boolean));
+	const last = $derived(kitchen.lastCooked(recipeId));
+</script>
+
+{#if !r}
+	<p>Dit gerecht bestaat niet meer.</p>
+{:else if editing}
+	<RecipeForm initial={r} onSaved={() => (editing = false)} onCancel={() => (editing = false)} />
+{:else}
+	<div class="stack">
+		<div class="sub" style="margin: 0">
+			{[`${r.servings} personen`, r.prep_minutes ? `${r.prep_minutes} min` : null, dietName(kitchen.dietOf(r)), last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
+		</div>
+		<div class="row3">
+			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}
+			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}>{r.favorite ? '★ Favoriet' : '☆ Favoriet'}</button>
+		</div>
+
+		<section class="card">
+			<h3>Ingrediënten</h3>
+			{#if ings.length === 0}<p class="sub">Nog geen ingrediënten.</p>{/if}
+			<ul class="ings">
+				{#each rows as { i, ok } (i.id)}
+					<li>
+						<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>
+						<span class="q">{fmtIngredientQty(i.qty, i.unit)}</span>
+						<span class="n">{i.name}{#if i.product_id && pantry.product(i.product_id)}<span class="link"> · {pantry.product(i.product_id)?.name}</span>{/if}</span>
+						<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>
+					</li>
+				{/each}
+			</ul>
+			<p class="legend"><span class="dot ok"></span> in huis <span class="dot no"></span> te weinig <span class="dot"></span> niet gekoppeld</p>
+		</section>
+
+		{#if stepsList.length}
+			<section class="card">
+				<h3>Bereiding</h3>
+				<ol class="steps">{#each stepsList as s, n (n)}<li>{s}</li>{/each}</ol>
+			</section>
+		{/if}
+		{#if r.source_url}<a href={r.source_url} target="_blank" rel="noopener noreferrer" class="sub">Origineel recept bekijken ↗</a>{/if}
+
+		<div class="row3">
+			<button class="btn" onclick={() => (editing = true)}>Wijzigen</button>
+			<button class="btn warn" onclick={() => (confirmDelete = true)}>Verwijderen</button>
+		</div>
+	</div>
+	<Confirm bind:open={confirmDelete} title={`${r.name} verwijderen?`} text="Het gerecht verdwijnt. Dagen waarop het gepland stond, blijven staan zonder gerecht." confirmLabel="Verwijderen" danger onConfirm={async () => { await kitchen.deleteRecipe(r.id); onClose(); }} />
+{/if}
+
+<style>
+	.row3 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	h3 { margin: 0 0 8px; font-size: 15px; }
+	.ings { list-style: none; margin: 0; padding: 0; }
+	.ings li { display: grid; grid-template-columns: 12px 72px 1fr; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
+	.ings li:first-child { border-top: none; }
+	.q { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+	.link { color: var(--muted); font-size: 13px; }
+	.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+	.dot.ok { background: var(--green); }
+	.dot.no { background: #e08a3c; }
+	.legend { font-size: 12px; color: var(--muted); margin: 8px 0 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+	.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
+	.warn { color: var(--danger) !important; }
+</style>

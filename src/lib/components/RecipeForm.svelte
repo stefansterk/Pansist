@@ -1,0 +1,138 @@
+<script lang="ts">
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { pantry } from '#lib/pantry.svelte.js';
+	import { friendlyError } from '#lib/auth.svelte.js';
+	import { parseIngredient, matchProduct, fmtIngredientQty } from '#lib/ingredients.js';
+	import { DIETS, type Diet, type Recipe } from '#lib/types.js';
+
+	type Row = { key: number; text: string; product_id: string | null; touched: boolean };
+	type Init = Partial<Recipe> & { name: string; lines?: string[] };
+
+	let { initial, onSaved, onCancel }: { initial: Init; onSaved: (r: Recipe) => void; onCancel: () => void } = $props();
+
+	let key = 0;
+	// svelte-ignore state_referenced_locally
+	const start = initial;
+	let name = $state(start.name ?? '');
+	let servings = $state(start.servings ?? 4);
+	let prep = $state<number | null>(start.prep_minutes ?? null);
+	let diet = $state<Diet | ''>(start.diet ?? '');
+	let steps = $state(start.steps ?? '');
+	let source = $state(start.source_url ?? '');
+	let favorite = $state(start.favorite ?? false);
+
+	function rowFromText(text: string, product_id: string | null = null): Row {
+		const p = parseIngredient(text);
+		return { key: key++, text, product_id: product_id ?? matchProduct(p.name, pantry.products)?.id ?? null, touched: product_id !== null };
+	}
+	const fmtExisting = (i: { qty: number | null; unit: string | null; name: string }) => [fmtIngredientQty(i.qty, i.unit), i.name].filter(Boolean).join(' ');
+
+	const initialRows: Row[] = start.id
+		? kitchen.ingredientsOf(start.id).map((i) => ({ key: key++, text: fmtExisting(i), product_id: i.product_id, touched: true }))
+		: (start.lines ?? []).map((l) => rowFromText(l));
+	if (initialRows.length === 0) initialRows.push({ key: key++, text: '', product_id: null, touched: false });
+	let rows = $state<Row[]>(initialRows);
+
+	let busy = $state(false);
+	let error = $state('');
+
+	function onRowInput(r: Row) {
+		if (!r.touched) r.product_id = matchProduct(parseIngredient(r.text).name, pantry.products)?.id ?? null;
+	}
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		error = '';
+		if (!name.trim()) return (error = 'Geef het gerecht een naam.');
+		busy = true;
+		try {
+			const ings = rows
+				.filter((r) => r.text.trim())
+				.map((r) => {
+					const p = parseIngredient(r.text);
+					return { product_id: r.product_id, name: p.name.slice(0, 120), qty: p.qty, unit: p.unit };
+				});
+			const rec = await kitchen.saveRecipe(
+				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite },
+				ings
+			);
+			onSaved(rec);
+		} catch (err) {
+			error = friendlyError(err);
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<form class="stack" onsubmit={save}>
+	<div class="field">
+		<label for="rf-name">Naam</label>
+		<input id="rf-name" class="input" bind:value={name} maxlength="100" placeholder="Bijvoorbeeld: spaghetti bolognese" />
+	</div>
+	<div class="three">
+		<div class="field">
+			<label for="rf-serv">Personen</label>
+			<input id="rf-serv" class="input" type="number" inputmode="numeric" min="1" max="50" bind:value={servings} />
+		</div>
+		<div class="field">
+			<label for="rf-prep">Minuten</label>
+			<input id="rf-prep" class="input" type="number" inputmode="numeric" min="1" bind:value={prep} placeholder="—" />
+		</div>
+		<div class="field">
+			<label for="rf-diet">Dieet</label>
+			<select id="rf-diet" class="input" bind:value={diet}>
+				<option value="">Automatisch</option>
+				{#each DIETS as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+			</select>
+		</div>
+	</div>
+
+	<fieldset class="ings">
+		<legend>Ingrediënten</legend>
+		<p class="hint">Typ zoals in een recept, bijvoorbeeld "500 g rundergehakt" of "2 uien". Koppel aan een product uit je voorraad, dan rekent Pansist uit wat je nog moet kopen.</p>
+		{#each rows as r, i (r.key)}
+			<div class="ing">
+				<input class="input" bind:value={r.text} oninput={() => onRowInput(r)} placeholder="Hoeveelheid en ingrediënt" aria-label={`Ingrediënt ${i + 1}`} />
+				<select class="input small" bind:value={r.product_id} onchange={() => (r.touched = true)} aria-label={`Product voor ingrediënt ${i + 1}`}>
+					<option value={null}>Niet gekoppeld</option>
+					{#each pantry.products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+				</select>
+				<button type="button" class="del" onclick={() => (rows = rows.filter((x) => x.key !== r.key))} aria-label={`Ingrediënt ${i + 1} weghalen`}>×</button>
+			</div>
+		{/each}
+		<button type="button" class="btn" onclick={() => rows.push({ key: key++, text: '', product_id: null, touched: false })}>+ Ingrediënt</button>
+	</fieldset>
+
+	<div class="field">
+		<label for="rf-steps">Bereiding</label>
+		<textarea id="rf-steps" class="input area" bind:value={steps} rows="6" placeholder="Eén stap per regel"></textarea>
+	</div>
+	<div class="field">
+		<label for="rf-src">Link naar het recept</label>
+		<input id="rf-src" class="input" type="url" inputmode="url" bind:value={source} placeholder="https://" />
+	</div>
+	<label class="check"><input type="checkbox" bind:checked={favorite} /> Favoriet</label>
+
+	{#if error}<div class="error" role="alert">{error}</div>{/if}
+	<div class="two">
+		<button type="button" class="btn" onclick={onCancel}>Annuleren</button>
+		<button class="btn primary" disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
+	</div>
+</form>
+
+<style>
+	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	.three { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; }
+	.ings { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+	legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 4px; }
+	.hint { font-size: 13px; color: var(--muted); margin: 0; }
+	.ing { display: grid; grid-template-columns: 1fr 34px; grid-template-areas: 'txt del' 'prod prod'; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+	.ing .input:first-child { grid-area: txt; }
+	.ing .small { grid-area: prod; min-height: 40px; font-size: 14px; color: var(--muted); }
+	.del { grid-area: del; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
+	.area { min-height: 120px; padding: 12px 14px; resize: vertical; line-height: 1.5; }
+	.check { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 44px; }
+	.check input { width: 22px; height: 22px; accent-color: var(--green); }
+	select.input { padding-right: 10px; }
+</style>

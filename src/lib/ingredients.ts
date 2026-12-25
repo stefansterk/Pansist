@@ -1,0 +1,112 @@
+import type { Product, Unit } from './types';
+
+export type Parsed = { qty: number | null; unit: string | null; name: string };
+
+const UNIT_ALIASES: [RegExp, string, number][] = [
+	[/^(kg|kilo|kilogram)$/, 'g', 1000],
+	[/^(g|gr|gram)$/, 'g', 1],
+	[/^(l|liter|ltr)$/, 'ml', 1000],
+	[/^(dl|deciliter)$/, 'ml', 100],
+	[/^(cl|centiliter)$/, 'ml', 10],
+	[/^(ml|milliliter)$/, 'ml', 1],
+	[/^(el|eetl|eetlepels?)$/, 'el', 1],
+	[/^(tl|theel|theelepels?)$/, 'tl', 1],
+	[/^(st|stuks?)$/, 'st', 1],
+	[/^(tenen|teentjes?|teen)$/, 'teen', 1],
+	[/^(blikken|blikjes?|blik)$/, 'blik', 1],
+	[/^(pakken|pakjes?|pak)$/, 'pak', 1],
+	[/^(zakken|zakjes?|zak)$/, 'zak', 1],
+	[/^(bossen|bosjes?|bos)$/, 'bos', 1],
+	[/^(snufjes?|snuf|mespunt)$/, 'snuf', 1],
+	[/^(plakken|plakjes?|plak)$/, 'plak', 1]
+];
+
+function num(s: string): number | null {
+	s = s.replace(',', '.').trim();
+	const frac: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+	if (frac[s] !== undefined) return frac[s];
+	const mixed = s.match(/^(\d+)\s*([½¼¾⅓⅔])$/);
+	if (mixed) return Number(mixed[1]) + frac[mixed[2]];
+	const f = s.match(/^(\d+)\/(\d+)$/);
+	if (f) return Number(f[1]) / Number(f[2]);
+	const r = s.match(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/);
+	if (r) return Number(r[2]);
+	const n = Number(s);
+	return isFinite(n) && s !== '' ? n : null;
+}
+
+/** "200 g rundergehakt" → {qty: 200, unit: 'g', name: 'rundergehakt'} */
+export function parseIngredient(line: string): Parsed {
+	const text = line.replace(/\s+/g, ' ').trim();
+	const m = text.match(/^((?:\d+\s*[½¼¾⅓⅔])|[½¼¾⅓⅔]|\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?|\d+\/\d+)\s*(.*)$/);
+	if (!m) return { qty: null, unit: null, name: text };
+	let qty = num(m[1]);
+	let rest = m[2];
+	let unit: string | null = null;
+	const w = rest.match(/^([a-zA-Zé.]+)\.?\s+(.*)$/) ?? rest.match(/^([a-zA-Z]+)$/);
+	if (w) {
+		const word = w[1].toLowerCase().replace(/\.$/, '');
+		const hit = UNIT_ALIASES.find(([re]) => re.test(word));
+		if (hit) {
+			unit = hit[1];
+			if (qty !== null) qty *= hit[2];
+			rest = w[2] ?? '';
+		}
+	}
+	return { qty, unit: unit ?? (qty !== null ? 'st' : null), name: rest.trim() || text };
+}
+
+const norm = (s: string) =>
+	s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Zoekt het best passende product uit de eigen voorraad bij een ingrediëntnaam. */
+export function matchProduct(name: string, products: Product[]): Product | null {
+	const n = norm(name);
+	if (!n) return null;
+	let best: Product | null = null;
+	let score = 0;
+	for (const p of products) {
+		const pn = norm(p.name);
+		let s = 0;
+		if (pn === n) s = 100;
+		else if (n.includes(pn) || pn.includes(n)) s = 60 + Math.min(pn.length, n.length);
+		else {
+			const words = n.split(' ').filter((x) => x.length > 2);
+			const hits = words.filter((x) => pn.includes(x) || pn.includes(x.replace(/(en|s)$/, ''))).length;
+			if (hits) s = 20 * hits;
+		}
+		if (s > score) {
+			score = s;
+			best = p;
+		}
+	}
+	return score >= 40 ? best : null;
+}
+
+/** Hoeveelheid van een ingrediënt in de eenheid van het product, of null als dat niet om te rekenen is. */
+export function inProductUnit(qty: number | null, unit: string | null, product: Pick<Product, 'unit' | 'pack'>): number | null {
+	if (qty === null) return null;
+	const u = (unit ?? 'st') as string;
+	if (u === product.unit) return qty;
+	if (u === 'pak' || u === 'blik' || u === 'zak') return qty * product.pack;
+	if (product.unit === 'st' && u === 'teen') return qty / 10; // ongeveer 10 tenen per bol knoflook
+	return null;
+}
+
+export const UNIT_LABEL = (u: string | null, qty: number | null): string => {
+	if (!u) return '';
+	if (u === 'g' && qty !== null && qty >= 1000) return 'kg';
+	if (u === 'ml' && qty !== null && qty >= 1000) return 'l';
+	return u;
+};
+
+export function fmtIngredientQty(qty: number | null, unit: string | null): string {
+	if (qty === null) return '';
+	let q = qty;
+	if ((unit === 'g' || unit === 'ml') && q >= 1000) q = q / 1000;
+	const n = q.toLocaleString('nl-NL', { maximumFractionDigits: 2 });
+	const u = UNIT_LABEL(unit, qty);
+	return u && u !== 'st' ? `${n} ${u}` : n;
+}
+
+export type { Unit };

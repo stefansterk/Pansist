@@ -1,14 +1,167 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { auth } from '#lib/auth.svelte.js';
+	import { pantry } from '#lib/pantry.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { isConfigured } from '#lib/supabase.js';
+	import { dietName, type Diet, type Recipe } from '#lib/types.js';
 	import Empty from '#lib/components/Empty.svelte';
+	import Sheet from '#lib/components/Sheet.svelte';
+	import RecipeForm from '#lib/components/RecipeForm.svelte';
+	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
+
+	$effect(() => {
+		if (auth.member) {
+			pantry.load();
+			kitchen.load();
+		}
+	});
+
+	let q = $state('');
+	let diet = $state<Diet | 'alle'>('alle');
+	let addOpen = $state(false);
+	let addMode = $state<'kies' | 'link' | 'form'>('kies');
+	let draft = $state<Partial<Recipe> & { name: string; lines?: string[] }>({ name: '' });
+	let url = $state('');
+	let importing = $state(false);
+	let importError = $state('');
+	let detailOpen = $state(false);
+	let detailId = $state('');
+
+	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+	const list = $derived(
+		kitchen.recipes
+			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietOf(r) === diet))
+			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name, 'nl'))
+			.map((r) => ({ r, d: kitchen.dietOf(r), av: kitchen.availability(r.id) }))
+	);
+
+	function openAdd() {
+		addMode = 'kies';
+		url = '';
+		importError = '';
+		addOpen = true;
+	}
+
+	async function doImport(e: SubmitEvent) {
+		e.preventDefault();
+		importError = '';
+		importing = true;
+		try {
+			const d = await kitchen.importFromUrl(url.trim());
+			draft = { name: d.name, servings: d.servings ?? 4, prep_minutes: d.prep_minutes, steps: d.steps.join('\n'), source_url: d.source_url, image_url: d.image, lines: d.ingredients };
+			addMode = 'form';
+		} catch (err) {
+			importError = (err as Error).message;
+		} finally {
+			importing = false;
+		}
+	}
+
+	function open(id: string) {
+		detailId = id;
+		addOpen = false;
+		detailOpen = true;
+	}
 </script>
 
 <svelte:head><title>Gerechten · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<div>
-		<h1>Gerechten</h1>
-		<div class="sub">{auth.household?.name ?? 'Jouw huishouden'}</div>
+	<div class="head">
+		<div>
+			<h1>Gerechten</h1>
+			<div class="sub">{kitchen.recipes.length} gerechten · favorieten bovenaan</div>
+		</div>
+		{#if auth.member}
+			<button class="add" onclick={openAdd} aria-label="Gerecht toevoegen">
+				<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+			</button>
+		{/if}
 	</div>
-	<Empty title="Nog geen gerechten" text="Voeg je eigen gerechten toe of importeer ze vanaf een receptsite." phase="Komt in fase 2" />
+
+	{#if !isConfigured || !auth.member}
+		<Empty title="Nog geen gerechten" text="Log in om je gerechten bij te houden." />
+	{:else if !kitchen.loaded}
+		<p class="sub">Laden…</p>
+	{:else if kitchen.recipes.length === 0}
+		<div class="card stack">
+			<h2>Je eerste gerecht</h2>
+			<p class="sub" style="margin: 0">Plak een link van een receptsite, of vul een gerecht zelf in. Koppel de ingrediënten aan je voorraad, dan ziet de weekplanning wat je nog moet kopen.</p>
+			<button class="btn primary" onclick={openAdd}>Gerecht toevoegen</button>
+		</div>
+	{:else}
+		<input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" />
+		<div class="chips" role="group" aria-label="Dieet">
+			{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
+				<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{label}</button>
+			{/each}
+		</div>
+		<ul class="card list">
+			{#each list as { r, d, av } (r.id)}
+				<li>
+					<button class="main" onclick={() => open(r.id)}>
+						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
+						<span class="meta">
+							<span class={['diet', d]}>{dietName(d)}</span>
+							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
+							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
+						</span>
+					</button>
+				</li>
+			{:else}
+				<li class="sub" style="padding: 14px 0">Niets gevonden.</li>
+			{/each}
+		</ul>
+	{/if}
 </main>
+
+<Sheet bind:open={addOpen} title="Gerecht toevoegen">
+	{#if addMode === 'kies'}
+		<div class="stack">
+			<button class="btn primary block" onclick={() => (addMode = 'link')}>Importeren van een link</button>
+			<button class="btn block" onclick={() => { draft = { name: '' }; addMode = 'form'; }}>Zelf invullen</button>
+		</div>
+	{:else if addMode === 'link'}
+		<form class="stack" onsubmit={doImport}>
+			<div class="field">
+				<label for="imp-url">Link naar het recept</label>
+				<input id="imp-url" class="input" type="url" inputmode="url" placeholder="https://www.ah.nl/allerhande/recept/…" bind:value={url} required />
+			</div>
+			<p class="sub" style="margin: 0">Werkt met de meeste receptsites, zoals Allerhande, Leukerecepten en 24Kitchen. Je controleert alles voordat het wordt opgeslagen.</p>
+			{#if importError}<div class="error" role="alert">{importError}</div>{/if}
+			<div class="two">
+				<button type="button" class="btn" onclick={() => (addMode = 'kies')}>Terug</button>
+				<button class="btn primary" disabled={importing || !url.trim()}>{importing ? 'Ophalen…' : 'Ophalen'}</button>
+			</div>
+		</form>
+	{:else}
+		{#key draft}
+			<RecipeForm initial={draft} onSaved={(r) => open(r.id)} onCancel={() => (addMode = 'kies')} />
+		{/key}
+	{/if}
+</Sheet>
+
+<Sheet bind:open={detailOpen} title={kitchen.recipe(detailId)?.name ?? 'Gerecht'}>
+	<RecipeDetail recipeId={detailId} onClose={() => (detailOpen = false)} onPlan={(rid) => goto(resolve('/week') + `?plan=${rid}`)} />
+</Sheet>
+
+<style>
+	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+	.add { width: 46px; height: 46px; border-radius: 14px; border: none; background: var(--green); color: #fff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+	@media (prefers-color-scheme: dark) { .add { color: #0d1f16; } }
+	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+	.chips button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
+	.list { list-style: none; margin: 0; padding: 0 14px; }
+	.list li { border-top: 1px solid var(--line); }
+	.list li:first-child { border-top: none; }
+	.main { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+	.name { font-weight: 600; }
+	.meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+	.diet { font-weight: 600; }
+	.diet.vegan, .diet.vega { color: var(--green); }
+</style>

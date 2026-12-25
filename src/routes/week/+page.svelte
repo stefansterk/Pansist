@@ -102,6 +102,8 @@
 			busy = '';
 		}
 	}
+	const planLeftover = (d: string, l: { id: string; name: string; portions: number }) =>
+		act(`s-${d}`, () => kitchen.savePlan({ date: d, kind: 'restjes', recipe_id: null, leftover_id: l.id, note: l.name, cooks: [], eaters: null, guests: 0 }), `Restjes gepland op ${weekday(d)} ${dayNum(d)}`);
 	const planSuggestion = (d: string, r: Recipe) =>
 		act(`s-${d}`, () => kitchen.savePlan({ date: d, kind: 'recept', recipe_id: r.id, cooks: [], eaters: null, guests: 0 }), `${r.name} gepland op ${weekday(d)} ${dayNum(d)}`);
 	const iCook = (p: MealPlan) => auth.member && act(`c-${p.date}`, () => kitchen.savePlan({ ...p, cooks: p.cooks.includes(auth.member!.id) ? p.cooks.filter((c) => c !== auth.member!.id) : [...p.cooks, auth.member!.id] }));
@@ -202,10 +204,10 @@
 						<span class="tag ok">Alles in huis</span>
 					{/if}
 				{:else}
-					<span class="name">{p.kind === 'restjes' ? 'Restjes' : p.kind === 'uit' ? 'Uit eten of bestellen' : 'Geen avondeten thuis'}</span>
+					<span class="name">{p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? 'Uit eten of bestellen' : 'Geen avondeten thuis'}</span>
 					{#if p.kind !== 'geen'}<span class="meta"><span>{kitchen.portions(p)} pers.</span></span>{/if}
 				{/if}
-				{#if p?.note}<span class="meta">{p.note}</span>{/if}
+				{#if p?.note && p.kind !== 'restjes'}<span class="meta">{p.note}</span>{/if}
 			</span>
 		</button>
 
@@ -223,8 +225,14 @@
 			</div>
 		{/if}
 
-		{#if !p && sugg.length}
+		{#if !p && d >= todayISO() && (sugg.length || kitchen.freeLeftovers(d).length)}
 			<div class="suggs">
+				{#each kitchen.freeLeftovers(d).slice(0, 1) as l (l.id)}
+					<button class="sugg rest" onclick={() => planLeftover(d, l)} disabled={busy === `s-${d}`}>
+						<span class="sname">Restjes: {l.name}</span>
+						<span class="smeta">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · {l.location === 'vriezer' ? 'in de vriezer' : `moet op t/m ${fmtDate(l.until)}`}</span>
+					</button>
+				{/each}
 				{#each sugg as x (x.r.id)}
 					<button class="sugg" onclick={() => planSuggestion(d, x.r)} disabled={busy === `s-${d}`}>
 						<span class="sname">{x.r.name}{#if kitchen.dietOf(x.r)}<span class={['badge', kitchen.dietOf(x.r)]}>{dietName(kitchen.dietOf(x.r))}</span>{/if}</span>
@@ -302,6 +310,7 @@
 	.badge.vegan, .badge.vega { background: var(--green-soft); color: var(--green-ink); }
 	.smeta { font-size: 13px; color: var(--muted); line-height: 1.4; }
 	.sprice { font-weight: 700; font-size: 14px; }
+	.sugg.rest { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 35%, transparent); }
 	.other { align-self: flex-start; border: none; background: none; color: var(--green); font-weight: 600; font-size: 14px; padding: 4px 2px; cursor: pointer; }
 	.bottom { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-top: 4px; }
 	.help { margin: 0; line-height: 1.5; }

@@ -259,6 +259,27 @@ class Pantry {
 		else if (qty < cur) await this.use(p.id, cur - qty);
 	}
 
+	/** Over datum weggooien: partijen weg, en bijhouden wat er verspild is. */
+	async discardExpired(pid: string) {
+		const household_id = this.hh();
+		const p = this.product(pid);
+		const expired = this.batchesOf(pid).filter((b) => b.expires_on && daysUntil(b.expires_on) < 0);
+		const qty = expired.reduce((s, b) => s + b.qty, 0);
+		for (const b of expired) await this.removeBatch(b.id);
+		if (p && qty > 0) await supabase!.from('waste_log').insert({ household_id, product_id: p.id, name: p.name, qty, unit: p.unit });
+	}
+
+	/** Nog goed: houdbaarheid van partijen die over (of bijna over) datum zijn een paar dagen opschuiven. */
+	async extendExpiry(pid: string, days = 2) {
+		this.hh();
+		for (const b of this.batchesOf(pid).filter((x) => x.expires_on && daysUntil(x.expires_on) <= 1)) {
+			const until = addDaysISO(todayISO(), days);
+			const { error } = await supabase!.from('pantry_batches').update({ expires_on: until }).eq('id', b.id);
+			if (error) throw error;
+			this.batches = this.batches.map((x) => (x.id === b.id ? { ...x, expires_on: until } : x));
+		}
+	}
+
 	async removeBatch(id: string) {
 		this.hh();
 		const { error } = await supabase!.from('pantry_batches').delete().eq('id', id);

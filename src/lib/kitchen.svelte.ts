@@ -5,7 +5,7 @@ import { pantry } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
-import { strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type MealPlan, type Recipe } from './types';
+import { strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe } from './types';
 import { addDaysISO, daysUntil } from './format';
 
 export type Need = { product_id: string; qty: number };
@@ -20,6 +20,7 @@ class Kitchen {
 	plans = $state<MealPlan[]>([]);
 	members = $state<HouseholdMember[]>([]);
 	settings = $state<HouseholdSettings | null>(null);
+	leftovers = $state<Leftover[]>([]);
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
@@ -29,16 +30,17 @@ class Kitchen {
 		if (this.household === hh && this.loaded) return;
 		this.household = hh;
 		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-		const [r, i, p, m, st] = await Promise.all([
+		const [r, i, p, m, st, lo] = await Promise.all([
 			supabase.from('recipes').select('*').order('name'),
 			supabase.from('recipe_ingredients').select('*').order('sort'),
 			supabase.from('meal_plans').select('*').gte('date', from).order('date'),
 			supabase.from('members').select('id, name, role').eq('household_id', hh).order('created_at'),
-			supabase.from('household_settings').select('*').maybeSingle()
+			supabase.from('household_settings').select('*').maybeSingle(),
+			supabase.from('leftovers').select('*').order('until')
 		]);
 		const err = r.error ?? i.error ?? p.error ?? m.error;
 		if (err) {
-			const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[]; settings: HouseholdSettings | null }>('kitchen', hh);
+			const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[]; settings: HouseholdSettings | null; leftovers?: Leftover[] }>('kitchen', hh);
 			this.household = '';
 			if (!snap) {
 				this.error = err.message;
@@ -53,6 +55,7 @@ class Kitchen {
 		this.plans = p.data as MealPlan[];
 		this.members = m.data as HouseholdMember[];
 		this.settings = (st.data as HouseholdSettings | null) ?? null;
+		this.leftovers = (lo.data as Leftover[] | null) ?? [];
 		this.loaded = true;
 		this.snapshot();
 		this.subscribe(hh);
@@ -78,11 +81,12 @@ class Kitchen {
 				(this.ingredients = apply(this.ingredients, ev, (x: Ingredient) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) })))
 			)
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans', filter }, (ev) => (this.plans = apply(this.plans, ev)))
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'leftovers', filter }, (ev) => (this.leftovers = apply(this.leftovers, ev)))
 			.subscribe();
 	}
 
 	snapshot() {
-		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.recipes, ingredients: this.ingredients, plans: this.plans, members: this.members, settings: this.settings });
+		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.recipes, ingredients: this.ingredients, plans: this.plans, members: this.members, settings: this.settings, leftovers: this.leftovers });
 	}
 
 	reset() {
@@ -90,6 +94,7 @@ class Kitchen {
 		this.channel = null;
 		this.loaded = false;
 		this.household = '';
+		this.leftovers = [];
 		this.recipes = [];
 		this.ingredients = [];
 		this.plans = [];
@@ -372,6 +377,52 @@ class Kitchen {
 
 	async undoCooked(p: MealPlan) {
 		await this.savePlan({ ...p, cooked_at: null });
+	}
+
+	// ---------- restjes ----------
+
+	/** Restjes die nog niet zijn ingepland, met de dag tot wanneer ze goed zijn. */
+	freeLeftovers(onDate?: string) {
+		return this.leftovers.filter((l) => (!onDate || l.until >= onDate) && !this.plans.some((p) => p.leftover_id === l.id && !p.cooked_at));
+	}
+
+	async addLeftover(name: string, recipe_id: string | null, portions: number, location: Leftover['location'] = 'koelkast') {
+		const household_id = this.hh();
+		const until = addDaysISO(todayISO(), location === 'vriezer' ? 90 : 3);
+		const { data, error } = await supabase!.from('leftovers').insert({ household_id, recipe_id, name: name.slice(0, 100), portions, location, until }).select().single();
+		if (error) throw error;
+		if (!this.leftovers.some((x) => x.id === data.id)) this.leftovers = [...this.leftovers, data as Leftover];
+	}
+
+	async moveLeftover(l: Leftover, location: Leftover['location']) {
+		this.hh();
+		// Naar de vriezer: 3 maanden goed. Ontdooien: nog 1 dag in de koelkast.
+		const until = addDaysISO(todayISO(), location === 'vriezer' ? 90 : 1);
+		const { error } = await supabase!.from('leftovers').update({ location, until }).eq('id', l.id);
+		if (error) throw error;
+		this.leftovers = this.leftovers.map((x) => (x.id === l.id ? { ...x, location, until } : x));
+	}
+
+	async removeLeftover(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('leftovers').delete().eq('id', id);
+		if (error) throw error;
+		this.leftovers = this.leftovers.filter((x) => x.id !== id);
+	}
+
+	/** Restjes gegeten: porties eraf, op = weg. */
+	async eatLeftover(p: MealPlan) {
+		const l = this.leftovers.find((x) => x.id === p.leftover_id);
+		if (l) {
+			const left = l.portions - this.portions(p);
+			if (left <= 0) await this.removeLeftover(l.id);
+			else {
+				const { error } = await supabase!.from('leftovers').update({ portions: left }).eq('id', l.id);
+				if (error) throw error;
+				this.leftovers = this.leftovers.map((x) => (x.id === l.id ? { ...x, portions: left } : x));
+			}
+		}
+		await this.savePlan({ ...p, cooked_at: new Date().toISOString() });
 	}
 
 	async importFromUrl(url: string) {

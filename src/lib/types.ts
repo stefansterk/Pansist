@@ -94,6 +94,7 @@ export type MealPlan = {
 	eaters: string[] | null;
 	guests: number;
 	cooked_at: string | null;
+	leftover_id?: string | null;
 };
 
 export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid' };
@@ -119,4 +120,15 @@ export type Price = {
 	is_offer: boolean;
 	offer_until: string | null;
 	recorded_at: string;
+};
+
+export type Leftover = {
+	id: string;
+	household_id: string;
+	recipe_id: string | null;
+	name: string;
+	portions: number;
+	location: 'koelkast' | 'vriezer';
+	until: string;
+	created_at: string;
 };

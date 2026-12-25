@@ -22,6 +22,13 @@
 	let busy = $state(false);
 	let error = $state('');
 	let cookStep = $state(false);
+	// svelte-ignore state_referenced_locally
+	let leftoverId = $state<string | null>(existing?.leftover_id ?? null);
+	let leftPortions = $state(0);
+	const freeLeftovers = $derived(kitchen.freeLeftovers(date).concat(kitchen.leftovers.filter((l) => l.id === existing?.leftover_id)));
+	$effect(() => {
+		if (cookStep && recipe) leftPortions = Math.max(0, recipe.servings - portions);
+	});
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const options = $derived(
@@ -57,6 +64,7 @@
 				eaters: everyone ? null : eaters,
 				guests,
 				note: note.trim() || null,
+				leftover_id: kind === 'restjes' ? leftoverId : null,
 				cooked_at: existing && existing.recipe_id === recipeId ? existing.cooked_at : null
 			});
 			onDone();
@@ -86,6 +94,7 @@
 		try {
 			const plan = await kitchen.savePlan({ id: existing?.id, date, kind: 'recept', recipe_id: recipeId, cooks, eaters: eaters.length === allIds.length ? null : eaters, guests, note: note.trim() || null });
 			await kitchen.markCooked(plan as MealPlan, needs.needs);
+			if (leftPortions > 0 && recipe) await kitchen.addLeftover(recipe.name, recipe.id, leftPortions);
 			onDone();
 		} catch (e) {
 			error = friendlyError(e);
@@ -105,6 +114,14 @@
 				<li class="sub">Geen gekoppelde ingrediënten; de voorraad blijft zoals hij is.</li>
 			{/each}
 		</ul>
+		<div class="leftover">
+			<span><strong>Restjes over?</strong><br /><span class="sub" style="margin: 0">Komen bij Voorraad en als voorstel in de week</span></span>
+			<div class="lstep">
+				<button class="btn" onclick={() => (leftPortions = Math.max(0, leftPortions - 1))} aria-label="Eén portie minder">−</button>
+				<output>{leftPortions} {leftPortions === 1 ? 'portie' : 'porties'}</output>
+				<button class="btn" onclick={() => (leftPortions = Math.min(20, leftPortions + 1))} aria-label="Eén portie meer">+</button>
+			</div>
+		</div>
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<div class="two">
 			<button class="btn" onclick={() => (cookStep = false)} disabled={busy}>Terug</button>
@@ -161,6 +178,21 @@
 			{/if}
 		{/if}
 
+		{#if kind === 'restjes'}
+			{#if freeLeftovers.length}
+				<fieldset>
+					<legend>Welke restjes?</legend>
+					<div class="people">
+						{#each freeLeftovers as l (l.id)}
+							<button role="radio" aria-checked={leftoverId === l.id} class={{ on: leftoverId === l.id }} onclick={() => (leftoverId = leftoverId === l.id ? null : l.id)}>{l.name} · {l.portions}×{l.location === 'vriezer' ? ' · vriezer' : ''}</button>
+						{/each}
+					</div>
+				</fieldset>
+			{:else}
+				<p class="sub" style="margin: 0">Geen bewaarde restjes. Na het koken kun je aangeven hoeveel er over is.</p>
+			{/if}
+		{/if}
+
 		{#if kind === 'recept' || kind === 'restjes'}
 			<fieldset>
 				<legend>Wie kookt?{#if fair && cooks.length === 0}<button class="btn link fairbtn" onclick={() => (cooks = [fair.id])}>Voorstel: {fair.name} (kookte minst vaak)</button>{/if}</legend>
@@ -196,6 +228,9 @@
 			<button class="btn" onclick={clear} disabled={busy}>{existing ? 'Leegmaken' : 'Annuleren'}</button>
 			<button class="btn primary" onclick={save} disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
 		</div>
+		{#if kind === 'restjes' && existing && existing.kind === 'restjes' && isPast && !existing.cooked_at}
+			<button class="btn" onclick={async () => { busy = true; try { await kitchen.eatLeftover(existing); onDone(); } catch (e) { error = friendlyError(e); } finally { busy = false; } }} disabled={busy}>Opgegeten</button>
+		{/if}
 		{#if kind === 'recept' && recipe && isPast}
 			{#if existing?.cooked_at}
 				<button class="btn" onclick={() => existing && kitchen.undoCooked(existing).then(onDone)} disabled={busy}>Gekookt ✓ · ongedaan maken</button>
@@ -219,6 +254,10 @@
 	.pick { max-height: 40dvh; overflow: auto; }
 	.pick button { width: 100%; text-align: left; border: none; background: none; color: var(--ink); display: flex; flex-direction: column; gap: 2px; padding: 4px 0; cursor: pointer; }
 	.name { font-weight: 600; }
+	.leftover { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+	.lstep { display: grid; grid-template-columns: 40px 86px 40px; align-items: center; gap: 4px; flex-shrink: 0; }
+	.lstep .btn { min-height: 38px; padding: 0; font-size: 18px; }
+	.lstep output { text-align: center; font-weight: 600; font-size: 14px; }
 	.sugtitle { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 	.fairbtn { min-height: 28px; font-size: 13px; padding: 0 0 0 8px; }
 	.chosen { display: flex; justify-content: space-between; align-items: center; gap: 10px; }

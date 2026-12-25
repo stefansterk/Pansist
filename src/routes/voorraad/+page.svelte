@@ -2,6 +2,8 @@
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import { CATEGORIES, type Product } from '#lib/types.js';
 	import { fmtStock, fmtQty, fmtDate, daysUntil } from '#lib/format.js';
 	import Empty from '#lib/components/Empty.svelte';
@@ -10,8 +12,22 @@
 	import ProductDetail from '#lib/components/ProductDetail.svelte';
 
 	$effect(() => {
-		if (auth.member) pantry.load();
+		if (auth.member) {
+			pantry.load();
+			kitchen.load();
+		}
 	});
+
+	const expired = $derived(pantry.products.filter((p) => { const e = pantry.nextExpiry(p.id); return e && daysUntil(e) < 0 && pantry.stockOf(p.id) > 0; }));
+	const soonList = $derived(pantry.products.filter((p) => { const e = pantry.nextExpiry(p.id); return e && daysUntil(e) >= 0 && daysUntil(e) <= 2 && pantry.stockOf(p.id) > 0; }));
+	async function bulk(fn: (pid: string) => Promise<void>, ids: string[], msg: string) {
+		try {
+			for (const id of ids) await fn(id);
+			toast.show(msg);
+		} catch (e) {
+			error = friendlyError(e);
+		}
+	}
 
 	let q = $state('');
 	let filter = $state<'alles' | 'bijna' | 'datum' | 'inhuis'>('alles');
@@ -92,6 +108,35 @@
 			<button class="btn primary" onclick={() => (addOpen = true)}>Eerste product toevoegen</button>
 		</div>
 	{:else}
+		{#if expired.length || soonList.length}
+			<div class="card expcard">
+				{#if expired.length}<div><strong class="exp">Over datum:</strong> {expired.map((p) => p.name.toLowerCase()).join(', ')}</div>{/if}
+				{#if soonList.length}<div><strong class="soon">Bijna over datum:</strong> {soonList.map((p) => `${p.name.toLowerCase()} (${fmtDate(pantry.nextExpiry(p.id)!)})`).join(', ')}</div>{/if}
+				<p class="sub" style="margin: 0">Voorstellen zetten gerechten die dit opmaken bovenaan. Over datum telt niet mee als voorraad.</p>
+				{#if expired.length}
+					<div class="two">
+						<button class="btn" onclick={() => bulk((id) => pantry.discardExpired(id), expired.map((p) => p.id), 'Weggegooid')}>Weggegooid</button>
+						<button class="btn" onclick={() => bulk((id) => pantry.extendExpiry(id, 2), expired.map((p) => p.id), 'Houdbaarheid 2 dagen verlengd')}>Nog goed? +2 dagen</button>
+					</div>
+				{/if}
+			</div>
+		{/if}
+
+		{#if kitchen.leftovers.length}
+			<h2 class="group">Restjes</h2>
+			<ul class="card list rest">
+				{#each kitchen.leftovers as l (l.id)}
+					<li>
+						<div class="main static"><span class="name">{l.name}</span><span class="meta">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · {l.location} · t/m {fmtDate(l.until)}</span></div>
+						<div class="quick wide">
+							{#if l.location === 'koelkast'}<button onclick={() => kitchen.moveLeftover(l, 'vriezer')}>Naar vriezer</button>{:else}<button onclick={() => kitchen.moveLeftover(l, 'koelkast')}>Ontdooien</button>{/if}
+							<button onclick={() => kitchen.removeLeftover(l.id)}>Weg</button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
 		<input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" />
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
@@ -162,4 +207,10 @@
 	.quick { display: flex; gap: 6px; padding-right: 10px; }
 	.quick button { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 20px; cursor: pointer; }
 	.quick button:disabled { opacity: 0.4; }
+	.quick.wide button { width: auto; padding: 0 12px; font-size: 14px; }
+	.static { cursor: default; }
+	.expcard { display: flex; flex-direction: column; gap: 8px; border-color: #ebc9a8; background: color-mix(in srgb, #fdf0d2 40%, var(--card)); font-size: 15px; line-height: 1.45; }
+	.exp { color: var(--danger); }
+	.soon { color: #8a5300; }
+	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 </style>

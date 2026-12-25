@@ -109,3 +109,14 @@ export type HouseholdSettings = {
 	dinner_time: string;
 	quick_weekdays: boolean;
 };
+
+export type Price = {
+	id: string;
+	household_id: string;
+	product_id: string;
+	store_id: string | null;
+	price: number;
+	is_offer: boolean;
+	offer_until: string | null;
+	recorded_at: string;
+};

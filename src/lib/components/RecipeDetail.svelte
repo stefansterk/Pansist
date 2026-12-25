@@ -2,7 +2,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
-	import { fmtDate } from '#lib/format.js';
+	import { fmtDate, fmtEuro } from '#lib/format.js';
 	import { dietName } from '#lib/types.js';
 	import RecipeForm from './RecipeForm.svelte';
 	import Confirm from './Confirm.svelte';
@@ -34,7 +34,7 @@
 {:else}
 	<div class="stack">
 		<div class="sub" style="margin: 0">
-			{[`${r.servings} personen`, r.prep_minutes ? `${r.prep_minutes} min` : null, dietName(kitchen.dietOf(r)), last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
+			{[`${r.servings} personen`, r.prep_minutes ? `${r.prep_minutes} min` : null, dietName(kitchen.dietOf(r)), kitchen.costPerPortion(r.id) ? `${kitchen.costPerPortion(r.id)!.complete ? '' : '± '}${fmtEuro(kitchen.costPerPortion(r.id)!.cost)} p.p.` : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
 		</div>
 		<div class="row3">
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}

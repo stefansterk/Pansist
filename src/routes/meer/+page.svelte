@@ -267,6 +267,7 @@
 	{#if auth.session}
 		<section class="card stack" aria-labelledby="privacy">
 			<h2 id="privacy">Privacy en gegevens</h2>
+			<a class="row-link" href={resolve('/statistieken')}>Statistieken <span aria-hidden="true">›</span></a>
 			<a class="row-link" href={resolve('/privacy')}>Privacyverklaring <span aria-hidden="true">›</span></a>
 			<button class="row-link" onclick={download} disabled={busy}>Mijn gegevens downloaden <span aria-hidden="true">›</span></button>
 			{#if auth.member}<button class="row-link warn" onclick={() => ask('leave')} disabled={busy}>Huishouden verlaten <span aria-hidden="true">›</span></button>{/if}

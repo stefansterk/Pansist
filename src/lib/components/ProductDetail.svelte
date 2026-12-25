@@ -5,6 +5,7 @@
 	import { catName, type Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
 	import Confirm from './Confirm.svelte';
+	import PriceCard from './PriceCard.svelte';
 
 	let { productId, onClose }: { productId: string; onClose: () => void } = $props();
 
@@ -55,7 +56,7 @@
 			{#if p.image_url}<img src={p.image_url} alt="" />{/if}
 			<div>
 				<div class="sub" style="margin: 0">{[p.brand, catName(p.category), fmtPack(p), pantry.store(p.store_id)?.name].filter(Boolean).join(' · ')}</div>
-				<div class="big">{fmtStock(p, stock)}{#if stock > 0 && p.pack > 1 && p.unit !== 'st'}<span class="sub"> ({fmtQty(p.unit, stock)})</span>{/if}</div>
+				<div class="big">{fmtStock(p, stock)}{#if fmtStock(p, stock).includes('×')}<span class="sub"> ({fmtQty(p.unit, stock)})</span>{/if}</div>
 				{#if p.min_qty > 0}<div class="sub" style="margin: 0">Minimaal {fmtQty(p.unit, p.min_qty)} in huis</div>{/if}
 			</div>
 		</div>
@@ -90,6 +91,8 @@
 				{/each}
 			</div>
 		{/if}
+
+		<PriceCard product={p} />
 
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 

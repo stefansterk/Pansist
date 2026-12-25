@@ -43,3 +43,5 @@ export function fmtDate(iso: string): string {
 	if (n === -1) return 'gisteren';
 	return new Date(iso + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: n > 0 && n < 7 ? 'short' : undefined, day: 'numeric', month: 'short' });
 }
+
+export const fmtEuro = (n: number) => n.toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' });

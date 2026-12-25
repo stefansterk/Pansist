@@ -1,0 +1,116 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { auth } from '#lib/auth.svelte.js';
+	import { pantry } from '#lib/pantry.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { supabase } from '#lib/supabase.js';
+	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
+
+	$effect(() => {
+		if (auth.member) {
+			pantry.load();
+			kitchen.load();
+		}
+	});
+
+	let days = $state(30);
+	let spent = $state<{ total: number; n: number; perStore: Map<string | null, number> } | null>(null);
+	let offCount = $state(0);
+
+	$effect(() => {
+		if (!supabase || !auth.member) return;
+		const since = new Date(Date.now() - days * 86400000).toISOString();
+		supabase.from('shopping_items').select('price_paid, store_id').gte('checked_at', since).not('price_paid', 'is', null).then(({ data }) => {
+			const rows = ((data as { price_paid: number | null; store_id: string | null }[] | null) ?? []).filter((r) => r.price_paid != null && isFinite(Number(r.price_paid))) as { price_paid: number; store_id: string | null }[];
+			const perStore = new Map<string | null, number>();
+			for (const r of rows) perStore.set(r.store_id, (perStore.get(r.store_id) ?? 0) + Number(r.price_paid));
+			spent = { total: rows.reduce((s, r) => s + Number(r.price_paid), 0), n: rows.length, perStore };
+		});
+		supabase.from('off_contributions').select('id', { count: 'exact', head: true }).eq('status', 'toegevoegd').then(({ count }) => (offCount = count ?? 0));
+	});
+
+	const from = $derived(addDaysISO(todayISO(), -days));
+	const past = $derived(kitchen.plans.filter((p) => p.date >= from && p.date <= todayISO() && p.meal === 'diner'));
+	const home = $derived(past.filter((p) => p.kind === 'recept' || p.kind === 'restjes'));
+	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r); }).length);
+	const out = $derived(past.filter((p) => p.kind === 'uit').length);
+	const cooks = $derived([...kitchen.members].map((m) => ({ m, n: past.filter((p) => p.cooks.includes(m.id)).length })).sort((a, b) => b.n - a.n));
+	const top = $derived.by(() => {
+		const c = new Map<string, number>();
+		for (const p of past) if (p.recipe_id) c.set(p.recipe_id, (c.get(p.recipe_id) ?? 0) + 1);
+		return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => ({ r: kitchen.recipe(id), n }));
+	});
+	const maxCook = $derived(Math.max(1, ...cooks.map((c) => c.n)));
+</script>
+
+<svelte:head><title>Statistieken · Pansist</title></svelte:head>
+
+<main class="page stack">
+	<a class="back" href={resolve('/meer')}>‹ Meer</a>
+	<h1>Statistieken</h1>
+	<div class="chips" role="group" aria-label="Periode">
+		{#each [7, 30, 90, 365] as d (d)}<button class={{ on: days === d }} onclick={() => (days = d)}>{d === 365 ? 'Jaar' : `${d} dagen`}</button>{/each}
+	</div>
+
+	<div class="tiles">
+		<div class="tile"><span class="big">{home.length}</span><span class="lbl">keer thuis gegeten</span></div>
+		<div class="tile"><span class="big">{veg}</span><span class="lbl">vega-dagen</span></div>
+		<div class="tile"><span class="big">{out}</span><span class="lbl">uit eten of besteld</span></div>
+		<div class="tile"><span class="big">{spent ? fmtEuro(spent.total) : '…'}</span><span class="lbl">uitgegeven{spent && spent.n ? ` (${spent.n} items met prijs)` : ''}</span></div>
+	</div>
+
+	{#if cooks.length > 1}
+		<section class="card stack">
+			<h2>Wie kookte</h2>
+			{#each cooks as { m, n } (m.id)}
+				<div class="bar"><span class="nm">{m.name}</span><span class="track"><span class="fill" style="width: {(n / maxCook) * 100}%"></span></span><span class="n">{n}</span></div>
+			{/each}
+		</section>
+	{/if}
+
+	{#if top.length}
+		<section class="card stack">
+			<h2>Meest gegeten</h2>
+			<ol class="top">{#each top as t, i (i)}<li><span>{t.r?.name ?? 'Verwijderd gerecht'}</span><span class="sub" style="margin: 0">{t.n}×</span></li>{/each}</ol>
+		</section>
+	{/if}
+
+	{#if spent && spent.perStore.size}
+		<section class="card stack">
+			<h2>Uitgaven per winkel</h2>
+			{#each [...spent.perStore.entries()].sort((a, b) => b[1] - a[1]) as [sid, v] (sid ?? 'geen')}
+				<div class="row"><span>{pantry.store(sid)?.name ?? 'Onbekend'}</span><strong>{fmtEuro(v)}</strong></div>
+			{/each}
+			<p class="sub" style="margin: 0">Vul na het afvinken de prijs in om je uitgaven bij te houden.</p>
+		</section>
+	{/if}
+
+	<section class="card stack">
+		<h2>Voorraad</h2>
+		<div class="row"><span>Producten</span><strong>{pantry.products.length}</strong></div>
+		<div class="row"><span>In huis</span><strong>{pantry.products.filter((p) => pantry.stockOf(p.id) > 0).length}</strong></div>
+		<div class="row"><span>Bijna op of op</span><strong>{pantry.products.filter((p) => ['op', 'bijna'].includes(pantry.statusOf(p))).length}</strong></div>
+		<div class="row"><span>Gedeeld met Open Food Facts</span><strong>{offCount}</strong></div>
+	</section>
+</main>
+
+<style>
+	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
+	.chips { display: flex; gap: 8px; overflow-x: auto; }
+	.chips button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+	.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	.tile { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+	.big { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+	.lbl { font-size: 13px; color: var(--muted); }
+	.bar { display: grid; grid-template-columns: 90px 1fr 28px; gap: 10px; align-items: center; }
+	.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.track { height: 10px; background: var(--green-soft); border-radius: 5px; overflow: hidden; }
+	.fill { display: block; height: 100%; background: var(--green); border-radius: 5px; }
+	.n { text-align: right; font-weight: 600; }
+	.top { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+	.top li > span:first-child { margin-right: 8px; }
+	.top li { display: list-item; }
+	.top li span.sub { float: right; }
+	.row { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
+</style>

@@ -177,6 +177,20 @@ class Kitchen {
 		const { needs } = this.needs(rid, r.servings);
 		return { have: needs.filter((n) => pantry.stockOf(n.product_id) + 1e-9 >= n.qty).length, total: needs.length };
 	}
+	/** Geschatte kosten per portie op basis van bekende prijzen. */
+	costPerPortion(rid: string): { cost: number; complete: boolean } | null {
+		const r = this.recipe(rid);
+		if (!r) return null;
+		const { needs, unknown } = this.needs(rid, r.servings);
+		let cost = 0;
+		let known = 0;
+		for (const n of needs) {
+			const c = pantry.costOf(n.product_id, n.qty);
+			if (c !== null) { cost += c; known++; }
+		}
+		if (known === 0) return null;
+		return { cost: cost / r.servings, complete: known === needs.length && unknown.length === 0 };
+	}
 	lastCooked(rid: string) {
 		return this.plans.filter((p) => p.recipe_id === rid && p.date <= todayISO()).map((p) => p.date).sort().pop() ?? null;
 	}

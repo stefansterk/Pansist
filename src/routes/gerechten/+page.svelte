@@ -7,6 +7,7 @@
 	import { isConfigured } from '#lib/supabase.js';
 	import { dietName, type Diet, type Recipe } from '#lib/types.js';
 	import Empty from '#lib/components/Empty.svelte';
+	import { fmtEuro } from '#lib/format.js';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
@@ -34,7 +35,7 @@
 		kitchen.recipes
 			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietOf(r) === diet))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name, 'nl'))
-			.map((r) => ({ r, d: kitchen.dietOf(r), av: kitchen.availability(r.id) }))
+			.map((r) => ({ r, d: kitchen.dietOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id) }))
 	);
 
 	function openAdd() {
@@ -99,7 +100,7 @@
 			{/each}
 		</div>
 		<ul class="card list">
-			{#each list as { r, d, av } (r.id)}
+			{#each list as { r, d, av, cost } (r.id)}
 				<li>
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
@@ -107,6 +108,7 @@
 							{#if d}<span class={['diet', d]}>{dietName(d)}</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
+							{#if cost}<span>{cost.complete ? '' : '± '}{fmtEuro(cost.cost)} p.p.</span>{/if}
 						</span>
 					</button>
 				</li>

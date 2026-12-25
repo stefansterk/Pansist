@@ -18,6 +18,7 @@ export type ShoppingItem = {
 	checked_at: string | null;
 	checked_by: string | null;
 	created_at: string;
+	price_paid?: number | null;
 };
 
 /** Een regel op de lijst: automatisch berekend of handmatig toegevoegd. */
@@ -273,6 +274,16 @@ class Shopping {
 			if (error) throw error;
 			this.items = this.items.map((x) => (x.id === item.id ? { ...x, checked_at: null } : x));
 		}
+	}
+
+	/** Betaalde prijs vastleggen: voor de uitgaven, en als actuele prijs bij die winkel. */
+	async setPaid(item: ShoppingItem, total: number) {
+		this.hh();
+		const { error } = await supabase!.from('shopping_items').update({ price_paid: total }).eq('id', item.id);
+		if (error) throw error;
+		this.items = this.items.map((x) => (x.id === item.id ? { ...x, price_paid: total } : x));
+		const p = item.product_id ? pantry.product(item.product_id) : undefined;
+		if (p && item.qty) await pantry.addPrice(p.id, item.store_id ?? p.store_id, Math.round((total / (item.qty / p.pack)) * 100) / 100);
 	}
 
 	async clearDone() {

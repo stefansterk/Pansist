@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
-import type { Batch, Product, Store } from './types';
+import type { Batch, Price, Product, Store } from './types';
 import { CATEGORIES } from './types';
 import { addDaysISO, daysUntil, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
@@ -15,6 +15,7 @@ class Pantry {
 	stores = $state<Store[]>([]);
 	products = $state<Product[]>([]);
 	batches = $state<Batch[]>([]);
+	prices = $state<Price[]>([]);
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
@@ -23,14 +24,16 @@ class Pantry {
 		if (!supabase || !hh) return;
 		if (this.household === hh && this.loaded) return;
 		this.household = hh;
-		const [s, p, b] = await Promise.all([
+		const since = new Date(Date.now() - 365 * 86400000).toISOString();
+		const [s, p, b, pr] = await Promise.all([
 			supabase.from('stores').select('*').order('sort').order('name'),
 			supabase.from('products').select('*').order('name'),
-			supabase.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false })
+			supabase.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false }),
+			supabase.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false })
 		]);
 		const err = s.error ?? p.error ?? b.error;
 		if (err) {
-			const snap = readSnapshot<{ stores: Store[]; products: Product[]; batches: Batch[] }>('pantry', hh);
+			const snap = readSnapshot<{ stores: Store[]; products: Product[]; batches: Batch[]; prices?: Price[] }>('pantry', hh);
 			if (!snap) {
 				this.error = err.message;
 				this.household = '';
@@ -39,6 +42,7 @@ class Pantry {
 			this.stores = snap.data.stores;
 			this.products = snap.data.products;
 			this.batches = snap.data.batches;
+			this.prices = snap.data.prices ?? [];
 			this.loaded = true;
 			this.household = '';
 			return;
@@ -46,6 +50,7 @@ class Pantry {
 		this.stores = s.data as Store[];
 		this.products = (p.data as Product[]).map((x) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) }));
 		this.batches = (b.data as Batch[]).map((x) => ({ ...x, qty: Number(x.qty) }));
+		this.prices = ((pr.data as Price[] | null) ?? []).map((x) => ({ ...x, price: Number(x.price) }));
 		this.loaded = true;
 		this.snapshot();
 		this.subscribe(hh);
@@ -70,6 +75,9 @@ class Pantry {
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter }, (ev) =>
 				(this.products = apply(this.products, ev, (x: Product) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) })))
 			)
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'product_prices', filter }, (ev) =>
+				(this.prices = apply(this.prices, ev, (x: Price) => ({ ...x, price: Number(x.price) })).sort((a, b) => b.recorded_at.localeCompare(a.recorded_at)))
+			)
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'pantry_batches', filter }, (ev) =>
 				(this.batches = apply(this.batches, ev, (x: Batch) => ({ ...x, qty: Number(x.qty) })))
 			)
@@ -77,7 +85,7 @@ class Pantry {
 	}
 
 	snapshot() {
-		if (this.household) saveSnapshot('pantry', this.household, { stores: this.stores, products: this.products, batches: this.batches });
+		if (this.household) saveSnapshot('pantry', this.household, { stores: this.stores, products: this.products, batches: this.batches, prices: this.prices });
 	}
 
 	reset() {
@@ -126,6 +134,41 @@ class Pantry {
 	expiringSoon(pid: string, within = 2) {
 		const e = this.nextExpiry(pid);
 		return e !== null && daysUntil(e) <= within;
+	}
+
+	// ---------- prijzen ----------
+
+	/** Laatst bekende prijs per verpakking bij een winkel (aanbieding alleen zolang die geldt). */
+	priceAt(pid: string, storeId: string | null): Price | null {
+		const today = todayISO();
+		const list = this.prices.filter((x) => x.product_id === pid && x.store_id === storeId);
+		const offer = list.find((x) => x.is_offer && (!x.offer_until || x.offer_until >= today));
+		const regular = list.find((x) => !x.is_offer);
+		if (offer && (!regular || offer.price < regular.price)) return offer;
+		return regular ?? null;
+	}
+	/** Per winkel de geldende prijs, goedkoopste eerst. */
+	pricesOf(pid: string): Price[] {
+		const stores = [...new Set(this.prices.filter((x) => x.product_id === pid).map((x) => x.store_id))];
+		return stores.map((s) => this.priceAt(pid, s)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
+	}
+	/** Prijs voor een hoeveelheid (in de eenheid van het product), bij de vaste winkel of anders de goedkoopste. */
+	costOf(pid: string, qty: number, storeId?: string | null): number | null {
+		const p = this.product(pid);
+		if (!p) return null;
+		const pr = (storeId !== undefined ? this.priceAt(pid, storeId) : null) ?? this.priceAt(pid, p.store_id) ?? this.pricesOf(pid)[0] ?? null;
+		return pr ? (qty / p.pack) * pr.price : null;
+	}
+
+	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null) {
+		const household_id = this.hh();
+		const { data, error } = await supabase!
+			.from('product_prices')
+			.insert({ household_id, product_id: pid, store_id: storeId, price, is_offer: isOffer, offer_until: isOffer ? offerUntil : null, recorded_by: auth.session?.user.id })
+			.select()
+			.single();
+		if (error) throw error;
+		if (!this.prices.some((x) => x.id === data.id)) this.prices = [{ ...(data as Price), price: Number(data.price) }, ...this.prices];
 	}
 
 	// ---------- wijzigen ----------

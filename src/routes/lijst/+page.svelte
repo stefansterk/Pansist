@@ -5,7 +5,7 @@
 	import { shopping, type Line, type ShoppingItem } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { CATEGORIES } from '#lib/types.js';
-	import { fmtQty, fmtDate } from '#lib/format.js';
+	import { fmtQty, fmtDate, fmtEuro } from '#lib/format.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import Empty from '#lib/components/Empty.svelte';
 
@@ -68,6 +68,35 @@
 		const match = productId ?? pantry.products.find((p) => norm(p.name) === norm(name))?.id ?? null;
 		await run('add', () => shopping.addManual(name, match, null, store !== 'alle' && store !== 'geen' ? store : null));
 		text = '';
+	}
+
+	// Kosten: per regel de prijs bij de winkel van die regel, anders de goedkoopste bekende
+	const costOf = (l: Line) => (l.product_id && l.qty ? pantry.costOf(l.product_id, l.qty, l.store_id) : null);
+	const cheaperElsewhere = (l: Line) => {
+		if (!l.product_id || !l.qty) return null;
+		const here = pantry.priceAt(l.product_id, l.store_id);
+		const best = pantry.pricesOf(l.product_id)[0];
+		if (!here || !best || best.store_id === l.store_id || best.price >= here.price - 0.05) return null;
+		const p = pantry.product(l.product_id)!;
+		return { store: pantry.store(best.store_id)?.name ?? 'elders', save: (here.price - best.price) * (l.qty / p.pack) };
+	};
+	const offerOf = (l: Line) => {
+		if (!l.product_id) return null;
+		const pr = pantry.priceAt(l.product_id, l.store_id);
+		return pr?.is_offer ? pr : null;
+	};
+	const visibleLines = $derived(groups.flatMap((g) => g.items));
+	const total = $derived(visibleLines.reduce((s, l) => s + (costOf(l) ?? 0), 0));
+	const priced = $derived(visibleLines.filter((l) => costOf(l) !== null).length);
+
+	let priceFor = $state<string>('');
+	let priceText = $state('');
+	async function savePaid(item: ShoppingItem) {
+		const n = Number(priceText.replace(',', '.').replace('€', '').trim());
+		if (!(n >= 0) || !priceText.trim()) return;
+		await run(item.id, () => shopping.setPaid(item, n));
+		priceFor = '';
+		priceText = '';
 	}
 
 	const doneName = (i: ShoppingItem) => (i.product_id ? (pantry.product(i.product_id)?.name ?? i.name) : i.name);
@@ -136,7 +165,14 @@
 							<div class="txt">
 								<span class="name">{l.name}</span>
 								<span class="meta">{[qtyText(l), l.reasons.join(' · ')].filter(Boolean).join(' · ')}{store === 'alle' && l.store_id && pantry.store(l.store_id) ? ` · ${pantry.store(l.store_id)?.name}` : ''}</span>
+								{#if offerOf(l) || cheaperElsewhere(l)}
+									<span class="tags">
+										{#if offerOf(l)}<span class="offer">aanbieding</span>{/if}
+										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}</span>{/if}
+									</span>
+								{/if}
 							</div>
+							{#if costOf(l) !== null}<span class="cost">{fmtEuro(costOf(l)!)}</span>{/if}
 							{#if l.manual}
 								<button class="x" onclick={() => run(l.key, () => shopping.removeManual(l.manual!.id))} aria-label={`${l.name} van de lijst halen`}>×</button>
 							{/if}
@@ -145,6 +181,10 @@
 				</ul>
 			</section>
 		{/each}
+
+		{#if priced > 0}
+			<div class="total"><span>Geschat{priced < visibleLines.length ? ` (${priced} van ${visibleLines.length} met prijs)` : ''}</span><strong>{fmtEuro(total)}</strong></div>
+		{/if}
 
 		{#if later.length}
 			<button class="toggle" onclick={() => (showLater = !showLater)} aria-expanded={showLater}>
@@ -178,7 +218,17 @@
 								<span class="name">{doneName(item)}</span>
 								<span class="meta">{item.qty && item.product_id && pantry.product(item.product_id) ? `${fmtQty(pantry.product(item.product_id)!.unit, item.qty)} · ` : ''}{pending ? 'wacht op internet' : item.product_id ? 'in voorraad gezet' : 'gekocht'}</span>
 							</div>
-							<button class="btn link" onclick={() => run(item.id, () => shopping.uncheck(item, pending))} disabled={busy === item.id}>Terugzetten</button>
+							{#if !pending && item.product_id}
+								{#if priceFor === item.id}
+									<form class="paid" onsubmit={(e) => { e.preventDefault(); savePaid(item); }}>
+										<input class="input" inputmode="decimal" placeholder="€" bind:value={priceText} aria-label="Betaalde prijs" />
+										<button class="btn">OK</button>
+									</form>
+								{:else}
+									<button class="btn link" onclick={() => { priceFor = item.id; priceText = ''; }}>{item.price_paid != null ? fmtEuro(item.price_paid) : 'Prijs'}</button>
+								{/if}
+							{/if}
+							<button class="btn link" onclick={() => run(item.id, () => shopping.uncheck(item, pending))} disabled={busy === item.id}>Terug</button>
 						</li>
 					{/each}
 				</ul>
@@ -212,5 +262,14 @@
 	.meta { font-size: 13px; color: var(--muted); }
 	.x { width: 40px; height: 40px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 	.toggle { border: none; background: none; color: var(--ink); font-weight: 600; font-size: 15px; text-align: left; padding: 8px 0; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+	.cost { font-size: 14px; font-weight: 600; color: var(--muted); padding: 0 4px; white-space: nowrap; }
+	.tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+	.offer { font-size: 11px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
+	.cheaper { font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green-ink); padding: 2px 7px; border-radius: 999px; }
+	.total { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 4px 0; color: var(--muted); }
+	.total strong { color: var(--ink); font-size: 18px; }
+	.paid { display: grid; grid-template-columns: 70px auto; gap: 4px; }
+	.paid .input { min-height: 38px; padding: 0 8px; font-size: 15px; }
+	.paid .btn { min-height: 38px; padding: 0 10px; }
 	.donelist .name { text-decoration: line-through; color: var(--muted); font-weight: 500; }
 </style>

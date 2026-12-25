@@ -1,4 +1,5 @@
 <script lang="ts">
+	let { showTitle = true }: { showTitle?: boolean } = $props();
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import type { Store } from '#lib/types.js';
@@ -63,7 +64,7 @@
 </script>
 
 <section class="card stack" aria-labelledby="winkels">
-	<h2 id="winkels">Winkels</h2>
+	<h2 id="winkels" class={{ "sr-only": !showTitle }}>Winkels</h2>
 	{#if pantry.stores.length}
 		<ul class="list">
 			{#each pantry.stores as s (s.id)}

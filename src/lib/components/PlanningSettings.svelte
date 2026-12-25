@@ -1,4 +1,5 @@
 <script lang="ts">
+	let { showTitle = true }: { showTitle?: boolean } = $props();
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
@@ -22,7 +23,7 @@
 </script>
 
 <section class="card stack" aria-labelledby="planning">
-	<h2 id="planning">Koken en planning</h2>
+	<h2 id="planning" class={{ "sr-only": !showTitle }}>Koken en planning</h2>
 	<div class="row">
 		<div><div class="lbl">Vega-dagen per week</div><div class="sub" style="margin: 0">Voorstellen houden hier rekening mee</div></div>
 		<div class="step">

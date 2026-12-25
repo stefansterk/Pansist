@@ -1,4 +1,5 @@
 <script lang="ts">
+	let { showTitle = true }: { showTitle?: boolean } = $props();
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { supabase } from '#lib/supabase.js';
 	import Confirm from './Confirm.svelte';
@@ -53,7 +54,7 @@
 </script>
 
 <section class="card stack" aria-labelledby="agenda">
-	<h2 id="agenda">Avondeten in mijn agenda</h2>
+	<h2 id="agenda" class={{ "sr-only": !showTitle }}>Avondeten in mijn agenda</h2>
 	<p class="sub" style="margin: 0">Zet het avondeten in je eigen agenda (Google, Apple of Outlook). Je ziet alleen de dagen waarop je mee-eet. Pansist leest je agenda niet.</p>
 	{#if !loaded}
 		<p class="sub">Laden…</p>

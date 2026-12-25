@@ -74,11 +74,12 @@
 		</div>
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<button class="btn primary block" disabled={busy}>{busy ? 'Bezig…' : 'Stuur mij een code'}</button>
-		<p class="sub" style="margin: 0">Geen wachtwoord nodig. Je krijgt een code van 6 cijfers per e-mail.</p>
+		<p class="sub" style="margin: 0">Geen wachtwoord nodig. Je krijgt een inlogmail.</p>
 	</form>
 {:else}
 	<form class="stack" onsubmit={verify}>
-		<p style="margin: 0">We hebben een code gestuurd naar <strong>{email}</strong>.</p>
+		<p style="margin: 0">We hebben een e-mail gestuurd naar <strong>{email}</strong>. Klik op de link in die mail, of vul hieronder de code in als de mail een code bevat.</p>
+		<p class="sub" style="margin: 0">Open de link op dit apparaat, dan kom je vanzelf hier terug.</p>
 		<div class="field">
 			<label for="code">Code uit de e-mail</label>
 			<input id="code" class="input code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" bind:value={code} oninput={onCodeInput} maxlength="6" />

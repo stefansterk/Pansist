@@ -2,7 +2,7 @@ import { average, gradeOf, type Grade } from './nutri';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
-import { pantry } from './pantry.svelte';
+import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
@@ -56,6 +56,7 @@ class Kitchen {
 		this.plans = p.data as MealPlan[];
 		this.members = m.data as HouseholdMember[];
 		this.settings = (st.data as HouseholdSettings | null) ?? null;
+		kitchenPrefs.bio_mode = this.settings?.bio_mode ?? 'niet';
 		this.leftovers = (lo.data as Leftover[] | null) ?? [];
 		this.loaded = true;
 		this.snapshot();
@@ -226,7 +227,7 @@ class Kitchen {
 	// ---------- slim plannen ----------
 
 	get prefs() {
-		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], ...(this.settings ?? {}) };
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as const, ...(this.settings ?? {}) };
 	}
 
 	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
@@ -335,6 +336,7 @@ class Kitchen {
 		const { data, error } = await supabase!.from('household_settings').upsert({ ...this.prefs, ...s, household_id }).select().single();
 		if (error) throw error;
 		this.settings = data as HouseholdSettings;
+		kitchenPrefs.bio_mode = this.settings.bio_mode ?? 'niet';
 	}
 
 	// ---------- wijzigen ----------

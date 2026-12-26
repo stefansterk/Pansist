@@ -123,6 +123,15 @@
 	}
 
 	let menuFor = $state<string>('');
+	const isBio = (l: Line) => !!l.product_id && pantry.wantsBio(l.product_id) && pantry.hasBioPrice(l.product_id);
+	async function toggleBio(l: Line) {
+		menuFor = '';
+		const p = l.product_id ? pantry.product(l.product_id) : undefined;
+		if (!p) return;
+		const want = !pantry.wantsBio(p.id);
+		await run(l.key, () => pantry.patchProduct(p.id, { bio_pref: want ? 'ja' : 'nee' }));
+		toast.show(want ? `${p.name} voortaan biologisch` : `${p.name} voortaan niet biologisch`);
+	}
 	async function moveStore(l: Line, sid: string | null) {
 		menuFor = '';
 		if (l.manual) await run(l.key, () => shopping.moveManual(l.manual!.id, sid));
@@ -234,8 +243,9 @@
 										{#if tooLate(l)}<span class="late">nodig vóór de bezorging · afvinken = zelf halen</span>{:else}<span class="via">via {pantry.store(l.store_id)?.name}, bezorgt {fmtDate(deliveryOf(l)!.date)}</span>{/if}
 									</span>
 								{/if}
-								{#if offerOf(l) || cheaperElsewhere(l)}
+								{#if offerOf(l) || cheaperElsewhere(l) || isBio(l)}
 									<span class="tags">
+										{#if isBio(l)}<span class="bio">bio</span>{/if}
 										{#if offerOf(l)}<span class="offer">aanbieding</span>{/if}
 										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}</span>{/if}
 									</span>
@@ -252,6 +262,7 @@
 								{/each}
 								<button class={{ on: !l.store_id }} onclick={() => moveStore(l, null)}>Geen</button>
 								{#if l.manual}<button class="rm" onclick={() => { menuFor = ''; run(l.key, () => shopping.removeManual(l.manual!.id)); }}>Van de lijst halen</button>{/if}
+								{#if l.product_id && pantry.hasBioPrice(l.product_id)}<button onclick={() => toggleBio(l)}>{pantry.wantsBio(l.product_id) ? 'Niet bio' : 'Bio'}</button>{/if}
 								{#if !l.manual && l.product_id}<a class="rm" href={resolve('/voorraad')}>Minimum aanpassen bij Voorraad</a>{/if}
 							</li>
 						{/if}
@@ -364,6 +375,7 @@
 	.toggle { border: none; background: none; color: var(--ink); font-weight: 600; font-size: 15px; text-align: left; padding: 8px 0; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
 	.cost { font-size: 14px; font-weight: 600; color: var(--muted); padding: 0 4px; white-space: nowrap; }
 	.tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+	.bio { font-size: 11px; font-weight: 700; background: #e3f1d8; color: #2f5c12; padding: 2px 7px; border-radius: 999px; }
 	.offer { font-size: 11px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
 	.cheaper { font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green-ink); padding: 2px 7px; border-radius: 999px; }
 	.total { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 4px 0; color: var(--muted); }

@@ -6,7 +6,21 @@
 
 	let { product }: { product: Product } = $props();
 
-	const list = $derived(pantry.pricesOf(product.id));
+	const list = $derived(pantry.pricesOf(product.id, false));
+	const bioList = $derived(pantry.pricesOf(product.id, true));
+	let organic = $state(false);
+	const prefs = [
+		{ id: 'auto', name: 'Zoals ingesteld' },
+		{ id: 'ja', name: 'Altijd bio' },
+		{ id: 'nee', name: 'Nooit bio' }
+	] as const;
+	async function setPref(v: 'auto' | 'ja' | 'nee') {
+		try {
+			await pantry.patchProduct(product.id, { bio_pref: v });
+		} catch (err) {
+			error = friendlyError(err);
+		}
+	}
 	let adding = $state(false);
 	// svelte-ignore state_referenced_locally
 	let store = $state<string | null>(product.store_id);
@@ -23,10 +37,11 @@
 		busy = true;
 		error = '';
 		try {
-			await pantry.addPrice(product.id, store, n, offer, offer ? until : null);
+			await pantry.addPrice(product.id, store, n, offer, offer ? until : null, organic);
 			adding = false;
 			price = '';
 			offer = false;
+			organic = false;
 		} catch (err) {
 			error = friendlyError(err);
 		} finally {
@@ -48,6 +63,24 @@
 			</span>
 		</div>
 	{/each}
+	{#each bioList as p, i (p.id)}
+		<div class="row">
+			<span>{pantry.store(p.store_id)?.name ?? 'Onbekende winkel'} <span class="bio">bio</span></span>
+			<span class="val">
+				{fmtEuro(p.price)}
+				{#if p.is_offer}<span class="offer">aanbieding</span>{:else if (pantry.store(p.store_id ?? '')?.bio_discount ?? 0) > 0}<span class="sub" style="margin: 0">−{pantry.store(p.store_id ?? '')?.bio_discount}% bio-korting</span>{/if}
+				{#if i === 0 && bioList.length > 1}<span class="cheap">goedkoopst</span>{/if}
+			</span>
+		</div>
+	{/each}
+	{#if bioList.length || product.bio_pref !== 'auto'}
+		<div class="pref" role="group" aria-label="Biologisch kopen">
+			{#each prefs as o (o.id)}
+				<button class={{ on: (product.bio_pref ?? 'auto') === o.id }} onclick={() => setPref(o.id)} aria-pressed={(product.bio_pref ?? 'auto') === o.id}>{o.name}</button>
+			{/each}
+		</div>
+		<p class="sub" style="margin: 0">{pantry.wantsBio(product.id) ? (bioList.length ? 'Op de lijst en in de prijzen telt de bio-prijs.' : 'Bio gewenst, maar nog geen bio-prijs bekend.') : 'Op de lijst en in de prijzen telt de gewone prijs.'}</p>
+	{/if}
 	{#if adding}
 		<form class="stack" onsubmit={save}>
 			<div class="two">
@@ -57,6 +90,7 @@
 				</select>
 				<input class="input" inputmode="decimal" placeholder="€ 0,00" bind:value={price} aria-label="Prijs" />
 			</div>
+			<label class="chk"><input type="checkbox" bind:checked={organic} /> Biologisch</label>
 			<label class="chk"><input type="checkbox" bind:checked={offer} /> Aanbieding</label>
 			{#if offer}<label class="chk">Geldig t/m <input class="input" type="date" bind:value={until} style="max-width: 170px" /></label>{/if}
 			{#if error}<div class="error" role="alert">{error}</div>{/if}
@@ -78,4 +112,8 @@
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.chk { display: flex; gap: 10px; align-items: center; font-size: 15px; }
 	.chk input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--green); }
+	.bio { font-size: 11px; font-weight: 700; background: #e3f1d8; color: #2f5c12; padding: 2px 7px; border-radius: 999px; }
+	.pref { display: flex; background: var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
+	.pref button { flex: 1; min-height: 34px; border: none; border-radius: 9px; background: none; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+	.pref button.on { background: var(--surface, #fff); font-weight: 600; }
 </style>

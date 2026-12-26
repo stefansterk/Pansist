@@ -158,18 +158,27 @@ class Pantry {
 	// ---------- prijzen ----------
 
 	/** Laatst bekende prijs per verpakking bij een winkel (aanbieding alleen zolang die geldt). */
-	priceAt(pid: string, storeId: string | null): Price | null {
+	/**
+	 * Laatst bekende prijs per verpakking bij een winkel (aanbieding alleen zolang die geldt).
+	 * bio: true = de biologische prijs, met de bio-korting van de winkel (niet op aanbiedingen);
+	 * zonder bio = wat het huishouden voor dit product zou kopen (bio als dat gewenst en bekend is).
+	 */
+	priceAt(pid: string, storeId: string | null, bio?: boolean): Price | null {
+		if (bio === undefined) return (this.wantsBio(pid) ? this.priceAt(pid, storeId, true) : null) ?? this.priceAt(pid, storeId, false);
 		const today = todayISO();
-		const list = this.prices.filter((x) => x.product_id === pid && x.store_id === storeId);
+		const list = this.prices.filter((x) => x.product_id === pid && x.store_id === storeId && !!x.organic === bio);
 		const offer = list.find((x) => x.is_offer && (!x.offer_until || x.offer_until >= today));
-		const regular = list.find((x) => !x.is_offer);
+		let regular = list.find((x) => !x.is_offer) ?? null;
+		const disc = bio ? (this.store(storeId ?? '')?.bio_discount ?? 0) : 0;
+		if (regular && disc > 0) regular = { ...regular, price: Math.round(regular.price * (100 - disc)) / 100 };
 		if (offer && (!regular || offer.price < regular.price)) return offer;
-		return regular ?? null;
+		return regular;
 	}
 	/** Per winkel de geldende prijs, goedkoopste eerst. */
-	pricesOf(pid: string): Price[] {
+	pricesOf(pid: string, bio?: boolean): Price[] {
+		if (bio === undefined && this.wantsBio(pid) && this.hasBioPrice(pid)) bio = true;
 		const stores = [...new Set(this.prices.filter((x) => x.product_id === pid).map((x) => x.store_id))];
-		return stores.map((s) => this.priceAt(pid, s)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
+		return stores.map((s) => this.priceAt(pid, s, bio)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
 	}
 	/** Prijs voor een hoeveelheid (in de eenheid van het product), bij de vaste winkel of anders de goedkoopste. */
 	costOf(pid: string, qty: number, storeId?: string | null): number | null {
@@ -179,11 +188,23 @@ class Pantry {
 		return pr ? (qty / p.pack) * pr.price : null;
 	}
 
-	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null) {
+	/** Of het huishouden dit product biologisch wil kopen (keuze per product gaat voor de huishoudkeuze). */
+	wantsBio(pid: string): boolean {
+		const p = this.product(pid);
+		if (!p || p.bio_pref === 'nee') return false;
+		if (p.bio_pref === 'ja') return true;
+		const mode = kitchenPrefs.bio_mode;
+		return mode === 'altijd' || (mode === 'vers' && (p.category === 'groente' || p.category === 'zuivel'));
+	}
+	hasBioPrice(pid: string) {
+		return this.prices.some((x) => x.product_id === pid && x.organic);
+	}
+
+	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null, organic = false) {
 		const household_id = this.hh();
 		const { data, error } = await supabase!
 			.from('product_prices')
-			.insert({ household_id, product_id: pid, store_id: storeId, price, is_offer: isOffer, offer_until: isOffer ? offerUntil : null, recorded_by: auth.session?.user.id })
+			.insert({ household_id, product_id: pid, store_id: storeId, price, is_offer: isOffer, offer_until: isOffer ? offerUntil : null, organic, recorded_by: auth.session?.user.id })
 			.select()
 			.single();
 		if (error) throw error;
@@ -215,7 +236,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;
@@ -327,3 +348,6 @@ class Pantry {
 }
 
 export const pantry = new Pantry();
+
+/** Huishoudkeuze voor biologisch; gezet door kitchen bij het laden van de instellingen (voorkomt een kringverwijzing). */
+export const kitchenPrefs: { bio_mode: 'niet' | 'vers' | 'altijd' } = $state({ bio_mode: 'niet' });

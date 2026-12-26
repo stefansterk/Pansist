@@ -4,7 +4,7 @@ export type Category =
 	| 'groente' | 'brood' | 'vlees' | 'zuivel' | 'droog' | 'conserven'
 	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'overig';
 
-export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number> };
+export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number };
 
 export type Product = {
 	id: string;
@@ -22,6 +22,7 @@ export type Product = {
 	image_url: string | null;
 	off_code: string | null;
 	nutriscore: 'a' | 'b' | 'c' | 'd' | 'e' | 'onbekend' | null;
+	bio_pref?: 'auto' | 'ja' | 'nee';
 	updated_at: string;
 };
 
@@ -121,6 +122,7 @@ export type HouseholdSettings = {
 	quick_weekdays: boolean;
 	allergies: string[];
 	avoid: string[];
+	bio_mode: 'niet' | 'vers' | 'altijd';
 };
 
 export type Price = {
@@ -131,6 +133,7 @@ export type Price = {
 	price: number;
 	is_offer: boolean;
 	offer_until: string | null;
+	organic?: boolean;
 	recorded_at: string;
 };
 

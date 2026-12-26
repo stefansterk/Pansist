@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	let { showTitle = true }: { showTitle?: boolean } = $props();
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -61,6 +62,16 @@
 	};
 
 	const usedBy = (id: string) => pantry.products.filter((p) => p.store_id === id).length;
+	async function setBio(bio_mode: 'niet' | 'vers' | 'altijd') {
+		busy = true;
+		try {
+			await kitchen.saveSettings({ bio_mode });
+		} catch (err) {
+			error = friendlyError(err);
+		} finally {
+			busy = false;
+		}
+	}
 </script>
 
 <section class="card stack" aria-labelledby="winkels">
@@ -79,6 +90,8 @@
 					</div>
 					{#if editId === s.id}
 						<div class="edit">
+							<label class="lbl" for={`bio-${s.id}`}>Korting op biologisch (%)</label>
+							<input id={`bio-${s.id}`} class="input" inputmode="decimal" value={s.bio_discount || ''} placeholder="Geen, bijv. 10 met Mijn AH Premium" onchange={(e) => { const v = Number(e.currentTarget.value.replace(',', '.').replace('%', '').trim() || 0); patch(s, { bio_discount: Math.min(50, Math.max(0, v || 0)) }); }} />
 							<label class="opt"><input type="checkbox" checked={s.kind === 'bezorg'} onchange={(e) => patch(s, { kind: e.currentTarget.checked ? 'bezorg' : 'winkel' })} disabled={busy} /> Bezorgt aan huis</label>
 							{#if s.kind === 'bezorg'}
 								<div class="lbl">Bezorgdagen</div>
@@ -117,6 +130,15 @@
 		<button class="btn" disabled={busy || !name.trim()}>Toevoegen</button>
 	</form>
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
+	<div class="bioset">
+		<div class="lbl">Biologisch kopen</div>
+		<div class="seg" role="group" aria-label="Biologisch kopen">
+			{#each [['niet', 'Niet'], ['vers', 'Groente en zuivel'], ['altijd', 'Waar mogelijk']] as [id, label] (id)}
+				<button class={{ on: kitchen.prefs.bio_mode === id }} onclick={() => setBio(id as 'niet' | 'vers' | 'altijd')} disabled={busy} aria-pressed={kitchen.prefs.bio_mode === id}>{label}</button>
+			{/each}
+		</div>
+		<p class="sub" style="margin: 0">Alleen voor producten met een bio-prijs. Per product kun je het anders instellen.</p>
+	</div>
 </section>
 
 <Confirm
@@ -151,4 +173,8 @@
 	.chips button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 	.warn { color: var(--danger) !important; }
+	.bioset { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+	.seg { display: flex; background: var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
+	.seg button { flex: 1; min-height: 36px; border: none; border-radius: 9px; background: none; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+	.seg button.on { background: var(--surface, #fff); font-weight: 600; }
 </style>

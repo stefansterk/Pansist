@@ -8,6 +8,8 @@ export type OffProduct = {
 	brand: string | null;
 	unit: Unit;
 	pack: number;
+	/** Aantal stuks erin, als de verpakkingstekst dat noemt ("8 x 46 g"). */
+	pieces: number | null;
 	image: string | null;
 	category: Category;
 	diet: Diet;
@@ -48,9 +50,12 @@ function parseQuantity(r: Raw): { unit: Unit; pack: number } {
 	const q = Number(r.product_quantity);
 	const u = String(r.product_quantity_unit ?? '').toLowerCase();
 	if (q > 0 && (u === 'g' || u === 'ml')) return { unit: u, pack: Math.round(q) };
-	const m = String(r.quantity ?? '').toLowerCase().replace(',', '.').match(/([\d.]+)\s*(kg|g|l|cl|ml|st|stuks?)\b/);
+	const text = String(r.quantity ?? '').toLowerCase().replace(',', '.');
+	const m = text.match(/([\d.]+)\s*(kg|g|l|cl|ml|st|stuks?)\b/);
 	if (m) {
-		const n = parseFloat(m[1]);
+		// "8 x 46 g": de inhoud is alles samen.
+		const multi = text.match(/(\d{1,3})\s*[x×*]\s*[\d.]+\s*(?:kg|g|l|cl|ml)\b/);
+		const n = parseFloat(m[1]) * (multi ? Number(multi[1]) : 1);
 		if (m[2] === 'kg') return { unit: 'g', pack: Math.round(n * 1000) };
 		if (m[2] === 'g') return { unit: 'g', pack: Math.round(n) };
 		if (m[2] === 'l') return { unit: 'ml', pack: Math.round(n * 1000) };
@@ -59,6 +64,13 @@ function parseQuantity(r: Raw): { unit: Unit; pack: number } {
 		return { unit: 'st', pack: Math.max(1, Math.round(n)) };
 	}
 	return { unit: 'st', pack: 1 };
+}
+
+/** "8 x 46 g", "6 wraps" of "375 g (8 stuks)" → aantal stuks. Alleen als het er echt staat. */
+export function parsePieces(quantity: string): number | null {
+	const m = quantity.toLowerCase().match(/(?<![\d.,])(\d{1,3})\s*(?:x|×|\*|stuks?\b|st\b|wraps?\b|tortillas?\b|pcs\b|pieces?\b|plakken\b|sneetjes\b)/);
+	const n = m ? Number(m[1]) : 0;
+	return n >= 2 && n <= 500 ? n : null;
 }
 
 function normalize(r: Raw): OffProduct | null {
@@ -76,7 +88,12 @@ function normalize(r: Raw): OffProduct | null {
 	const tags = [...((r.categories_tags as string[]) ?? []), ...((r.labels_tags as string[]) ?? []), ...((r.ingredients_analysis_tags as string[]) ?? [])];
 	const category = guessCategory(tags);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...parseQuantity(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend' };
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend' };
+}
+
+function packOf(r: Raw) {
+	const q = parseQuantity(r);
+	return { ...q, pieces: q.unit === 'st' ? null : parsePieces(String(r.quantity ?? '')) };
 }
 
 export async function searchOff(q: string, signal?: AbortSignal, pageSize = 20): Promise<OffProduct[]> {

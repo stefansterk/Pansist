@@ -33,9 +33,11 @@
 		error = '';
 		if (!f.name?.trim()) return (error = 'Geef het product een naam.');
 		if (!(Number(f.pack) > 0)) return (error = 'Vul een verpakkingsgrootte in.');
+		const pieces = f.unit !== 'st' && f.pieces ? Number(f.pieces) : null;
+		if (pieces !== null && (!Number.isInteger(pieces) || pieces < 2 || pieces > 500)) return (error = 'Vul bij aantal stuks een heel getal van 2 tot 500 in, of laat het leeg.');
 		busy = true;
 		try {
-			const p = await pantry.saveProduct({ ...f, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
+			const p = await pantry.saveProduct({ ...f, pieces, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
 			if (isNew && startStock > 0) await pantry.add(p.id, startStock * p.pack, pantry.defaultExpiry(p));
 			onSaved(p, offUnknown && shareOff && canContribute(p));
 		} catch (err) {
@@ -66,6 +68,13 @@
 			<input id="pf-pack" class="input" type="number" inputmode="decimal" min="0.01" step="any" bind:value={f.pack} />
 		</div>
 	</div>
+	{#if f.unit !== 'st'}
+		<div class="field">
+			<label for="pf-pieces">Aantal stuks in de verpakking (mag leeg)</label>
+			<input id="pf-pieces" class="input" type="number" inputmode="numeric" min="2" max="500" step="1" bind:value={f.pieces} placeholder="Bijv. 8 wraps" />
+			<span class="hint">Dan kun je ook in stuks tellen, en een gerecht met "4 wraps" rekent de app zelf om.</span>
+		</div>
+	{/if}
 
 	<div class="field">
 		<label for="pf-cat">Soort</label>

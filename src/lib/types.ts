@@ -15,6 +15,8 @@ export type Product = {
 	category: Category;
 	unit: Unit;
 	pack: number;
+	/** Stuks in een verpakking die in g of ml staat, bijv. 8 wraps in 375 g. */
+	pieces?: number | null;
 	min_qty: number;
 	shelf_days: number | null;
 	diet: Diet;

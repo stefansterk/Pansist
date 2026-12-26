@@ -11,6 +11,7 @@
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
+	import StockCheck from '#lib/components/StockCheck.svelte';
 	import ProductDetail from '#lib/components/ProductDetail.svelte';
 
 	$effect(() => {
@@ -35,6 +36,7 @@
 	let filter = $state<'alles' | 'bijna' | 'datum' | 'inhuis'>('alles');
 	let addOpen = $state(false);
 	let detailOpen = $state(false);
+	let checkOpen = $state(false);
 	let detailId = $state('');
 	let busyId = $state('');
 	let error = $state('');
@@ -139,6 +141,7 @@
 			</ul>
 		{/if}
 
+		{#if counts.inhuis > 0}<button class="btn" onclick={() => (checkOpen = true)}>Voorraad nalopen</button>{/if}
 		<input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" />
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
@@ -180,6 +183,10 @@
 
 <Sheet bind:open={addOpen} title="Product toevoegen">
 	<AddProduct onOpen={open} onDone={(p) => open(p)} />
+</Sheet>
+
+<Sheet bind:open={checkOpen} title="Voorraad nalopen">
+	{#if checkOpen}<StockCheck onClose={() => (checkOpen = false)} />{/if}
 </Sheet>
 
 <Sheet bind:open={detailOpen} title={pantry.product(detailId)?.name ?? 'Product'}>

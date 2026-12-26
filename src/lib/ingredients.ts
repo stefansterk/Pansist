@@ -84,11 +84,12 @@ export function matchProduct(name: string, products: Product[]): Product | null 
 }
 
 /** Hoeveelheid van een ingrediënt in de eenheid van het product, of null als dat niet om te rekenen is. */
-export function inProductUnit(qty: number | null, unit: string | null, product: Pick<Product, 'unit' | 'pack'>): number | null {
+export function inProductUnit(qty: number | null, unit: string | null, product: Pick<Product, 'unit' | 'pack'> & { pieces?: number | null }): number | null {
 	if (qty === null) return null;
 	const u = (unit ?? 'st') as string;
 	if (u === product.unit) return qty;
 	if (u === 'pak' || u === 'blik' || u === 'zak') return qty * product.pack;
+	if ((u === 'st' || u === 'plak') && product.unit !== 'st' && product.pieces) return (qty * product.pack) / product.pieces;
 	if (product.unit === 'st' && u === 'teen') return qty / 10; // ongeveer 10 tenen per bol knoflook
 	return null;
 }

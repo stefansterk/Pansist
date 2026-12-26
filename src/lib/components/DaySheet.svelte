@@ -2,7 +2,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
-	import { fmtQty, todayISO } from '#lib/format.js';
+	import { fmtAmount, todayISO } from '#lib/format.js';
 	import { dietName, type MealKind, type MealPlan } from '#lib/types.js';
 
 	let { date, presetRecipe = null, onDone }: { date: string; presetRecipe?: string | null; onDone: () => void } = $props();
@@ -109,7 +109,7 @@
 		<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{portions} {portions === 1 ? 'persoon' : 'personen'}</strong>:</p>
 		<ul class="card plain">
 			{#each deductRows as { n, p } (n.product_id)}
-				{#if p}<li><span>{p.name}</span><span class="sub">{fmtQty(p.unit, Math.min(n.qty, pantry.stockOf(p.id)))}{pantry.stockOf(p.id) + 1e-9 < n.qty ? ' (alles wat er was)' : ''}</span></li>{/if}
+				{#if p}<li><span>{p.name}</span><span class="sub">{fmtAmount(p, Math.min(n.qty, pantry.stockOf(p.id)))}{pantry.stockOf(p.id) + 1e-9 < n.qty ? ' (alles wat er was)' : ''}</span></li>{/if}
 			{:else}
 				<li class="sub">Geen gekoppelde ingrediënten; de voorraad blijft zoals hij is.</li>
 			{/each}

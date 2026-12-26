@@ -10,18 +10,36 @@ export function fmtQty(unit: Unit, q: number): string {
 }
 
 /** Verpakking als tekst: "pak van 500 g", "per stuk", "doos van 10 st" */
-export function fmtPack(p: Pick<Product, 'unit' | 'pack'>): string {
+export function fmtPack(p: Packed): string {
 	if (p.unit === 'st' && p.pack === 1) return 'per stuk';
-	return `per ${fmtQty(p.unit, p.pack)}`;
+	return `per ${fmtQty(p.unit, p.pack)}${p.unit !== 'st' && p.pieces ? ` (${p.pieces} stuks)` : ''}`;
+}
+
+type Packed = Pick<Product, 'unit' | 'pack'> & { pieces?: number | null };
+
+/** Aantal stuks in één verpakking, als dat bekend is (en meer dan 1). */
+export function piecesIn(p: Packed): number | null {
+	if (p.unit === 'st') return Number.isInteger(p.pack) && p.pack > 1 ? p.pack : null;
+	return p.pieces && p.pieces > 1 ? p.pieces : null;
+}
+
+const fmtPieces = (n: number) => `${nf(n)} ${same1(n) ? 'stuk' : 'stuks'}`;
+const same1 = (n: number) => Math.abs(n - 1) < 0.05;
+
+/** Hoeveelheid met stuks erbij waar dat bekend is: "281 g (6 stuks)" */
+export function fmtAmount(p: Packed, q: number): string {
+	const n = p.unit === 'st' ? null : piecesIn(p);
+	return n ? `${fmtPieces((q / p.pack) * n)} (${fmtQty(p.unit, q)})` : fmtQty(p.unit, q);
 }
 
 /** Hoeveelheid inclusief aantal verpakkingen waar dat helpt: "2 × 500 g" */
-export function fmtStock(p: Pick<Product, 'unit' | 'pack'>, q: number): string {
+export function fmtStock(p: Packed, q: number): string {
 	if (q <= 0) return 'Op';
 	const packs = q / p.pack;
 	if (p.pack > 1 && Math.abs(packs - Math.round(packs)) < 1e-9 && packs >= 1 && !(p.unit === 'st'))
 		return `${nf(packs, 0)} × ${fmtQty(p.unit, p.pack)}`;
-	return fmtQty(p.unit, q);
+	const n = p.unit === 'st' ? null : piecesIn(p);
+	return n ? fmtPieces(packs * n) : fmtQty(p.unit, q);
 }
 
 export const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);

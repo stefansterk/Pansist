@@ -295,7 +295,11 @@ class Pantry {
 	/** Zet de totale voorraad op een exact getal (na tellen). */
 	async setStock(p: Product, qty: number) {
 		const cur = this.stockOf(p.id);
-		if (qty > cur) await this.add(p.id, qty - cur, this.defaultExpiry(p));
+		if (qty > cur) {
+			// Een deel van een verpakking erbij is een correctie: dat hoort bij wat er al ligt, met dezelfde datum.
+			const last = this.batchesOf(p.id).filter((b) => !b.expires_on || daysUntil(b.expires_on) >= 0).at(-1);
+			await this.add(p.id, qty - cur, last && qty - cur < p.pack ? last.expires_on : this.defaultExpiry(p));
+		}
 		else if (qty < cur) await this.use(p.id, cur - qty);
 	}
 

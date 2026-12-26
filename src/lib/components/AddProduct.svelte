@@ -9,11 +9,15 @@
 	import type { Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
 	import Scanner from './Scanner.svelte';
+	import WeighedScan from './WeighedScan.svelte';
+	import { readCode, type Weighed } from '#lib/barcode.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import { friendlyError } from '#lib/auth.svelte.js';
 
 	/** onOpen: bestaand product openen; onDone: nieuw product opgeslagen */
 	let { onOpen, onDone, askStock = true }: { onOpen: (p: Product) => void; onDone: (p: Product) => void; askStock?: boolean } = $props();
 
-	let mode = $state<'search' | 'scan' | 'form' | 'photos'>('search');
+	let mode = $state<'search' | 'scan' | 'form' | 'photos' | 'gewogen'>('search');
 	let savedProduct = $state<Product | null>(null);
 	let sharing = $state<Promise<string>>(Promise.resolve('failed'));
 	let q = $state('');
@@ -72,7 +76,29 @@
 		mode = 'form';
 	}
 
-	function saved(p: Product, share?: boolean) {
+	// Gewogen product (kaas, vlees, losse groente): de code bevat de prijs van dat ene stuk.
+	let weighed = $state<{ scan: Weighed; discount: number | null; product: Product | null } | null>(null);
+	let kilo = $state<number | null>(null);
+	let start = $state(0);
+	function newWeighed(grams: number, perKilo: number | null) {
+		kilo = perKilo;
+		start = askStock ? 1 : 0;
+		const w = weighed!;
+		draft = { name: '', barcode: w.scan.key, unit: 'g', pack: grams, store_id: storeFilter || null };
+		notice = 'Geef het product een naam en kies de winkel. De volgende keer herkent de app het, ook bij een ander gewicht.';
+		mode = 'form';
+	}
+	/** Hetzelfde winkelnummer kan bij een andere winkel iets anders zijn. */
+	function otherWeighed() {
+		draft = { name: '', unit: 'g', store_id: storeFilter || null };
+		notice = 'Deze code hoort bij jullie al bij een ander product. Vul dit product zelf in; het krijgt geen barcode.';
+		mode = 'form';
+	}
+
+	async function saved(p: Product, share?: boolean) {
+		const perKilo = kilo;
+		kilo = null;
+		if (perKilo && p.unit === 'g') await pantry.saveKiloPrice(p, perKilo).catch((e) => toast.show(`De prijs is niet opgeslagen: ${friendlyError(e)}`, 'warn'));
 		if (share && supabase && p.barcode) {
 			savedProduct = p;
 			sharing = contributeToOff(supabase, { barcode: p.barcode, name: p.name, brand: p.brand, unit: p.unit, pack: p.pack, category: p.category, store: pantry.store(p.store_id)?.name ?? null }).then((r) => {
@@ -92,9 +118,19 @@
 		mode = 'form';
 	}
 
-	async function onCode(code: string) {
-		const existing = pantry.products.find((p) => p.barcode === code);
+	async function onCode(code: string, discount: number | null = null) {
+		const existing = pantry.byCode(code);
+		const info = readCode(code);
+		if (info.kind === 'gewogen' && (!existing || existing.unit === 'g')) {
+			// Alleen kiezen, zonder voorraad (bij 'iets anders gekocht'): dan is het product zelf genoeg.
+			if (existing && !askStock) return onOpen(existing);
+			weighed = { scan: info, discount, product: existing };
+			mode = 'gewogen';
+			return;
+		}
 		if (existing) return onOpen(existing);
+		// Zo'n code kan bij elke winkel iets anders zijn: wel opzoeken, niet delen.
+		const own = info.kind === 'winkel';
 		mode = 'form';
 		offUnknown = false;
 		draft = { name: '', barcode: code };
@@ -103,11 +139,11 @@
 			const o = await lookupBarcode(code);
 			if (o) {
 				fromOff(o);
-				notice = 'Gevonden bij Open Food Facts. Controleer de gegevens.';
+				notice = own ? 'Let op: dit is een eigen code van een winkel. Bij een andere winkel kan het een ander product zijn. Controleer dus goed of dit klopt.' : 'Gevonden bij Open Food Facts. Controleer de gegevens.';
 			} else {
-				offUnknown = true;
+				offUnknown = !own;
 				draft = { name: '', barcode: code, store_id: storeFilter || null };
-				notice = 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in, en deel het als je wilt, dan herkent iedereen het voortaan.';
+				notice = own ? 'Dit is een eigen code van de winkel. Vul het product zelf in, dan herken je het voortaan.' : 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in, en deel het als je wilt, dan herkent iedereen het voortaan.';
 			}
 		} catch {
 			notice = 'Open Food Facts is even niet bereikbaar. Vul het zelf in.';
@@ -119,10 +155,13 @@
 	<OffPhotos product={savedProduct} shared={sharing} onDone={() => savedProduct && onDone(savedProduct)} />
 {:else if mode === 'scan'}
 	<Scanner {onCode} onClose={() => (mode = 'search')} />
+{:else if mode === 'gewogen' && weighed}
+	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} {onOpen} onNew={newWeighed} onOther={otherWeighed}
+		onStocked={(p, g) => { toast.show(`${fmtQty('g', g)} ${p.name} in je voorraad`); onOpen(p); }} />
 {:else if mode === 'form'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
 	{#key draft}
-		<ProductForm initial={draft} isNew {offUnknown} {askStock} onSaved={saved} onCancel={() => (mode = 'search')} />
+		<ProductForm initial={draft} isNew {offUnknown} {askStock} {start} askStore={kilo !== null || start > 0} onSaved={saved} onCancel={() => { kilo = null; start = 0; mode = 'search'; }} />
 	{/key}
 {:else}
 	<div class="stack">

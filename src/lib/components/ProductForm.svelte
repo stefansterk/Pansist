@@ -9,13 +9,14 @@
 	import { ALLERGENS, type Allergen } from '#lib/allergens.js';
 
 	type Draft = Partial<Product> & { name: string };
-	let { initial, isNew, askStock = true, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; askStock?: boolean; offUnknown?: boolean; onSaved: (p: Product, share?: boolean) => void; onCancel: () => void } = $props();
+	let { initial, isNew, askStock = true, offUnknown = false, start = 0, askStore = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; askStock?: boolean; offUnknown?: boolean; /** Verpakkingen die je nu al in huis hebt. */ start?: number; /** Winkel meteen laten kiezen, niet pas bij Meer instellingen. */ askStore?: boolean; onSaved: (p: Product, share?: boolean) => void; onCancel: () => void } = $props();
 	// svelte-ignore state_referenced_locally
 	let shareOff = $state(offUnknown);
 
 	// svelte-ignore state_referenced_locally
 	let f = $state<Draft>({ category: 'overig', unit: 'st', pack: 1, min_qty: 0, diet: 'vegan', store_id: null, shelf_days: null, ...initial });
-	let startStock = $state(0); // aantal verpakkingen dat je nu in huis hebt
+	// svelte-ignore state_referenced_locally
+	let startStock = $state(start); // aantal verpakkingen dat je nu in huis hebt
 	let busy = $state(false);
 	let error = $state('');
 	// svelte-ignore state_referenced_locally
@@ -64,6 +65,14 @@
 	}
 </script>
 
+{#snippet storeField()}
+	<div class="field">
+		<label for="pf-store">Winkel</label>
+		<Choice id="pf-store" label="Winkel" value={f.store_id ?? null} onchange={(v) => (f.store_id = v)} options={[{ id: null, name: 'Geen vaste winkel' }, ...pantry.stores.map((s) => ({ ...s, dot: true }))]} />
+		{#if pantry.stores.length === 0}<span class="hint">Winkels voeg je toe onder Meer → Winkels.</span>{/if}
+	</div>
+{/snippet}
+
 <form class="stack" onsubmit={save}>
 	{#if f.image_url}<img class="img" src={f.image_url} alt="" />{/if}
 	<div class="field">
@@ -105,6 +114,8 @@
 		</div>
 	{/if}
 
+	{#if askStore}{@render storeField()}{/if}
+
 	<label class="bio"><input type="checkbox" checked={!!f.organic} onchange={(e) => { bioTouched = true; f.organic = e.currentTarget.checked; }} /> Biologisch</label>
 
 	{#if !more}
@@ -129,11 +140,7 @@
 				<Choice id="pf-diet" label="Dieet" value={f.diet ?? 'vegan'} onchange={(v) => { dietTouched = true; f.diet = v; }} options={DIETS} />
 			</div>
 		</div>
-		<div class="field">
-			<label for="pf-store">Winkel</label>
-			<Choice id="pf-store" label="Winkel" value={f.store_id ?? null} onchange={(v) => (f.store_id = v)} options={[{ id: null, name: 'Geen vaste winkel' }, ...pantry.stores.map((s) => ({ ...s, dot: true }))]} />
-			{#if pantry.stores.length === 0}<span class="hint">Winkels voeg je toe onder Meer → Winkels.</span>{/if}
-		</div>
+		{#if !askStore}{@render storeField()}{/if}
 		<div class="two">
 			<div class="field">
 				<label for="pf-brand">Merk</label>

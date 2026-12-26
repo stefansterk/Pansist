@@ -2,6 +2,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
+	import { lookupCode } from '#lib/barcode.js';
 	import { lookupAllergens, type OffAllergens } from '#lib/off.js';
 	import { ALLERGENS, allergyHits, type Allergen } from '#lib/allergens.js';
 	import type { Product } from '#lib/types.js';
@@ -20,7 +21,7 @@
 	// Wat je zelf aanpast, gaat voor wat er is opgehaald.
 	let own = $state<Record<string, Allergen[]>>({});
 
-	const codeOf = (p: Product) => p.barcode ?? p.off_code ?? '';
+	const codeOf = (p: Product) => lookupCode(p);
 	// Eerst waar iets gevonden is, dan waar je zelf moet kijken.
 	const rank = (p: Product) => { const f = found[codeOf(p)]; return f?.has.length ? 0 : f ? 1 : 2; };
 	const todo = $derived(pantry.allergensMissing.filter((p) => !skipped.includes(p.id)).sort((a, b) => rank(a) - rank(b)));
@@ -96,7 +97,7 @@
 		{:else if f}
 			<p>Open Food Facts noemt geen allergenen. Dat kan ook betekenen dat ze niet zijn ingevuld.</p>
 		{:else}
-			<p>{codeOf(p) ? 'Niet gevonden bij Open Food Facts.' : 'Geen barcode bekend.'} Kijk op het etiket en vul het zelf in.</p>
+			<p>{codeOf(p) ? 'Niet gevonden bij Open Food Facts.' : 'Geen barcode om mee op te zoeken.'} Kijk op het etiket en vul het zelf in.</p>
 		{/if}
 		{#if allergyHits(kitchen.prefs.allergies, sel).length}<p class="warn">Past niet bij jullie allergie: {allergyHits(kitchen.prefs.allergies, sel).join(', ')}</p>{/if}
 		{#if f?.traces.length}<p class="sub">Kan sporen bevatten van {names(f.traces)}. Tel je dat mee? Vink het dan zelf aan bij Aanpassen.</p>{/if}

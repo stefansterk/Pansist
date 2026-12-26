@@ -9,6 +9,7 @@ import { addDaysISO, daysUntil, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
+import { codeKey, isPublicCode, lookupCode } from './barcode';
 
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
 
@@ -63,12 +64,12 @@ class Pantry {
 
 	/** Haalt op de achtergrond de Nutri-Score op voor producten met een barcode die nog niet opgezocht zijn. */
 	private async fillNutriScores() {
-		const todo = this.products.filter((p) => p.barcode && p.nutriscore == null);
+		const todo = this.products.filter((p) => isPublicCode(lookupCode(p)) && p.nutriscore == null);
 		if (!todo.length || !supabase) return;
-		const found = await lookupNutriScores(todo.map((p) => p.barcode!));
+		const found = await lookupNutriScores(todo.map(lookupCode));
 		const byGrade: Record<string, string[]> = {};
 		for (const p of todo) {
-			const g = found[p.barcode!];
+			const g = found[lookupCode(p)];
 			if (g) (byGrade[g] ??= []).push(p.id);
 		}
 		for (const [g, ids] of Object.entries(byGrade)) {
@@ -378,7 +379,7 @@ class Pantry {
 
 	async saveProduct(p: Partial<Product> & { name: string }) {
 		const household_id = this.hh();
-		const row = { ...p, household_id, name: p.name.trim(), brand: p.brand?.trim() || null };
+		const row = { ...p, household_id, name: p.name.trim(), brand: p.brand?.trim() || null, ...(p.barcode ? { barcode: codeKey(p.barcode.trim()) } : {}) };
 		if (p.id) {
 			const { data, error } = await supabase!.from('products').update(row).eq('id', p.id).select().single();
 			if (error) throw error;
@@ -393,7 +394,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'out_counts' | 'organic' | 'allergens'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'barcode' | 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'out_counts' | 'organic' | 'allergens'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;
@@ -406,6 +407,32 @@ class Pantry {
 		if (error) throw error;
 		this.products = this.products.filter((p) => p.id !== id);
 		this.batches = this.batches.filter((b) => b.product_id !== id);
+	}
+
+	/** Het product bij een gescande code; bij gewogen producten telt alleen het vaste deel. */
+	byCode(code: string): Product | null {
+		const key = codeKey(code);
+		return this.products.find((p) => p.barcode === key) ?? this.products.find((p) => p.barcode && codeKey(p.barcode) === key) ?? null;
+	}
+	/** Laatst bekende gewone prijs per kilo, zoals op het etiket: zonder aanbieding of bio-korting van de winkel. */
+	kiloPrice(pid: string): number | null {
+		const p = this.product(pid);
+		if (!p || p.unit !== 'g') return null;
+		const list = this.prices.filter((x) => x.product_id === pid && !x.is_offer);
+		const pr = list.find((x) => x.store_id === p.store_id) ?? list[0];
+		return pr ? (pr.price / p.pack) * 1000 : null;
+	}
+	async saveKiloPrice(p: Product, kilo: number) {
+		const old = this.kiloPrice(p.id);
+		if (old && Math.abs(old - kilo) < 0.005) return;
+		// Niet afronden op centen: bij een licht stuk zou de kiloprijs dan niet meer kloppen.
+		await this.addPrice(p.id, p.store_id, Math.round(kilo * p.pack * 100) / 100000);
+	}
+	/** Gewogen stuk in de voorraad, met de kiloprijs voor de volgende keer. */
+	async addWeighed(p: Product, key: string, grams: number, kilo: number | null) {
+		await this.add(p.id, grams, this.defaultExpiry(p));
+		if (p.barcode !== key) await this.patchProduct(p.id, { barcode: key });
+		if (kilo) await this.saveKiloPrice(p, kilo);
 	}
 
 	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. */

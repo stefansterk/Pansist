@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { asset } from '$app/paths';
+	import { parseScan, type Scan } from '#lib/barcode.js';
 
-	let { onCode, onClose }: { onCode: (code: string) => void; onClose: () => void } = $props();
+	let { onCode, onClose }: { onCode: (code: string, discount: number | null) => void; onClose: () => void } = $props();
 
 	let video: HTMLVideoElement | undefined = $state();
 	let error = $state('');
@@ -29,7 +30,7 @@
 			if (m.type === 'result') {
 				busy = false;
 				// De herkenner controleert het controlecijfer, dus één goede lezing is genoeg.
-				if (m.code) found(m.code);
+				if (m.scan) found(m.scan);
 			}
 		};
 		worker.postMessage({ type: 'init', wasmUrl: new URL(asset('zxing/zxing_reader.wasm' as Parameters<typeof asset>[0]), location.href).href });
@@ -44,11 +45,11 @@
 		worker = null;
 	}
 
-	function found(code: string) {
+	function found(s: Scan) {
 		if (stopped) return;
 		navigator.vibrate?.(60);
 		stop();
-		onCode(code);
+		onCode(s.code, s.discount);
 	}
 
 	async function startCamera() {
@@ -133,7 +134,7 @@
 		</div>
 		<p class="sub" style="margin: 0; text-align: center">Houd de barcode in het kader, op zo'n 10 tot 20 cm afstand.</p>
 	{/if}
-	<form class="row" onsubmit={(e) => { e.preventDefault(); const c = manual.replace(/\D/g, ''); if (c.length >= 8) found(c); }}>
+	<form class="row" onsubmit={(e) => { e.preventDefault(); const c = manual.replace(/\D/g, ''); if (c.length >= 8) found(parseScan(c) ?? { code: c, discount: null }); }}>
 		<input class="input" inputmode="numeric" placeholder="Of typ de barcode" bind:value={manual} aria-label="Barcode" />
 		<button class="btn" disabled={manual.replace(/\D/g, '').length < 8}>Zoek</button>
 	</form>

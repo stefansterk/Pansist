@@ -2,9 +2,12 @@
 // Barcodes herkennen buiten de hoofdthread, zodat het camerabeeld vloeiend blijft.
 // Gebruikt de ingebouwde BarcodeDetector als de browser die heeft (Android/Chrome), anders zxing-wasm.
 
+import { bestScan, type Scan } from './barcode';
+
 type Detector = { detect: (img: ImageBitmap) => Promise<{ rawValue: string }[]> };
 let detector: Detector | null = null;
-const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+// code_128 alleen voor kortingsstickers; andere codes van die soort negeert bestScan.
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
 
 async function init(wasmUrl: string) {
 	const Native = (self as unknown as { BarcodeDetector?: { new (o: unknown): Detector; getSupportedFormats(): Promise<string[]> } }).BarcodeDetector;
@@ -28,15 +31,6 @@ async function init(wasmUrl: string) {
 	return 'zxing';
 }
 
-/** Controlecijfer van EAN/UPC, om verkeerd gelezen codes te negeren. */
-function validChecksum(code: string) {
-	if (!/^\d{8}$|^\d{12,14}$/.test(code)) return false;
-	const digits = code.split('').map(Number);
-	const check = digits.pop()!;
-	const sum = digits.reverse().reduce((s, d, i) => s + d * (i % 2 === 0 ? 3 : 1), 0);
-	return (10 - (sum % 10)) % 10 === check;
-}
-
 self.onmessage = async (e: MessageEvent) => {
 	const msg = e.data as { type: 'init'; wasmUrl: string } | { type: 'frame'; bitmap: ImageBitmap };
 	if (msg.type === 'init') {
@@ -49,17 +43,17 @@ self.onmessage = async (e: MessageEvent) => {
 		return;
 	}
 	if (msg.type === 'frame') {
-		let code: string | null = null;
+		let scan: Scan | null = null;
 		try {
 			if (detector) {
 				const found = await detector.detect(msg.bitmap);
-				code = found.map((f) => f.rawValue).find(validChecksum) ?? null;
+				scan = bestScan(found.map((f) => f.rawValue));
 			}
 		} catch {
 			/* frame overslaan */
 		} finally {
 			msg.bitmap.close();
 		}
-		(self as unknown as Worker).postMessage({ type: 'result', code });
+		(self as unknown as Worker).postMessage({ type: 'result', scan });
 	}
 };

@@ -1,5 +1,5 @@
 import { isPublicCode } from './barcode';
-import type { Category, Diet, Unit } from './types';
+import type { Category, Diet, Unit, Nutrition } from './types';
 import { guessCategory, guessDiet, organicFromLabels, organicFromName } from './categorize';
 import { isGrade, type Grade } from './nutri';
 import { allergensFromOff, splitOffTags, type Allergen } from './allergens';
@@ -22,6 +22,8 @@ export type OffProduct = {
 	nutriscore: Grade | 'onbekend';
 	organic: boolean;
 	allergens: Allergen[] | null;
+	traces: Allergen[] | null;
+	nutrition: Nutrition;
 	/** Wat Open Food Facts zeker weet (keurmerk of ingrediënten), voor de filters. */
 	marks: Mark[];
 };
@@ -61,7 +63,7 @@ function marksOf(r: Raw, category: Category, name: string, organic: boolean): Ma
 	return out;
 }
 
-const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags,allergens_tags,nutriscore_grade';
+const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags,allergens_tags,traces_tags,nutriments,nutriscore_grade';
 
 type Raw = Record<string, unknown>;
 
@@ -92,6 +94,15 @@ export function parsePieces(quantity: string): number | null {
 	return n >= 2 && n <= 500 ? n : null;
 }
 
+/** Vezels en zout per 100 g of ml; alleen geloofwaardige getallen. */
+function nutritionOf(r: Raw): Nutrition {
+	const n = (r.nutriments ?? {}) as Record<string, unknown>;
+	const get = (k: string) => { const v = n[k]; const x = typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN; return x >= 0 && x <= 100 ? Math.round(x * 100) / 100 : undefined; };
+	const fiber = get('fiber_100g');
+	const salt = get('salt_100g');
+	return fiber === undefined && salt === undefined ? {} : { ...(fiber !== undefined ? { fiber } : {}), ...(salt !== undefined ? { salt } : {}), by: 'off' };
+}
+
 function normalize(r: Raw): OffProduct | null {
 	const name = String(r.product_name_nl || r.product_name || '').replace(/\s+/g, ' ').trim();
 	if (!name || !r.code) return null;
@@ -108,7 +119,7 @@ function normalize(r: Raw): OffProduct | null {
 	const category = guessCategory(tags, name);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
 	const organic = organicFromLabels((r.labels_tags as string[]) ?? []) || organicFromName(name);
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic, allergens: allergensFromOff((r.allergens_tags as string[]) ?? []), marks: marksOf(r, category, name, organic) };
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic, allergens: allergensFromOff((r.allergens_tags as string[]) ?? []), traces: allergensFromOff((r.traces_tags as string[]) ?? []), nutrition: nutritionOf(r), marks: marksOf(r, category, name, organic) };
 }
 
 function packOf(r: Raw) {
@@ -264,6 +275,23 @@ export async function lookupAllergens(codes: string[], signal?: AbortSignal): Pr
 			const traces = splitOffTags((r.traces_tags as string[]) ?? []).has.filter((x) => !has.includes(x));
 			out[code] = { has, traces, other, ingredients: String(r.ingredients_text_nl || r.ingredients_text || '').replace(/_/g, '').replace(/\s+/g, ' ').trim().slice(0, 1500) };
 		}
+	}
+	return out;
+}
+
+/** Vezels, zout en sporen opzoeken (max. 24 per keer). Wat niet gevonden is, krijgt lege gegevens zodat we niet blijven vragen. */
+export async function lookupFacts(codes: string[], signal?: AbortSignal): Promise<Record<string, { nutrition: Nutrition; traces: Allergen[] }>> {
+	const list = [...new Set(codes)].slice(0, 24);
+	if (!list.length) return {};
+	const bare = (c: string) => c.replace(/^0+/, '');
+	const res = await fetch(`https://world.openfoodfacts.org/api/v2/search?code=${list.join(',')}&fields=code,nutriments,traces_tags&page_size=${list.length}`, { signal });
+	if (!res.ok) throw new Error('Open Food Facts gaf geen antwoord');
+	const data = (await res.json()) as { products?: Raw[] };
+	const out: Record<string, { nutrition: Nutrition; traces: Allergen[] }> = {};
+	for (const c of list) out[c] = { nutrition: {}, traces: [] };
+	for (const r of data.products ?? []) {
+		const code = list.find((c) => bare(c) === bare(String(r.code)));
+		if (code) out[code] = { nutrition: nutritionOf(r), traces: splitOffTags((r.traces_tags as string[]) ?? []).has };
 	}
 	return out;
 }

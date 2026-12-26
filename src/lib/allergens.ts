@@ -47,6 +47,9 @@ export function allergenOf(word: string): Allergen | null {
 	const w = word.trim().toLowerCase();
 	return WORDS.find(([, re]) => re.test(w))?.[0] ?? null;
 }
+/** Wat meetelt bij een allergie: wat erin zit, en sporen als het huishouden dat wil. */
+export const counted = (p: { allergens?: string[] | null; traces?: string[] | null } | undefined, traces: boolean): string[] | null =>
+	!p ? null : traces && p.traces?.length ? [...new Set([...(p.allergens ?? []), ...p.traces])] : (p.allergens ?? null);
 /** De ingevulde allergieën die volgens de productgegevens in een product zitten. */
 export const allergyHits = (allergies: string[], has: string[] | null | undefined): string[] =>
 	has?.length ? allergies.filter((a) => { const k = allergenOf(a); return !!k && has.includes(k); }) : [];

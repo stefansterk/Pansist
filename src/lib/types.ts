@@ -41,6 +41,10 @@ export type Product = {
 	use_up?: boolean;
 	/** Allergenen; null = niet bekend. */
 	allergens?: Allergen[] | null;
+	/** "Kan sporen bevatten van"; null = niet bekend. */
+	traces?: Allergen[] | null;
+	/** Per 100 g of ml; null = niet opgezocht, {} = opgezocht en niets gevonden. */
+	nutrition?: Nutrition | null;
 	/** Hoe vaak dit op was, per winkel. */
 	out_counts?: Record<string, number>;
 	updated_at: string;
@@ -162,6 +166,11 @@ const DIET_RANK: Diet[] = ['vegan', 'vega', 'vis', 'vlees'];
 export const strictestDiet = (ds: Diet[]): Diet => ds.reduce<Diet>((a, d) => (DIET_RANK.indexOf(d) > DIET_RANK.indexOf(a) ? d : a), 'vegan');
 export const dietName = (d: Diet | null) => (d ? (DIETS.find((x) => x.id === d)?.name ?? d) : '');
 
+/** Vezels en zout per 100 g of ml. */
+export type Nutrition = { fiber?: number; salt?: number; by?: 'off' | 'zelf' };
+/** Sterren van één persoon. */
+export type Rating = { id: string; household_id: string; recipe_id: string; member_id: string; rating: number };
+
 export type HouseholdSettings = {
 	household_id: string;
 	veg_target: number;
@@ -184,6 +193,10 @@ export type HouseholdSettings = {
 	price_on_check: boolean;
 	/** Week vullen kiest ook eerlijk een kok. */
 	auto_cook: boolean;
+	/** Sporen tellen mee als allergie. */
+	traces_count: boolean;
+	/** Producten die Open Food Facts niet kent delen met andere huishoudens. */
+	share_products: boolean;
 };
 
 export type Price = {

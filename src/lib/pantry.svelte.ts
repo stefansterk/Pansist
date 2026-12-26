@@ -1,4 +1,4 @@
-import { lookupNutriScores } from './off';
+import { lookupFacts, lookupNutriScores } from './off';
 import { allocate, convert, whyNot } from './substitutes';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
@@ -60,7 +60,7 @@ class Pantry {
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
-		if (!force) this.fillNutriScores().catch(() => {});
+		if (!force) this.fillNutriScores().then(() => this.fillFacts()).catch(() => {});
 	}
 
 	/** Haalt op de achtergrond de Nutri-Score op voor producten met een barcode die nog niet opgezocht zijn. */
@@ -77,6 +77,23 @@ class Pantry {
 			const { error } = await supabase.from('products').update({ nutriscore: g }).in('id', ids);
 			if (error) return;
 			this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, nutriscore: g as Product['nutriscore'] } : x));
+		}
+	}
+
+	/**
+	 * Vezels, zout en genoemde sporen ophalen voor producten die nog niet zijn opgezocht.
+	 * Sporen vullen we alleen aan als er iets genoemd wordt: dat geeft hooguit een waarschuwing te veel.
+	 */
+	private async fillFacts() {
+		const todo = this.products.filter((p) => isPublicCode(lookupCode(p)) && !p.nutrition && p.category !== 'huishouden').slice(0, 24);
+		if (!todo.length || !supabase || !auth.canEdit) return;
+		const hh = this.household;
+		const found = await lookupFacts(todo.map(lookupCode));
+		for (const p of todo) {
+			if (this.household !== hh) return;
+			const f = found[lookupCode(p)];
+			if (!f) continue;
+			await this.patchProduct(p.id, { nutrition: f.nutrition, ...(f.traces.length && !p.traces ? { traces: f.traces } : {}) });
 		}
 	}
 
@@ -155,7 +172,7 @@ class Pantry {
 	}
 	/** Reden waarom een gekoppeld product niet vanzelf meetelt, of null. */
 	whyNot(want: Product, sub: Product) {
-		return whyNot(want, sub, kitchenPrefs.allergies);
+		return whyNot(want, sub, kitchenPrefs.allergies, kitchenPrefs.traces);
 	}
 	/** Vervangers die vanzelf mee mogen tellen: passend dieet, geen allergie, en om te rekenen. */
 	subsFor(p: Product): Product[] {
@@ -292,7 +309,9 @@ class Pantry {
 		let regular = list.find((x) => !x.is_offer) ?? null;
 		// Bio-korting van de winkel geldt voor een bio-prijs en voor producten die zelf biologisch zijn.
 		const own = this.product(pid);
-		const disc = bio || (own && this.isBio(own)) ? (this.store(storeId ?? '')?.bio_discount ?? 0) : 0;
+		const st = this.store(storeId ?? '');
+		// Mijn AH Premium geeft dezelfde korting ook op AH Terra.
+		const disc = bio || (own && (this.isBio(own) || (st && isAH(st) && isTerra(own)))) ? (st?.bio_discount ?? 0) : 0;
 		if (regular && disc > 0) regular = { ...regular, price: Math.round(regular.price * (100 - disc)) / 100 };
 		if (offer && (!regular || offer.price < regular.price)) return offer;
 		return regular;
@@ -395,7 +414,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'barcode' | 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'out_counts' | 'organic' | 'allergens'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'barcode' | 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'out_counts' | 'organic' | 'allergens' | 'traces' | 'nutrition'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;
@@ -668,4 +687,8 @@ class Pantry {
 export const pantry = new Pantry();
 
 /** Huishoudkeuze voor biologisch; gezet door kitchen bij het laden van de instellingen (voorkomt een kringverwijzing). */
-export const kitchenPrefs: { bio_mode: 'niet' | 'vers' | 'altijd'; allergies: string[] } = $state({ bio_mode: 'niet', allergies: [] });
+export const kitchenPrefs: { bio_mode: 'niet' | 'vers' | 'altijd'; allergies: string[]; /** Sporen tellen mee als allergie. */ traces: boolean } = $state({ bio_mode: 'niet', allergies: [], traces: false });
+
+export const isAH = (s: Pick<Store, 'name'>) => /^(ah|albert heijn)$/i.test(s.name.trim());
+/** AH Terra, het plantaardige merk van Albert Heijn. */
+export const isTerra = (p: Pick<Product, 'name' | 'brand'>) => /^(ah )?terra$/i.test(p.brand?.trim() ?? '') || /^(ah )?terra\b/i.test(p.name.trim());

@@ -128,6 +128,10 @@
 			</form>
 		</div>
 	{/each}
+	<label class="row">
+		<div><div class="lbl">Sporen tellen mee</div><div class="sub" style="margin: 0">"Kan sporen bevatten van" geeft dan dezelfde waarschuwing als wanneer het erin zit</div></div>
+		<input type="checkbox" class="toggle" checked={p.traces_count} onchange={(e) => set({ traces_count: e.currentTarget.checked })} disabled={busy} />
+	</label>
 	{#if foods.length}
 		<div class="row">
 			<div><div class="lbl">Allergenen van je producten</div><div class="sub" style="margin: 0">{missing ? `Bij ${missing} van de ${foods.length} nog niet ingevuld` : `Bij alle ${foods.length} ingevuld`}</div></div>

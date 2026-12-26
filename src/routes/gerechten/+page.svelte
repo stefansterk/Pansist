@@ -143,7 +143,7 @@
 						</span>
 					</button>
 					<div class="act">
-						<span class="stars" role="group" aria-label={`Waardering ${r.name}`}>{#each [1, 2, 3, 4, 5] as n (n)}<button class={{ on: (r.rating ?? 0) >= n }} aria-label={`${r.name}: ${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={r.rating === n} onclick={() => quickly(() => kitchen.setRating(r, n))}>★</button>{/each}</span>
+						<span class="stars" role="group" aria-label={`Waardering ${r.name}`}>{#each [1, 2, 3, 4, 5] as n (n)}<button class={{ on: kitchen.starsFor(r) >= n }} aria-label={`${r.name}: ${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={kitchen.starsFor(r) === n} onclick={() => quickly(() => kitchen.setRating(r, n))}>★</button>{/each}{#if r.rating && r.rating !== kitchen.starsFor(r)}<span class="avg">gemiddeld {r.rating.toLocaleString('nl-NL')}</span>{/if}</span>
 						<button class={['fav', r.favorite && 'on']} aria-label={`${r.name} ${r.favorite ? 'geen favoriet meer' : 'favoriet maken'}`} aria-pressed={r.favorite} onclick={() => quickly(() => kitchen.toggleFavorite(r))}>{r.favorite ? '♥' : '♡'}</button>
 					</div>
 				</li>
@@ -225,6 +225,7 @@
 	.act { display: flex; justify-content: space-between; align-items: center; margin: -6px 0 4px -8px; }
 	.stars button { width: 34px; height: 40px; padding: 0; border: none; background: none; color: var(--line); font-size: 20px; cursor: pointer; }
 	.stars button.on { color: #e0a100; }
+	.avg { font-size: 13px; color: var(--muted); align-self: center; margin-left: 4px; }
 	.fav { width: 44px; height: 44px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 	.fav.on { color: var(--green); }
 </style>

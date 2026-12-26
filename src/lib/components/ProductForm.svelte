@@ -17,6 +17,20 @@
 	let f = $state<Draft>({ category: 'overig', unit: 'st', pack: 1, min_qty: 0, diet: 'vegan', store_id: null, shelf_days: null, ...initial });
 	// svelte-ignore state_referenced_locally
 	let startStock = $state(start); // aantal verpakkingen dat je nu in huis hebt
+	// Vezels en zout per 100 g: van Open Food Facts, of zelf van het etiket.
+	const nl = (x?: number) => (x === undefined ? '' : String(x).replace('.', ','));
+	// svelte-ignore state_referenced_locally
+	let fiber = $state(nl(initial.nutrition?.fiber));
+	// svelte-ignore state_referenced_locally
+	let salt = $state(nl(initial.nutrition?.salt));
+	const per100 = (s: string) => { const x = Number(s.replace(',', '.').replace(/g$/, '').trim()); return s.trim() && x >= 0 && x <= 100 ? x : undefined; };
+	const nutrition = (): Product['nutrition'] => {
+		const a = per100(fiber);
+		const b = per100(salt);
+		const was = initial.nutrition;
+		if (a === was?.fiber && b === was?.salt) return was ?? null;
+		return { ...(a !== undefined ? { fiber: a } : {}), ...(b !== undefined ? { salt: b } : {}), by: 'zelf' };
+	};
 	let busy = $state(false);
 	let error = $state('');
 	// svelte-ignore state_referenced_locally
@@ -51,9 +65,10 @@
 		if (!(Number(f.pack) > 0)) return (error = 'Vul een verpakkingsgrootte in.');
 		const pieces = f.unit !== 'st' && f.pieces ? Number(f.pieces) : null;
 		if (pieces !== null && (!Number.isInteger(pieces) || pieces < 2 || pieces > 500)) return (error = 'Vul bij aantal stuks een heel getal van 2 tot 500 in, of laat het leeg.');
+		if ([fiber, salt].some((x) => x.trim() && per100(x) === undefined)) return (error = 'Vul bij vezels en zout een getal van 0 tot 100 in, of laat het leeg.');
 		busy = true;
 		try {
-			const p = await pantry.saveProduct({ ...f, pieces, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
+			const p = await pantry.saveProduct({ ...f, nutrition: nutrition(), pieces, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
 			if (isNew && startStock > 0) await pantry.add(p.id, startStock * p.pack, pantry.defaultExpiry(p));
 			onSaved(p, offUnknown && shareOff && canContribute(p));
 		} catch (err) {
@@ -162,6 +177,21 @@
 			</div>
 			<span class="hint">{f.allergens ? 'Gerechten waarschuwen hiermee bij jullie allergieën. ' : 'Nog niet ingevuld. '}Kijk bij een allergie altijd zelf op het etiket.</span>
 		</fieldset>
+	{/if}
+
+	{#if more && f.category !== 'huishouden'}
+		<fieldset class="field al">
+			<legend>Kan sporen bevatten van</legend>
+			<div class="chips">
+				{#each ALLERGENS as a (a.id)}<button type="button" class={{ on: f.traces?.includes(a.id) }} aria-pressed={!!f.traces?.includes(a.id)} onclick={() => (f.traces = f.traces?.includes(a.id) ? f.traces.filter((x) => x !== a.id) : [...(f.traces ?? []), a.id])}>{a.name}</button>{/each}
+			</div>
+		</fieldset>
+		{#if f.unit !== 'st'}
+			<div class="two">
+				<div class="field"><label for="pf-fib">Vezels per 100 {f.unit}</label><input id="pf-fib" class="input" inputmode="decimal" bind:value={fiber} placeholder="Mag leeg" /></div>
+				<div class="field"><label for="pf-salt">Zout per 100 {f.unit}</label><input id="pf-salt" class="input" inputmode="decimal" bind:value={salt} placeholder="Mag leeg" /></div>
+			</div>
+		{/if}
 	{/if}
 
 	{#if offUnknown && canContribute(f)}

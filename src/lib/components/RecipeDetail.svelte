@@ -1,11 +1,13 @@
 <script lang="ts">
 	import Nutri from './Nutri.svelte';
-	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { allergyText, kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
 	import { fmtDate, fmtEuro } from '#lib/format.js';
 	import { dietName, MEAL_TYPES } from '#lib/types.js';
-	import { ALLERGENS } from '#lib/allergens.js';
+	import { ALLERGENS, allergyHits } from '#lib/allergens.js';
+	import { auth, friendlyError } from '#lib/auth.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import RecipeForm from './RecipeForm.svelte';
 	import Confirm from './Confirm.svelte';
 
@@ -33,6 +35,17 @@
 	const factor = $derived(persons / (r?.servings || 1));
 	const cost = $derived(kitchen.costPerPortion(recipeId));
 	const offerOf = (pid: string | null) => { const pr = pid ? pantry.pick(pid) : null; return pr?.is_offer ? (pantry.store(pr.store_id)?.name ?? 'winkel') : null; };
+	async function rate(n: number, member?: string) {
+		try {
+			await kitchen.setRating(r!, n, member);
+		} catch (e) {
+			toast.show(friendlyError(e), 'warn');
+		}
+	}
+	const traces = $derived(kitchen.tracesOf(recipeId));
+	const traceHits = $derived(kitchen.prefs.traces_count ? [] : allergyHits(kitchen.prefs.allergies, traces));
+	const food = $derived(kitchen.nutritionOf(recipeId));
+	const gram = (x: number, d = 0) => x.toLocaleString('nl-NL', { maximumFractionDigits: d });
 	let confirmDelete = $state(false);
 	const deleteText = $derived.by(() => {
 		const days = [...new Set(kitchen.upcomingOf(recipeId).map((p) => fmtDate(p.date)))];
@@ -68,18 +81,42 @@
 			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}>{r.favorite ? '★ Favoriet' : '☆ Favoriet'}</button>
 		</div>
 		{#if bad && (bad.allergy.length || bad.avoid.length)}
-			<p class="warn" role="note">{bad.allergy.length ? `Let op: bevat ${bad.allergy.join(', ')} (allergie)` : `Bevat ${bad.avoid.join(', ')}, dat eten jullie liever niet`}</p>
+			<p class="warn" role="note">{bad.allergy.length ? `Let op: ${allergyText(bad).charAt(0).toLowerCase()}${allergyText(bad).slice(1)}` : `Bevat ${bad.avoid.join(', ')}, dat eten jullie liever niet`}</p>
 		{/if}
 		{#if ings.length}<p class="sub" style="margin: 0">{contains.has.length ? `Bevat ${contains.has.map((a) => ALLERGENS.find((x) => x.id === a)?.name ?? a).join(', ')}${slots.length ? ' (standaardvariant)' : ''}.` : 'Geen allergenen bekend.'}{contains.unknown ? ` Bij ${contains.unknown} van de ${kitchen.ingredientsFor(r.id).length} ingrediënten is dit niet ingevuld.` : ''}</p>{/if}
+		{#if traceHits.length}<p class="warn" role="note">Kan sporen bevatten van {traceHits.join(', ')} (allergie)</p>
+		{:else if traces.length}<p class="sub" style="margin: 0">Kan sporen bevatten van {traces.map((a) => ALLERGENS.find((x) => x.id === a)?.name ?? a).join(', ')}.</p>{/if}
 		{#if ns}
 			<div class="ns"><Nutri grade={ns.grade} approx={ns.approx} size="md" /><span class="sub" style="margin: 0">{ns.approx ? 'Schatting op basis van de ingrediënten met een Nutri-Score' : 'Gemiddelde Nutri-Score van de ingrediënten'}</span></div>
 		{/if}
+		{#if food}
+			<div class="food">
+				<strong>Per portie</strong>
+				<span>{[food.known ? `${food.known < food.total ? 'minstens ' : ''}${gram(food.fiber, 1)} g vezels` : '', food.known ? `${food.salt < 0.05 ? 'minder dan 0,1' : gram(food.salt, 1)} g zout` : '', food.veg ? `${gram(food.veg)} g groente en fruit` : ''].filter(Boolean).join(' · ')}</span>
+				<span class="sub" style="margin: 0">{food.known ? `Vezels en zout zijn bekend van ${food.known} van de ${food.total} ingrediënten. Zout dat je zelf toevoegt telt niet mee.` : 'Vezels en zout zijn van deze ingrediënten nog niet bekend.'}</span>
+			</div>
+		{/if}
 		<div class="stars" role="group" aria-label="Waardering">
-			<span class="sub" style="margin: 0">Hoe lekker?</span>
+			<span class="sub" style="margin: 0">{kitchen.members.length > 1 ? 'Jouw sterren' : 'Hoe lekker?'}</span>
 			{#each [1, 2, 3, 4, 5] as n (n)}
-				<button class={{ on: (r.rating ?? 0) >= n }} onclick={() => kitchen.setRating(r, n)} aria-label={`${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={r.rating === n}>★</button>
+				<button class={{ on: kitchen.starsFor(r) >= n }} onclick={() => rate(n)} aria-label={`${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={kitchen.starsFor(r) === n}>★</button>
 			{/each}
 		</div>
+		{#if kitchen.members.length > 1}
+			<details class="others">
+				<summary>Sterren van de anderen{r.rating ? ` · gemiddeld ${r.rating.toLocaleString('nl-NL')}` : ''}</summary>
+				{#each kitchen.members.filter((m) => m.id !== auth.member?.id) as m (m.id)}
+					<div class="stars" role="group" aria-label={`Waardering van ${m.name}`}>
+						<span class="sub who">{m.name}</span>
+						{#if m.user_id}
+							<span>{kitchen.ratingOf(r.id, m.id) ? '★'.repeat(kitchen.ratingOf(r.id, m.id)) : 'nog geen'}</span>
+						{:else}
+							{#each [1, 2, 3, 4, 5] as n (n)}<button class={{ on: kitchen.ratingOf(r.id, m.id) >= n }} onclick={() => rate(n, m.id)} aria-label={`${m.name}: ${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={kitchen.ratingOf(r.id, m.id) === n}>★</button>{/each}
+						{/if}
+					</div>
+				{/each}
+			</details>
+		{/if}
 
 		<section class="card">
 			<div class="inghead">
@@ -147,6 +184,10 @@
 	.warn { color: var(--danger) !important; }
 	.stars { display: flex; align-items: center; gap: 2px; }
 	.stars .sub { margin-right: 8px !important; }
+	.who { flex: 1; margin: 0; }
+	.others summary { min-height: 40px; display: flex; align-items: center; font-size: 14px; color: var(--muted); cursor: pointer; }
+	.others .stars { min-height: 40px; }
+	.food { display: grid; gap: 2px; font-size: 15px; }
 	.stars button { width: 36px; height: 36px; border: none; background: none; font-size: 24px; color: var(--line); cursor: pointer; padding: 0; }
 	.stars button.on { color: #e0a100; }
 	.ns { display: flex; align-items: center; gap: 8px; }

@@ -20,9 +20,9 @@
 	<ul>
 		<li><strong>Je e-mailadres</strong>, om je in te laten loggen met een code.</li>
 		<li><strong>Je naam of bijnaam</strong>, zodat je huisgenoten zien wie wat doet.</li>
-		<li><strong>De gegevens van je huishouden</strong>: de naam, wie er lid is, voorraad, gerechten, planning (ook wie kookt en wie mee-eet), boodschappen (ook wie ze haalde) en prijzen.</li>
+		<li><strong>De gegevens van je huishouden</strong>: de naam, wie er lid is, voorraad, gerechten, planning (ook wie kookt en wie mee-eet), sterren per persoon, boodschappen (ook wie ze haalde) en prijzen.</li>
 		<li><strong>Een geheime link of sleutel</strong>, alleen als je je agenda of je eigen AI koppelt.</li>
-		<li><strong>Technische gegevens van het inloggen</strong>, zoals wanneer je voor het laatst bent ingelogd.</li>
+		<li><strong>Technische gegevens van het inloggen</strong>, zoals wanneer je voor het laatst bent ingelogd, en per apparaat de soort browser en het IP-adres. Je eigen apparaten bekijken en uitloggen kan bij Meer → Huishouden en account.</li>
 	</ul>
 
 	<h2>Leden zonder account en kinderen</h2>
@@ -37,7 +37,9 @@
 
 	<h2>Wie kan je gegevens zien?</h2>
 	<ul>
-		<li>De leden van je eigen huishouden zien je naam en de gegevens van het huishouden. Andere huishoudens zien niets van jullie.</li>
+		<li>De leden van je eigen huishouden zien je naam en de gegevens van het huishouden. Andere huishoudens zien niets van jullie, behalve producten die jullie zelf delen (zie hieronder).</li>
+		<li>Wie de rol <strong>alleen lijst</strong> heeft, zoals een oppas, krijgt in de app alleen de boodschappenlijst te zien en kan verder niets wijzigen. Omdat de lijst uit jullie planning en voorraad wordt berekend, haalt de app van diegene die gegevens wel op. Geef deze rol dus alleen aan iemand die je vertrouwt.</li>
+		<li>Hoor je bij meer huishoudens, dan zien die niets van elkaar.</li>
 		<li>We gebruiken een paar diensten om de app te laten draaien:
 			<ul>
 				<li><strong>Supabase</strong> voor de database en het inloggen. De gegevens staan in een datacentrum in de EU (Stockholm).</li>
@@ -48,6 +50,7 @@
 		</li>
 		<li>Alleen als jij dat aanzet:
 			<ul>
+				<li><strong>Producten delen</strong>: van producten die Open Food Facts niet kent, delen jullie dan de naam, het merk, de soort, de verpakking en de barcode met andere Pansist-huishoudens. Zij zien niet van wie het komt. Zet je het uit, dan verdwijnt alles wat jullie deelden.</li>
 				<li><strong>Je agenda-app</strong> haalt met een geheime link op wat jullie eten, wie er kookt en hoeveel gasten er zijn. Wie die link heeft, kan dat zien. Je kunt hem intrekken bij Meer → Avondeten in je agenda. Pansist leest zelf geen agenda's.</li>
 				<li><strong>Je eigen AI</strong> (zoals Claude of ChatGPT) kan met een persoonlijke sleutel jullie voorraad, gerechten, planning, boodschappenlijst, namen en allergieën lezen, er dingen aan toevoegen, en gerechten wijzigen of verwijderen. Wat de AI verandert, bewaren we 90 dagen (wie, wanneer, en hoe het ervoor en erna was), zodat jullie het kunnen nakijken en ongedaan maken. Wat die AI-dienst ermee doet, staat in hun eigen voorwaarden. Je kunt de sleutel intrekken bij Meer → Eigen AI koppelen. Pansist heeft zelf geen AI.</li>
 			</ul>

@@ -105,6 +105,7 @@
 
 	$effect(() => {
 		if (auth.member) {
+			kitchen.load();
 			loadMembers();
 			loadInvites();
 		}
@@ -398,6 +399,10 @@
 	{#if auth.session}
 		<section class="card stack" aria-labelledby="privacy">
 			<h2 id="privacy">Privacy en gegevens</h2>
+			{#if auth.member && auth.canEdit}
+				<label class="pick share"><span>Producten delen met andere huishoudens<span class="role">Alleen wat Open Food Facts niet kent, zoals gewogen kaas: naam, merk, soort en barcode. Niet van wie het komt, en geen voorraad, prijzen of allergenen. Uitzetten haalt alles weg.</span></span>
+				<input type="checkbox" checked={kitchen.prefs.share_products} onchange={(e) => { const on = e.currentTarget.checked; run(() => kitchen.saveSettings({ share_products: on }), on ? 'Nieuwe onbekende producten worden voortaan gedeeld.' : 'Delen staat uit. Alles wat jullie deelden is weg.').catch(() => {}); }} disabled={busy} /></label>
+			{/if}
 			<a class="row-link" href={resolve('/privacy')}>Privacyverklaring <span aria-hidden="true">›</span></a>
 			<button class="row-link" onclick={download} disabled={busy}>Mijn gegevens downloaden <span aria-hidden="true">›</span></button>
 			{#if auth.member}<button class="row-link warn" onclick={() => ask('leave')} disabled={busy}>Huishouden verlaten <span aria-hidden="true">›</span></button>{/if}
@@ -420,6 +425,9 @@
 <style>
 	.pick { display: flex; justify-content: space-between; align-items: center; min-height: 48px; border-top: 1px solid var(--line); cursor: pointer; }
 	.pick:first-child { border-top: none; }
+	.share { gap: 14px; border-top: none; }
+	.share > span { display: grid; gap: 2px; }
+	.share input { flex-shrink: 0; }
 	.pick input { width: 24px; height: 24px; accent-color: var(--green); }
 	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.head { display: flex; justify-content: space-between; align-items: center; }

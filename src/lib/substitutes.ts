@@ -1,12 +1,12 @@
 import type { Diet, Product } from './types';
 import { piecesIn } from './format';
-import { allergyHits } from './allergens';
+import { allergyHits, counted } from './allergens';
 
 /**
  * Rekenregels voor vervangers, zonder app-gegevens zodat ze los te testen zijn.
  * Vervangen werkt één kant op als dat moet: tofu mag kip vervangen, maar kip nooit tofu.
  */
-export type Sub = Pick<Product, 'id' | 'name' | 'unit' | 'pack' | 'diet'> & { pieces?: number | null; allergens?: string[] | null };
+export type Sub = Pick<Product, 'id' | 'name' | 'unit' | 'pack' | 'diet'> & { pieces?: number | null; allergens?: string[] | null; traces?: string[] | null };
 
 const RANK: Record<Diet, number> = { vegan: 0, vega: 1, vis: 2, vlees: 3 };
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -24,11 +24,11 @@ export function convert(qty: number, from: Sub, to: Sub): number | null {
 }
 
 /** Waarom `sub` niet vanzelf in plaats van `want` gebruikt wordt, of null als het mag. */
-export function whyNot(want: Sub, sub: Sub, allergies: string[]): string | null {
-	const inWant = allergyHits(allergies, want.allergens);
-	const known = allergyHits(allergies, sub.allergens).find((a) => !inWant.includes(a));
+export function whyNot(want: Sub, sub: Sub, allergies: string[], traces = false): string | null {
+	const inWant = allergyHits(allergies, counted(want, traces));
+	const known = allergyHits(allergies, counted(sub, traces)).find((a) => !inWant.includes(a));
 	const w = known ?? allergies.find((a) => a.trim() && plain(sub.name).includes(plain(a.trim())) && !plain(want.name).includes(plain(a.trim())));
-	if (w) return `bevat ${w} (allergie)`;
+	if (w) return `${known && !allergyHits(allergies, sub.allergens).includes(known) ? 'kan sporen bevatten van' : 'bevat'} ${w} (allergie)`;
 	if (RANK[sub.diet] > RANK[want.diet]) return want.diet === 'vegan' ? 'is niet plantaardig' : want.diet === 'vega' ? 'is niet vegetarisch' : 'is vlees in plaats van vis';
 	if (convert(1, want, sub) === null) return 'vul eerst het aantal stuks per verpakking in';
 	return null;

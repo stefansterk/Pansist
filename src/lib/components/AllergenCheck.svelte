@@ -49,7 +49,7 @@
 		busy = p.id;
 		error = '';
 		try {
-			await pantry.patchProduct(p.id, { allergens: picked(p) });
+			await pantry.patchProduct(p.id, { allergens: picked(p), ...(found[codeOf(p)]?.traces.length ? { traces: found[codeOf(p)].traces } : {}) });
 			last = { id: p.id, name: p.name };
 			open = '';
 		} catch (e) {
@@ -100,7 +100,7 @@
 			<p>{codeOf(p) ? 'Niet gevonden bij Open Food Facts.' : 'Geen barcode om mee op te zoeken.'} Kijk op het etiket en vul het zelf in.</p>
 		{/if}
 		{#if allergyHits(kitchen.prefs.allergies, sel).length}<p class="warn">Past niet bij jullie allergie: {allergyHits(kitchen.prefs.allergies, sel).join(', ')}</p>{/if}
-		{#if f?.traces.length}<p class="sub">Kan sporen bevatten van {names(f.traces)}. Tel je dat mee? Vink het dan zelf aan bij Aanpassen.</p>{/if}
+		{#if f?.traces.length}<p class="sub">Kan sporen bevatten van {names(f.traces)}. Dat bewaart de app apart{kitchen.prefs.traces_count ? '; bij jullie telt het mee als allergie' : ''}.</p>{/if}
 		{#if f?.other.length}<p class="sub">Ook genoemd: {f.other.join(', ')}. Dat houdt Pansist niet bij.</p>{/if}
 		{#if f?.ingredients}<details><summary>Ingrediënten volgens Open Food Facts</summary><p class="sub">{f.ingredients}</p></details>{/if}
 		{#if open === p.id}

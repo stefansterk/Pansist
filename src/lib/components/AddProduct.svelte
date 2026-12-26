@@ -10,6 +10,8 @@
 	import ProductForm from './ProductForm.svelte';
 	import Scanner from './Scanner.svelte';
 	import WeighedScan from './WeighedScan.svelte';
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { catalogLookup, catalogShare, shopKey, worthSharing, type Shared } from '#lib/catalog.js';
 	import { readCode, type Weighed } from '#lib/barcode.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
@@ -71,7 +73,7 @@
 		if (existing) return onOpen(existing);
 		offUnknown = false;
 		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
-		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic, allergens: o.allergens };
+		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic, allergens: o.allergens, traces: o.traces, nutrition: o.nutrition };
 		notice = '';
 		mode = 'form';
 	}
@@ -80,12 +82,15 @@
 	let weighed = $state<{ scan: Weighed; discount: number | null; product: Product | null } | null>(null);
 	let kilo = $state<number | null>(null);
 	let start = $state(0);
+	// Wat een ander Pansist-huishouden bij deze code invulde
+	let shared = $state<Shared | null>(null);
+	const fromShared = (s: Shared) => ({ name: s.name, brand: s.brand, category: s.category, organic: s.organic, ...(s.shop ? { store_id: pantry.stores.find((x) => shopKey(x.name) === s.shop)?.id ?? (storeFilter || null) } : {}) });
 	function newWeighed(grams: number, perKilo: number | null) {
 		kilo = perKilo;
 		start = askStock ? 1 : 0;
 		const w = weighed!;
-		draft = { name: '', barcode: w.scan.key, unit: 'g', pack: grams, store_id: storeFilter || null };
-		notice = 'Geef het product een naam en kies de winkel. De volgende keer herkent de app het, ook bij een ander gewicht.';
+		draft = { name: '', barcode: w.scan.key, unit: 'g', pack: grams, store_id: storeFilter || null, ...(shared ? fromShared(shared) : {}) };
+		notice = shared ? 'De naam komt van een ander Pansist-huishouden. Controleer of dit klopt.' : 'Geef het product een naam en kies de winkel. De volgende keer herkent de app het, ook bij een ander gewicht.';
 		mode = 'form';
 	}
 	/** Hetzelfde winkelnummer kan bij een andere winkel iets anders zijn. */
@@ -95,7 +100,11 @@
 		mode = 'form';
 	}
 
+	/** Open Food Facts kent de gescande code niet. */
+	let unknown = false;
 	async function saved(p: Product, share?: boolean) {
+		if (kitchen.prefs.share_products && worthSharing(p, unknown)) catalogShare(p).catch(() => {});
+		unknown = false;
 		const perKilo = kilo;
 		kilo = null;
 		if (perKilo && p.unit === 'g') await pantry.saveKiloPrice(p, perKilo).catch((e) => toast.show(`De prijs is niet opgeslagen: ${friendlyError(e)}`, 'warn'));
@@ -119,12 +128,14 @@
 	}
 
 	async function onCode(code: string, discount: number | null = null) {
+		shared = null;
 		const existing = pantry.byCode(code);
 		const info = readCode(code);
 		if (info.kind === 'gewogen' && (!existing || existing.unit === 'g')) {
 			// Alleen kiezen, zonder voorraad (bij 'iets anders gekocht'): dan is het product zelf genoeg.
 			if (existing && !askStock) return onOpen(existing);
 			weighed = { scan: info, discount, product: existing };
+			if (!existing) catalogLookup(code).then((s) => (shared = s)).catch(() => {});
 			mode = 'gewogen';
 			return;
 		}
@@ -141,9 +152,12 @@
 				fromOff(o);
 				notice = own ? 'Let op: dit is een eigen code van een winkel. Bij een andere winkel kan het een ander product zijn. Controleer dus goed of dit klopt.' : 'Gevonden bij Open Food Facts. Controleer de gegevens.';
 			} else {
+				const s = await catalogLookup(code).catch(() => null);
+				shared = s;
+				unknown = true;
 				offUnknown = !own;
-				draft = { name: '', barcode: code, store_id: storeFilter || null };
-				notice = own ? 'Dit is een eigen code van de winkel. Vul het product zelf in, dan herken je het voortaan.' : 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in, en deel het als je wilt, dan herkent iedereen het voortaan.';
+				draft = { name: '', barcode: code, store_id: storeFilter || null, ...(s ? { ...fromShared(s), unit: s.unit, pack: s.pack } : {}) };
+				notice = s ? 'Open Food Facts kent dit niet, maar een ander Pansist-huishouden wel. Controleer de gegevens.' : own ? 'Dit is een eigen code van de winkel. Vul het product zelf in, dan herken je het voortaan.' : 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in, en deel het als je wilt, dan herkent iedereen het voortaan.';
 			}
 		} catch {
 			notice = 'Open Food Facts is even niet bereikbaar. Vul het zelf in.';

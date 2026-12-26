@@ -8,10 +8,10 @@ import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
 import { readSnapshot, saveSnapshot } from './snapshot';
-import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal } from './types';
+import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
 import { addDaysISO, daysUntil } from './format';
-import { allergyHits } from './allergens';
+import { allergyHits, counted } from './allergens';
 
 export type Need = { product_id: string; qty: number };
 export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[] };
@@ -28,6 +28,13 @@ export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b326
 /** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
 
+/** "Bevat pinda, kan sporen bevatten van noten (allergie)" */
+export const allergyText = (bad: { allergy: string[]; traces: string[] }) => {
+	const sure = bad.allergy.filter((a) => !bad.traces.includes(a));
+	const text = [sure.length ? `bevat ${sure.join(', ')}` : '', bad.traces.length ? `kan sporen bevatten van ${bad.traces.join(', ')}` : ''].filter(Boolean).join(', ');
+	return `${text.charAt(0).toUpperCase()}${text.slice(1)} (allergie)`;
+};
+
 const toIngredient = (x: Ingredient): Ingredient => ({ ...x, qty: x.qty === null ? null : Number(x.qty) });
 
 class Kitchen {
@@ -42,6 +49,8 @@ class Kitchen {
 	plans = $state<MealPlan[]>([]);
 	/** Iedereen, ook wie alleen de lijst gebruikt (die eet en kookt niet mee). */
 	people = $state<HouseholdMember[]>([]);
+	/** Sterren per persoon; het gemiddelde staat bij het gerecht zelf. */
+	ratings = $state<Rating[]>([]);
 	members = $derived(this.people.filter((m) => m.role !== 'lijst'));
 	settings = $state<HouseholdSettings | null>(null);
 	leftovers = $state<Leftover[]>([]);
@@ -54,13 +63,14 @@ class Kitchen {
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-		const [r, i, p, m, st, lo] = await Promise.all([
+		const [r, i, p, m, st, lo, rt] = await Promise.all([
 			supabase.from('recipes').select('*').order('name'),
 			supabase.from('recipe_ingredients').select('*').order('sort'),
 			supabase.from('meal_plans').select('*').gte('date', from).order('date'),
 			supabase.from('members').select('id, name, role, user_id, auto_pick').eq('household_id', hh).order('created_at'),
 			supabase.from('household_settings').select('*').maybeSingle(),
-			supabase.from('leftovers').select('*').order('until')
+			supabase.from('leftovers').select('*').order('until'),
+			supabase.from('recipe_ratings').select('id, household_id, recipe_id, member_id, rating')
 		]);
 		if (this.household !== hh) return; // intussen gewisseld
 		const err = r.error ?? i.error ?? p.error ?? m.error;
@@ -86,6 +96,8 @@ class Kitchen {
 		kitchenPrefs.bio_mode = this.settings?.bio_mode ?? 'niet';
 		kitchenPrefs.allergies = this.settings?.allergies ?? [];
 		this.leftovers = (lo.data as Leftover[] | null) ?? [];
+		this.ratings = (rt.data as Rating[] | null) ?? [];
+		kitchenPrefs.traces = this.settings?.traces_count ?? false;
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
@@ -108,7 +120,8 @@ class Kitchen {
 			recipes: (id) => (this.allRecipes = without(this.allRecipes, id)),
 			recipe_ingredients: (id) => (this.ingredients = without(this.ingredients, id)),
 			meal_plans: (id) => (this.plans = without(this.plans, id)),
-			leftovers: (id) => (this.leftovers = without(this.leftovers, id))
+			leftovers: (id) => (this.leftovers = without(this.leftovers, id)),
+			recipe_ratings: (id) => (this.ratings = without(this.ratings, id))
 		})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipes', filter }, (ev) => {
 				this.allRecipes = apply(this.allRecipes, ev);
@@ -120,6 +133,7 @@ class Kitchen {
 			})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans', filter }, (ev) => (this.plans = apply(this.plans, ev)))
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'leftovers', filter }, (ev) => (this.leftovers = apply(this.leftovers, ev)))
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipe_ratings', filter }, (ev) => (this.ratings = apply(this.ratings, ev)))
 			.subscribe();
 	}
 
@@ -155,6 +169,10 @@ class Kitchen {
 		this.ingredients = [];
 		this.plans = [];
 		this.people = [];
+		this.ratings = [];
+		this.settings = null;
+		kitchenPrefs.allergies = [];
+		kitchenPrefs.traces = false;
 	}
 
 	// ---------- afgeleid ----------
@@ -184,8 +202,10 @@ class Kitchen {
 		const ns = names.map(norm);
 		const hit = (w: string) => !!w.trim() && ns.some((n) => n.includes(norm(w.trim())));
 		// Ook wat er bij de gekoppelde producten aan allergenen bekend is.
-		const known = ings.flatMap((i) => allergyHits(this.prefs.allergies, i.product_id ? pantry.product(i.product_id)?.allergens : null));
-		return { allergy: this.prefs.allergies.filter((a) => hit(a) || known.includes(a)), avoid: this.prefs.avoid.filter(hit) };
+		const known = ings.flatMap((i) => allergyHits(this.prefs.allergies, counted(i.product_id ? pantry.product(i.product_id) : undefined, this.prefs.traces_count)));
+		// Alleen door sporen: apart, zodat de melding niet zegt dat het erin zit.
+		const sure = ings.flatMap((i) => allergyHits(this.prefs.allergies, i.product_id ? pantry.product(i.product_id)?.allergens : null));
+		return { allergy: this.prefs.allergies.filter((a) => hit(a) || known.includes(a)), traces: this.prefs.allergies.filter((a) => !hit(a) && known.includes(a) && !sure.includes(a)), avoid: this.prefs.avoid.filter(hit) };
 	}
 	optionHits(i: Ingredient) {
 		return this.hits([i.name], [i]);
@@ -325,6 +345,32 @@ class Kitchen {
 		const ings = this.ingredientsFor(rid, choices);
 		const list = ings.map((i) => (i.product_id ? pantry.product(i.product_id)?.allergens : null));
 		return { has: [...new Set(list.flatMap((x) => x ?? []))], unknown: list.filter((x) => !x).length };
+	}
+	/** Waar de producten sporen van kunnen bevatten, zonder wat er al echt in zit. */
+	tracesOf(rid: string, choices?: Choices | null): string[] {
+		const has = this.allergensOf(rid, choices).has;
+		return [...new Set(this.ingredientsFor(rid, choices).flatMap((i) => (i.product_id && pantry.product(i.product_id)?.traces) || []))].filter((t) => !has.includes(t));
+	}
+	/**
+	 * Vezels, zout en groente en fruit per portie, uit de gekoppelde producten.
+	 * known/total: bij hoeveel ingrediënten vezels en zout bekend zijn; zo is te zien hoe volledig het is.
+	 */
+	nutritionOf(rid: string, choices?: Choices | null): { fiber: number; salt: number; veg: number; known: number; total: number } | null {
+		const r = this.recipe(rid);
+		if (!r) return null;
+		const { needs, unknown } = this.needs(rid, 1, choices);
+		const out = { fiber: 0, salt: 0, veg: 0, known: 0, total: needs.length + unknown.length };
+		for (const n of needs) {
+			const p = pantry.product(n.product_id);
+			if (!p || p.unit === 'st') continue; // zonder gewicht valt er niets te rekenen
+			if (p.category === 'groente') out.veg += n.qty;
+			const v = p.nutrition;
+			if (v?.fiber === undefined || v?.salt === undefined) continue;
+			out.known++;
+			out.fiber += (n.qty / 100) * v.fiber;
+			out.salt += (n.qty / 100) * v.salt;
+		}
+		return out.known || out.veg ? out : null;
 	}
 	member(id: string) {
 		return this.people.find((m) => m.id === id);
@@ -476,11 +522,11 @@ class Kitchen {
 	// ---------- slim plannen ----------
 
 	get prefs() {
-		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', dinner_minutes: 60, quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, horizon_days: 7, price_on_check: false, auto_cook: true, ...(this.settings ?? {}) };
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', dinner_minutes: 60, quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, horizon_days: 7, price_on_check: false, auto_cook: true, traces_count: false, share_products: false, ...(this.settings ?? {}) };
 	}
 
 	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
-	conflicts(rid: string, choices?: Choices | null): { allergy: string[]; avoid: string[] } {
+	conflicts(rid: string, choices?: Choices | null): { allergy: string[]; /** Deel van allergy dat er alleen als spoor in kan zitten. */ traces: string[]; avoid: string[] } {
 		const ings = this.ingredientsFor(rid, choices);
 		return this.hits([this.recipe(rid)?.name ?? '', ...ings.map((i) => i.name)], ings);
 	}
@@ -519,7 +565,7 @@ class Kitchen {
 		if (r.favorite) { s += 4; reasons.push('favoriet'); }
 		if (r.rating) s += r.rating - 3;
 		const bad = this.conflicts(r.id, choices);
-		if (bad.allergy.length) { s -= 100; reasons.unshift(`bevat ${bad.allergy.join(', ')} (allergie)`); }
+		if (bad.allergy.length) { s -= 100; reasons.unshift(allergyText(bad).toLowerCase()); }
 		else if (bad.avoid.length) { s -= 50; reasons.unshift(`bevat ${bad.avoid.join(', ')}`); }
 		// Wat er in huis is
 		const { needs } = this.needs(r.id, r.servings, choices);
@@ -648,6 +694,7 @@ class Kitchen {
 		this.settings = data as HouseholdSettings;
 		kitchenPrefs.bio_mode = this.settings.bio_mode ?? 'niet';
 		kitchenPrefs.allergies = this.settings.allergies ?? [];
+		kitchenPrefs.traces = this.settings.traces_count ?? false;
 	}
 
 	// ---------- wijzigen ----------
@@ -692,11 +739,33 @@ class Kitchen {
 		this.allRecipes = this.allRecipes.map((x) => (x.id === r.id ? { ...x, favorite: !r.favorite } : x));
 	}
 
-	async setRating(r: Recipe, n: number) {
-		this.hh();
-		const rating = r.rating === n ? null : n;
-		const { error } = await supabase!.from('recipes').update({ rating }).eq('id', r.id);
-		if (error) throw error;
+	ratingOf(rid: string, member = auth.member?.id): number {
+		return this.ratings.find((x) => x.recipe_id === rid && x.member_id === member)?.rating ?? 0;
+	}
+	/** Jouw sterren; heeft nog niemand persoonlijk sterren gegeven, dan die van het huishouden van vroeger. */
+	starsFor(r: Recipe): number {
+		return this.ratings.some((x) => x.recipe_id === r.id) ? this.ratingOf(r.id) : Math.round(r.rating ?? 0);
+	}
+	/** Sterren geven voor jezelf, of voor een lid zonder account. Nog eens op hetzelfde aantal tikken haalt ze weg. */
+	async setRating(r: Recipe, n: number, member = auth.member?.id) {
+		const household_id = this.hh();
+		if (!member) return;
+		const old = this.ratings.find((x) => x.recipe_id === r.id && x.member_id === member);
+		if (old?.rating === n) {
+			const { error } = await supabase!.from('recipe_ratings').delete().eq('id', old.id);
+			if (error) throw error;
+			this.ratings = without(this.ratings, old.id);
+		} else {
+			const { data, error } = await supabase!
+				.from('recipe_ratings')
+				.upsert({ household_id, recipe_id: r.id, member_id: member, rating: n }, { onConflict: 'recipe_id,member_id' })
+				.select('id, household_id, recipe_id, member_id, rating')
+				.single();
+			if (error) throw error;
+			this.ratings = [...this.ratings.filter((x) => !(x.recipe_id === r.id && x.member_id === member)), data as Rating];
+		}
+		const all = this.ratings.filter((x) => x.recipe_id === r.id);
+		const rating = all.length ? Math.round((all.reduce((s, x) => s + x.rating, 0) / all.length) * 10) / 10 : null;
 		this.allRecipes = this.allRecipes.map((x) => (x.id === r.id ? { ...x, rating } : x));
 	}
 

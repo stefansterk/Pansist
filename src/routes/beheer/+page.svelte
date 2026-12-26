@@ -44,6 +44,23 @@
 	const pct = (a: number, b: number) => Math.min(100, (a / b) * 100);
 	const linkUrl = (code: string) => `${location.origin}${resolve('/start')}?code=${code}`;
 
+	// Gedeelde productcatalogus: iets onjuists of ongepasts weghalen
+	type Entry = { id: string; code: string; shop: string; name: string; brand: string | null; updated_at: string };
+	let entries = $state<Entry[] | null>(null);
+	let search = $state('');
+	async function loadEntries(e?: SubmitEvent) {
+		e?.preventDefault();
+		const { data: d, error: er } = await supabase!.rpc('admin_catalog', { p_search: search.trim() });
+		if (er) toast.show(friendlyError(er), 'warn');
+		else entries = d as Entry[];
+	}
+	async function removeEntry(x: Entry) {
+		const { error: er } = await supabase!.rpc('admin_catalog_delete', { p_id: x.id });
+		if (er) return toast.show(friendlyError(er), 'warn');
+		entries = entries?.filter((y) => y.id !== x.id) ?? null;
+		toast.show(`${x.name} is weg uit de catalogus`);
+	}
+
 	async function createLink(e: SubmitEvent) {
 		e.preventDefault();
 		if (!supabase) return;
@@ -140,6 +157,14 @@
 			{#each data.households_list as h, i (i)}
 				<div class="row"><span><strong>{h.name}</strong><br /><span class="sub" style="margin: 0">sinds {fmtDate(h.created_at.slice(0, 10))}</span></span><span class="sub" style="margin: 0; text-align: right">{h.members} leden · {h.products} producten · {h.recipes} gerechten{h.last_plan ? ` · laatst gepland ${fmtDate(h.last_plan)}` : ''}</span></div>
 			{/each}
+		</section>
+
+		<section class="card stack">
+			<h2>Gedeelde producten</h2>
+			<form class="two" onsubmit={loadEntries}><input class="input" placeholder="Naam of barcode" bind:value={search} aria-label="Zoeken in gedeelde producten" /><button class="btn">{search.trim() ? 'Zoeken' : 'Laatste tonen'}</button></form>
+			{#each entries ?? [] as x (x.id)}
+				<div class="row"><span><strong>{x.name}</strong><br /><span class="sub" style="margin: 0">{[x.brand, x.code, x.shop].filter(Boolean).join(' · ')}</span></span><button class="btn link warn" onclick={() => removeEntry(x)} aria-label={`${x.name} weghalen`}>Weghalen</button></div>
+			{:else}{#if entries}<p class="sub" style="margin: 0">Niets gevonden.</p>{/if}{/each}
 		</section>
 
 		<section class="card stack">

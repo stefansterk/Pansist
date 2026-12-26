@@ -6,7 +6,7 @@ Voorraad, weekmenu en boodschappen voor je huishouden. Gebouwd met SvelteKit en 
 
 Alle zeven fasen zijn gebouwd.
 
-- **Inloggen en huishouden**: inloggen met een code of link uit de mail, zonder wachtwoord. Huishoudens via een aanmaaklink van de beheerder, leden via een uitnodigingslink. Leden zonder account (zoals een kind) kunnen later aan een account worden gekoppeld.
+- **Inloggen en huishouden**: inloggen met een code of link uit de mail, zonder wachtwoord. Huishoudens via een aanmaaklink van de beheerder, leden via een uitnodigingslink. Leden zonder account (zoals een kind) kunnen later aan een account worden gekoppeld. Eén account kan bij meerdere huishoudens horen; de app stuurt het gekozen huishouden mee als `x-household` en de database controleert het lidmaatschap. Rol "alleen lijst" voor bijvoorbeeld een oppas. Openstaande uitnodigingen intrekken en apparaten uitloggen.
 - **Voorraad**: zoeken in Open Food Facts (met filter op winkel, biologisch, vegetarisch, plantaardig, glutenvrij en lactosevrij), barcode scannen, houdbaarheid, minimum, snelle voorraadcheck met alleen twijfelgevallen, "moet op", over datum (weggooien of +2 dagen), restjes in koelkast of vriezer, Nutri-Score. Producten kunnen elkaar vervangen (ander merk, biologische variant).
 - **Gerechten**: importeren van een receptsite of zelf invullen, ingrediënten gekoppeld aan de voorraad, soort (avondeten, lunch, ontbijt, bakken), sterren, favorieten, kosten en Nutri-Score per portie. Varianten: een ingrediënt kan alternatieven hebben (kip of tofu), per keer kies je er één.
 - **Week**: voorstellen op basis van voorraad, houdbaarheid, favorieten, vega-dagen, allergieën en wat je lang niet at; afwisseling in basis en eiwit; volkoren als voorkeur; biologisch per gerecht; weekoverzicht vanaf vandaag of van ma t/m zo; week vullen; slepen of wisselen van dagen; ontbijt, lunch, bakken en overig erbij (ook meer op een dag); extra porties; wie kookt (ook in één keer verdelen) en wie eet mee; kookmodus; koken boekt af en vraagt naar restjes, en vraagt de volgende dag na als je het vergat; avondeten in je agenda (ICS).
@@ -45,6 +45,11 @@ Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.gith
 
 5. Ga naar **Authentication → URL Configuration**: zet de Site URL op `https://stefansterk.github.io/Pansist/` en voeg bij Redirect URLs `https://stefansterk.github.io/Pansist/**` toe.
 6. Stel voor betrouwbare e-mail later een eigen SMTP-dienst in onder **Authentication → Emails → SMTP Settings**. De ingebouwde mailer van Supabase verstuurt maar een paar e-mails per uur.
+
+## Extra inlogopties (allebei uit tot je ze aanzet)
+
+- **Vingerafdruk of gezicht (passkey, bèta bij Supabase)**: zet in Supabase bij **Authentication → Passkeys** de optie aan, met Relying Party ID `stefansterk.github.io` en origin `https://stefansterk.github.io`. Maak daarna op GitHub bij **Settings → Secrets and variables → Actions → Variables** de variabele `PASSKEYS` met waarde `1`. Een passkey hoort bij het webadres: na een verhuizing naar een eigen domein moet iedereen hem opnieuw instellen.
+- **Controle tegen robots**: maak bij Cloudflare een Turnstile-widget voor `stefansterk.github.io`. Zet op GitHub eerst de variabele `TURNSTILE_KEY` (de openbare Sitekey) en publiceer de app. Zet pas daarna in Supabase bij **Authentication → Bot and Abuse Protection** de controle aan met de geheime sleutel; andersom kan niemand meer inloggen. Noem Cloudflare daarna in de privacyverklaring.
 
 ## Bijdragen aan Open Food Facts (eenmalig)
 

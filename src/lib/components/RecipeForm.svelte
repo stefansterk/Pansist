@@ -2,7 +2,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
-	import { parseIngredient, matchProduct, fmtIngredientQty } from '#lib/ingredients.js';
+	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName } from '#lib/ingredients.js';
 	import { DIETS, type Diet, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
 	type Row = { key: number; text: string; product_id: string | null; touched: boolean; choice: string | null };
@@ -26,7 +26,8 @@
 		const p = parseIngredient(text);
 		return { key: key++, text, product_id: product_id ?? matchProduct(p.name, pantry.products)?.id ?? null, touched: product_id !== null, choice: null };
 	}
-	const fmtExisting = (i: { qty: number | null; unit: string | null; name: string }) => [fmtIngredientQty(i.qty, i.unit), i.name].filter(Boolean).join(' ');
+	const productName = (id: string | null) => (id ? pantry.product(id)?.name : null);
+	const fmtExisting = (i: { qty: number | null; unit: string | null; name: string; product_id: string | null }) => [fmtIngredientQty(i.qty, i.unit), ingredientName(i.name, productName(i.product_id))].filter(Boolean).join(' ');
 
 	/** Alternatieven van dezelfde keuze direct onder elkaar. */
 	function grouped<T extends { choice?: string | null }>(list: T[]): T[] {
@@ -62,11 +63,11 @@
 		if (!name.trim()) return (error = 'Geef het gerecht een naam.');
 		busy = true;
 		try {
-			const filled = rows.filter((r) => r.text.trim());
+			const filled = rows.filter((r) => r.text.trim() || r.product_id);
 			const ings = filled
 				.map((r) => {
 					const p = parseIngredient(r.text);
-					return { product_id: r.product_id, name: p.name.slice(0, 120), qty: p.qty, unit: p.unit, choice: r.choice && filled.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null };
+					return { product_id: r.product_id, name: ingredientName(p.name, productName(r.product_id)).slice(0, 120), qty: p.qty, unit: p.unit, choice: r.choice && filled.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null };
 				});
 			const rec = await kitchen.saveRecipe(
 				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite, meal_type: mealType },

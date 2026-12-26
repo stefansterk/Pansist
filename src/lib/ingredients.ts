@@ -27,8 +27,8 @@ function num(s: string): number | null {
 	if (frac[s] !== undefined) return frac[s];
 	const mixed = s.match(/^(\d+)\s*([½¼¾⅓⅔])$/);
 	if (mixed) return Number(mixed[1]) + frac[mixed[2]];
-	const f = s.match(/^(\d+)\/(\d+)$/);
-	if (f) return Number(f[1]) / Number(f[2]);
+	const f = s.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)$/);
+	if (f) return Number(f[3]) ? Number(f[1] ?? 0) + Number(f[2]) / Number(f[3]) : null;
 	const r = s.match(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/);
 	if (r) return Number(r[2]);
 	const n = Number(s);
@@ -38,7 +38,7 @@ function num(s: string): number | null {
 /** "200 g rundergehakt" → {qty: 200, unit: 'g', name: 'rundergehakt'} */
 export function parseIngredient(line: string): Parsed {
 	const text = line.replace(/\s+/g, ' ').trim();
-	const m = text.match(/^((?:\d+\s*[½¼¾⅓⅔])|[½¼¾⅓⅔]|\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?|\d+\/\d+)\s*(.*)$/);
+	const m = text.match(/^((?:\d+\s*[½¼¾⅓⅔])|[½¼¾⅓⅔]|(?:\d+\s+)?\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?)\s*(.*)$/);
 	if (!m) return { qty: null, unit: null, name: text };
 	let qty = num(m[1]);
 	let rest = m[2];
@@ -56,13 +56,21 @@ export function parseIngredient(line: string): Parsed {
 	return { qty, unit: unit ?? (qty !== null ? 'st' : null), name: rest.trim() || text };
 }
 
+/** Naam van een ingrediënt. Is alleen een hoeveelheid ingevuld ("4" of "200 g"), dan de naam van het gekozen product. */
+export function ingredientName(name: string, productName?: string | null): string {
+	const n = name.trim();
+	if (!productName || (n && parseIngredient(n).name !== n)) return n;
+	const p = parseIngredient(n);
+	return !n || p.qty !== null ? productName.replace(/\s+/g, ' ').trim() : n;
+}
+
 const norm = (s: string) =>
 	s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** Zoekt het best passende product uit de eigen voorraad bij een ingrediëntnaam. */
 export function matchProduct(name: string, products: Product[]): Product | null {
 	const n = norm(name);
-	if (!n) return null;
+	if (!/[a-z]{2}/.test(n)) return null; // alleen een getal zegt niets over het product
 	let best: Product | null = null;
 	let score = 0;
 	for (const p of products) {

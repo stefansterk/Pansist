@@ -15,9 +15,11 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"prebuild": "node -e \"require('fs').mkdirSync('static/zxing',{recursive:true});require('fs').copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','static/zxing/zxing_reader.wasm')\"",
-		"predev": "node -e \"require('fs').mkdirSync('static/zxing',{recursive:true});require('fs').copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','static/zxing/zxing_reader.wasm')\""
+		"predev": "node -e \"require('fs').mkdirSync('static/zxing',{recursive:true});require('fs').copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','static/zxing/zxing_reader.wasm')\"",
+		"test:mcp": "node --test supabase/tests/*.test.mjs"
 	},
 	"devDependencies": {
+		"@electric-sql/pglite": "^0.6.4",
 		"@sveltejs/adapter-static": "^4.0.2",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",

@@ -150,6 +150,15 @@
 		</ul>
 		{#if type !== 'alle'}<button class="btn" onclick={() => { draft = blank(); addMode = 'form'; addOpen = true; }}>+ Nieuw recept voor {typeName}</button>{/if}
 	{/if}
+	{#if auth.member && kitchen.loaded && kitchen.archived.length}
+		<details class="gone">
+			<summary>Verwijderd via je AI ({kitchen.archived.length})</summary>
+			<p class="sub" style="margin: 0">Deze gerechten staan nergens meer tussen, maar tellen nog mee in je eetgeschiedenis.</p>
+			<ul class="card list">
+				{#each kitchen.archived as r (r.id)}<li class="back"><span class="name">{r.name}</span><button class="btn link" onclick={() => quickly(() => kitchen.restoreRecipe(r.id))} aria-label={`${r.name} terugzetten`}>Terugzetten</button></li>{/each}
+			</ul>
+		</details>
+	{/if}
 	{#if auth.member}<AddButton label="Gerecht toevoegen" onclick={openAdd} />{/if}
 </main>
 
@@ -196,6 +205,9 @@
 	.list { list-style: none; margin: 0; padding: 0 14px; }
 	.list li { border-top: 1px solid var(--line); }
 	.list li:first-child { border-top: none; }
+	.gone summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+	.gone .list { margin-top: 8px; }
+	.back { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; }
 	.main { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.name { font-weight: 600; }
 	.meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }

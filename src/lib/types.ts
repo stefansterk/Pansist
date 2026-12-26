@@ -96,6 +96,8 @@ export type Recipe = {
 	protein?: Protein | null;
 	/** Wat het recept oplevert, zoals 1 taart. */
 	yield_label?: string | null;
+	/** Verwijderd via de eigen AI: niet in lijsten, wel nog bij de eetgeschiedenis. */
+	archived_at?: string | null;
 };
 
 export type MealType = 'diner' | 'lunch' | 'ontbijt' | 'bakken' | 'overig';

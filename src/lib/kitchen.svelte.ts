@@ -27,10 +27,16 @@ export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b326
 /** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
 
+const toIngredient = (x: Ingredient): Ingredient => ({ ...x, qty: x.qty === null ? null : Number(x.qty) });
+
 class Kitchen {
 	loaded = $state(false);
 	error = $state('');
-	recipes = $state<Recipe[]>([]);
+	/** Alle gerechten, ook verwijderde: die horen nog bij de eetgeschiedenis. */
+	private allRecipes = $state<Recipe[]>([]);
+	/** De gerechten om uit te kiezen. */
+	recipes = $derived(this.allRecipes.filter((r) => !r.archived_at));
+	archived = $derived(this.allRecipes.filter((r) => r.archived_at));
 	ingredients = $state<Ingredient[]>([]);
 	plans = $state<MealPlan[]>([]);
 	members = $state<HouseholdMember[]>([]);
@@ -61,12 +67,14 @@ class Kitchen {
 				this.error = err.message;
 				return;
 			}
-			Object.assign(this, snap.data);
+			const { recipes, ...rest } = snap.data;
+			this.allRecipes = recipes;
+			Object.assign(this, rest);
 			this.loaded = true;
 			return;
 		}
-		this.recipes = r.data as Recipe[];
-		this.ingredients = (i.data as Ingredient[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
+		this.allRecipes = r.data as Recipe[];
+		this.ingredients = (i.data as Ingredient[]).map(toIngredient);
 		this.plans = p.data as MealPlan[];
 		this.members = m.data as HouseholdMember[];
 		this.settings = (st.data as HouseholdSettings | null) ?? null;
@@ -93,26 +101,49 @@ class Kitchen {
 		};
 		this.channel = supabase
 			.channel(`kitchen-${hh}`)
-			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipes', filter }, (ev) => (this.recipes = apply(this.recipes, ev)))
-			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipe_ingredients', filter }, (ev) =>
-				(this.ingredients = apply(this.ingredients, ev, (x: Ingredient) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) })))
-			)
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipes', filter }, (ev) => {
+				this.allRecipes = apply(this.allRecipes, ev);
+				if (ev.eventType === 'UPDATE') this.refetchIngredients((ev.new as Recipe).id);
+			})
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipe_ingredients', filter }, (ev) => {
+				this.ingredients = apply(this.ingredients, ev, toIngredient);
+				if (ev.eventType !== 'DELETE') this.refetchIngredients((ev.new as Ingredient).recipe_id);
+			})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans', filter }, (ev) => (this.plans = apply(this.plans, ev)))
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'leftovers', filter }, (ev) => (this.leftovers = apply(this.leftovers, ev)))
 			.subscribe();
 	}
 
 	snapshot() {
-		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.recipes, ingredients: this.ingredients, plans: this.plans, members: this.members, settings: this.settings, leftovers: this.leftovers });
+		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.allRecipes, ingredients: this.ingredients, plans: this.plans, members: this.members, settings: this.settings, leftovers: this.leftovers });
+	}
+
+	/**
+	 * Ingrediënten van één gerecht opnieuw ophalen na een wijziging op een ander apparaat of via de eigen AI.
+	 * Supabase meldt verwijderde regels niet live (die melding bevat alleen het id, dus ons filter houdt hem tegen);
+	 * zonder dit staan oude en nieuwe ingrediënten samen op de boodschappenlijst.
+	 */
+	private refetching = new Map<string, ReturnType<typeof setTimeout>>();
+	private refetchIngredients(rid: string) {
+		clearTimeout(this.refetching.get(rid));
+		// Even wachten: een wijziging komt als een reeks meldingen binnen, en na de laatste telt.
+		this.refetching.set(rid, setTimeout(async () => {
+			this.refetching.delete(rid);
+			const { data, error } = await supabase!.from('recipe_ingredients').select('*').eq('recipe_id', rid).order('sort');
+			if (error || this.refetching.has(rid)) return;
+			this.ingredients = [...this.ingredients.filter((i) => i.recipe_id !== rid), ...(data as Ingredient[]).map(toIngredient)];
+		}, 500));
 	}
 
 	reset() {
+		for (const t of this.refetching.values()) clearTimeout(t);
+		this.refetching.clear();
 		this.channel?.unsubscribe();
 		this.channel = null;
 		this.loaded = false;
 		this.household = '';
 		this.leftovers = [];
-		this.recipes = [];
+		this.allRecipes = [];
 		this.ingredients = [];
 		this.plans = [];
 		this.members = [];
@@ -121,7 +152,7 @@ class Kitchen {
 	// ---------- afgeleid ----------
 
 	recipe(id: string | null) {
-		return id ? this.recipes.find((r) => r.id === id) : undefined;
+		return id ? this.allRecipes.find((r) => r.id === id) : undefined;
 	}
 	ingredientsOf(rid: string) {
 		return this.ingredients.filter((i) => i.recipe_id === rid).sort((a, b) => a.sort - b.sort);
@@ -641,7 +672,7 @@ class Kitchen {
 			if (e2) throw e2;
 			rows = (d2 as Ingredient[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
 		}
-		this.recipes = this.recipes.some((x) => x.id === rec.id) ? this.recipes.map((x) => (x.id === rec.id ? rec : x)) : [...this.recipes, rec];
+		this.allRecipes = this.allRecipes.some((x) => x.id === rec.id) ? this.allRecipes.map((x) => (x.id === rec.id ? rec : x)) : [...this.allRecipes, rec];
 		this.ingredients = [...this.ingredients.filter((i) => i.recipe_id !== rec.id), ...rows];
 		return rec;
 	}
@@ -650,7 +681,7 @@ class Kitchen {
 		this.hh();
 		const { error } = await supabase!.from('recipes').update({ favorite: !r.favorite }).eq('id', r.id);
 		if (error) throw error;
-		this.recipes = this.recipes.map((x) => (x.id === r.id ? { ...x, favorite: !r.favorite } : x));
+		this.allRecipes = this.allRecipes.map((x) => (x.id === r.id ? { ...x, favorite: !r.favorite } : x));
 	}
 
 	async setRating(r: Recipe, n: number) {
@@ -658,14 +689,22 @@ class Kitchen {
 		const rating = r.rating === n ? null : n;
 		const { error } = await supabase!.from('recipes').update({ rating }).eq('id', r.id);
 		if (error) throw error;
-		this.recipes = this.recipes.map((x) => (x.id === r.id ? { ...x, rating } : x));
+		this.allRecipes = this.allRecipes.map((x) => (x.id === r.id ? { ...x, rating } : x));
+	}
+
+	/** Een via de eigen AI verwijderd gerecht terugzetten. */
+	async restoreRecipe(id: string) {
+		this.hh();
+		const { error } = await supabase!.from('recipes').update({ archived_at: null }).eq('id', id);
+		if (error) throw error;
+		this.allRecipes = this.allRecipes.map((x) => (x.id === id ? { ...x, archived_at: null } : x));
 	}
 
 	async deleteRecipe(id: string) {
 		this.hh();
 		const { error } = await supabase!.from('recipes').delete().eq('id', id);
 		if (error) throw error;
-		this.recipes = this.recipes.filter((r) => r.id !== id);
+		this.allRecipes = this.allRecipes.filter((r) => r.id !== id);
 		this.ingredients = this.ingredients.filter((i) => i.recipe_id !== id);
 		this.plans = this.plans.map((p) => (p.recipe_id === id ? { ...p, recipe_id: null } : p));
 	}

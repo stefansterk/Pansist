@@ -49,7 +49,7 @@
 		<li>Alleen als jij dat aanzet:
 			<ul>
 				<li><strong>Je agenda-app</strong> haalt met een geheime link op wat jullie eten, wie er kookt en hoeveel gasten er zijn. Wie die link heeft, kan dat zien. Je kunt hem intrekken bij Meer → Avondeten in je agenda. Pansist leest zelf geen agenda's.</li>
-				<li><strong>Je eigen AI</strong> (zoals Claude of ChatGPT) kan met een persoonlijke sleutel jullie voorraad, gerechten, planning, boodschappenlijst, namen en allergieën lezen, en er dingen aan toevoegen. Wat die AI-dienst ermee doet, staat in hun eigen voorwaarden. Je kunt de sleutel intrekken bij Meer → Eigen AI koppelen. Pansist heeft zelf geen AI.</li>
+				<li><strong>Je eigen AI</strong> (zoals Claude of ChatGPT) kan met een persoonlijke sleutel jullie voorraad, gerechten, planning, boodschappenlijst, namen en allergieën lezen, er dingen aan toevoegen, en gerechten wijzigen of verwijderen. Wat die AI-dienst ermee doet, staat in hun eigen voorwaarden. Je kunt de sleutel intrekken bij Meer → Eigen AI koppelen. Pansist heeft zelf geen AI.</li>
 			</ul>
 		</li>
 	</ul>

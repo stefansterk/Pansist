@@ -7,11 +7,34 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import type { Store } from '#lib/types.js';
 	import Confirm from './Confirm.svelte';
+	import { convert } from '#lib/substitutes.js';
+	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
 
 
 	$effect(() => {
-		if (auth.member) pantry.load();
+		if (auth.member) {
+			pantry.load();
+			kitchen.load();
+		}
 	});
+
+	const isAH = (s: Store) => /^(ah|albert heijn)$/i.test(s.name.trim());
+	/** Biologisch bij deze winkel in de planning van de komende 7 dagen, zonder korting en zonder aanbiedingen. */
+	function bioWeek(s: Store): number {
+		let sum = 0;
+		for (const p of kitchen.live) {
+			if (!p.recipe_id || p.date < todayISO() || p.date >= addDaysISO(todayISO(), 7)) continue;
+			for (const n of kitchen.needs(p.recipe_id, kitchen.cookPortions(p), p.choices).needs) {
+				const want = pantry.product(n.product_id);
+				if (!want) continue;
+				const b = pantry.buyChoice(want, p.bio);
+				const pr = pantry.pick(b.id, undefined, p.bio);
+				if (!pr || pr.store_id !== s.id || pr.is_offer || !(pr.organic || pantry.isBio(b))) continue;
+				sum += (pr.price * (convert(n.qty, want, b) ?? 0)) / b.pack / (1 - (s.bio_discount ?? 0) / 100);
+			}
+		}
+		return sum;
+	}
 
 	let name = $state('');
 	let busy = $state(false);
@@ -96,6 +119,10 @@
 								<label><input type="color" value={s.color2 ?? s.color ?? '#888888'} onchange={(e) => patch(s, { color2: e.currentTarget.value })} disabled={busy} /> Tweede kleur (vulling)</label>
 								{#if s.color2}<button class="btn link" onclick={() => patch(s, { color2: null })} disabled={busy}>Eén kleur gebruiken</button>{/if}
 							</div>
+							{#if isAH(s)}
+								<label class="opt"><input type="checkbox" checked={(s.bio_discount ?? 0) > 0} onchange={(e) => patch(s, { bio_discount: e.currentTarget.checked ? 10 : 0 })} disabled={busy} /> Mijn AH Premium: 10% korting op biologisch</label>
+								<p class="sub" style="margin: 0">{bioWeek(s) > 0 ? `De komende 7 dagen staat er ± ${fmtEuro(bioWeek(s))} aan biologisch van deze winkel gepland. Premium scheelt daarop ± ${fmtEuro(bioWeek(s) * 0.1)} per week, ± ${fmtEuro(bioWeek(s) * 5.2)} per jaar.` : 'Kies biologisch bij gerechten of producten met een bio-prijs, dan rekent Pansist uit wat Premium je oplevert.'} Het abonnement kost € 17,99 per jaar (december 2026).</p>
+							{/if}
 							<label class="lbl" for={`bio-${s.id}`}>Korting op biologisch (%)</label>
 							<input id={`bio-${s.id}`} class="input" inputmode="decimal" value={s.bio_discount || ''} placeholder="Geen, bijv. 10 met Mijn AH Premium" onchange={(e) => { const v = Number(e.currentTarget.value.replace(',', '.').replace('%', '').trim() || 0); patch(s, { bio_discount: Math.min(50, Math.max(0, v || 0)) }); }} />
 							<label class="opt"><input type="checkbox" checked={s.kind === 'bezorg'} onchange={(e) => patch(s, { kind: e.currentTarget.checked ? 'bezorg' : 'winkel' })} disabled={busy} /> Bezorgt aan huis</label>

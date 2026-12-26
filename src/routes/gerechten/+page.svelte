@@ -9,7 +9,7 @@
 	import { isConfigured } from '#lib/supabase.js';
 	import { dietName, MEAL_TYPES, type Diet, type MealType, type Recipe } from '#lib/types.js';
 	import Empty from '#lib/components/Empty.svelte';
-	import { fmtEuro } from '#lib/format.js';
+	import { fmtDate, fmtEuro } from '#lib/format.js';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
@@ -41,7 +41,7 @@
 		kitchen.recipes
 			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietsOf(r).includes(diet as Diet)) && (type === 'alle' || (r.meal_type ?? 'diner') === type))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name, 'nl'))
-			.map((r) => ({ r, ds: kitchen.dietsOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id) }))
+			.map((r) => ({ r, ds: kitchen.dietsOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id), last: kitchen.lastCooked(r.id) }))
 	);
 
 	const aiEnd = 'Laat me het recept eerst zien en sla het pas op in Pansist als ik akkoord ben. Houd rekening met onze allergieën.';
@@ -114,7 +114,7 @@
 			{/each}
 		</div>
 		<ul class="card list">
-			{#each list as { r, ds, av, cost, ns } (r.id)}
+			{#each list as { r, ds, av, cost, ns, last } (r.id)}
 				<li>
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
@@ -127,6 +127,7 @@
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
 							{#if cost}<span>{cost.complete ? '' : '± '}{fmtEuro(cost.cost)} p.p.</span>{/if}
+							{#if last}<span>laatst {fmtDate(last)}</span>{/if}
 						</span>
 					</button>
 				</li>

@@ -19,7 +19,44 @@ export type OffProduct = {
 	brands: string[];
 	nutriscore: Grade | 'onbekend';
 	organic: boolean;
+	/** Wat Open Food Facts zeker weet (keurmerk of ingrediënten), voor de filters. */
+	marks: Mark[];
 };
+
+export type Mark = 'bio' | 'vega' | 'vegan' | 'glutenvrij' | 'lactosevrij' | 'nutri';
+export const MARKS: { id: Mark; name: string }[] = [
+	{ id: 'bio', name: 'Biologisch' },
+	{ id: 'vega', name: 'Vegetarisch' },
+	{ id: 'vegan', name: 'Plantaardig' },
+	{ id: 'glutenvrij', name: 'Glutenvrij' },
+	{ id: 'lactosevrij', name: 'Lactosevrij' },
+	{ id: 'nutri', name: 'Nutri-Score A of B' }
+];
+/** Zoekopdracht bij Open Food Facts per filter (Lucene). */
+const MARK_QUERY: Record<Mark, string> = {
+	bio: 'labels_tags:"en:organic"',
+	vega: '(labels_tags:"en:vegetarian" OR ingredients_analysis_tags:"en:vegetarian")',
+	vegan: '(labels_tags:"en:vegan" OR ingredients_analysis_tags:"en:vegan")',
+	glutenvrij: 'labels_tags:"en:no-gluten"',
+	lactosevrij: 'labels_tags:"en:no-lactose"',
+	nutri: '(nutriscore_grade:"a" OR nutriscore_grade:"b")'
+};
+
+function marksOf(r: Raw, category: Category, name: string, organic: boolean): Mark[] {
+	const labels = ((r.labels_tags as string[]) ?? []).map((t) => t.toLowerCase());
+	const analysis = (r.ingredients_analysis_tags as string[]) ?? [];
+	const n = name.toLowerCase();
+	const no = (t: string) => analysis.includes(`en:non-${t}`);
+	const out: Mark[] = [];
+	const vegan = !no('vegan') && (labels.includes('en:vegan') || analysis.includes('en:vegan') || /\bvegan\b|plantaardig/.test(n) || category === 'groente');
+	if (organic) out.push('bio');
+	if (vegan || (!no('vegetarian') && (labels.includes('en:vegetarian') || analysis.includes('en:vegetarian') || /vegetarisch/.test(n)))) out.push('vega');
+	if (vegan) out.push('vegan');
+	if (labels.some((t) => /^en:(no-gluten|gluten-free)$/.test(t)) || /glutenvrij/.test(n)) out.push('glutenvrij');
+	if (labels.some((t) => /^en:(no-lactose|lactose-free)$/.test(t)) || /lactosevrij/.test(n)) out.push('lactosevrij');
+	if (r.nutriscore_grade === 'a' || r.nutriscore_grade === 'b') out.push('nutri');
+	return out;
+}
 
 const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags,nutriscore_grade';
 
@@ -67,12 +104,26 @@ function normalize(r: Raw): OffProduct | null {
 	const tags = [...((r.categories_tags as string[]) ?? []), ...((r.labels_tags as string[]) ?? []), ...((r.ingredients_analysis_tags as string[]) ?? [])];
 	const category = guessCategory(tags, name);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic: organicFromLabels((r.labels_tags as string[]) ?? []) || organicFromName(name) };
+	const organic = organicFromLabels((r.labels_tags as string[]) ?? []) || organicFromName(name);
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic, marks: marksOf(r, category, name, organic) };
 }
 
 function packOf(r: Raw) {
 	const q = parseQuantity(r);
 	return { ...q, pieces: q.unit === 'st' ? null : parsePieces(String(r.quantity ?? '')) };
+}
+
+/**
+ * Zoeken met filters: één keer gericht (alleen producten met het keurmerk) en één keer ruim, want niet elk product
+ * heeft een keurmerk ingevuld. Lukt de gerichte zoekopdracht niet, dan blijft de ruime over.
+ */
+export async function searchOffWith(q: string, marks: Mark[], signal?: AbortSignal, pageSize = 20): Promise<OffProduct[]> {
+	if (!marks.length) return searchOff(q, signal, pageSize);
+	const plain = q.replace(/[^\p{L}\p{N} ]+/gu, ' ').trim();
+	const [narrow, wide] = await Promise.allSettled([searchOff([plain, ...marks.map((m) => MARK_QUERY[m])].join(' '), signal, 60), searchOff(q, signal, 100)]);
+	if (wide.status === 'rejected' && narrow.status === 'rejected') throw wide.reason;
+	const all = [...(narrow.status === 'fulfilled' ? narrow.value : []), ...(wide.status === 'fulfilled' ? wide.value : [])];
+	return all.filter((o, i) => marks.every((m) => o.marks.includes(m)) && all.findIndex((x) => x.code === o.code) === i);
 }
 
 export async function searchOff(q: string, signal?: AbortSignal, pageSize = 20): Promise<OffProduct[]> {

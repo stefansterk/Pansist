@@ -22,13 +22,19 @@
 		})
 	);
 	let editing = $state(false);
+	// Voor hoeveel personen: standaard het hele huishouden, bij bakken het recept zelf.
+	// svelte-ignore state_referenced_locally
+	let persons = $state((kitchen.recipe(recipeId)?.meal_type ?? 'diner') === 'bakken' ? (kitchen.recipe(recipeId)?.servings ?? 1) : Math.max(1, kitchen.members.length));
+	const factor = $derived(persons / (r?.servings || 1));
+	const cost = $derived(kitchen.costPerPortion(recipeId));
+	const offerOf = (pid: string | null) => { const pr = pid ? pantry.pick(pid) : null; return pr?.is_offer ? (pantry.store(pr.store_id)?.name ?? 'winkel') : null; };
 	let confirmDelete = $state(false);
 
 	function inStock(i: { product_id: string | null; qty: number | null; unit: string | null }) {
 		if (!i.product_id) return null;
 		const p = pantry.product(i.product_id);
 		if (!p) return null;
-		const need = inProductUnit(i.qty, i.unit, p);
+		const need = inProductUnit(i.qty === null ? null : i.qty * factor, i.unit, p);
 		if (need === null) return [p, ...pantry.subsFor(p)].some((x) => pantry.usableOf(x.id) > 0);
 		return pantry.covered(p.id, need);
 	}
@@ -65,14 +71,22 @@
 		</div>
 
 		<section class="card">
-			<h3>Ingrediënten</h3>
+			<div class="inghead">
+				<h3>Ingrediënten</h3>
+				<div class="step">
+					<button onclick={() => (persons = Math.max(1, persons - 1))} disabled={persons <= 1} aria-label="Eén persoon minder">−</button>
+					<output>{persons} {(r.meal_type ?? 'diner') === 'bakken' ? (persons === 1 ? 'portie' : 'porties') : 'pers.'}</output>
+					<button onclick={() => (persons = Math.min(50, persons + 1))} aria-label="Eén persoon meer">+</button>
+				</div>
+			</div>
+			{#if cost}<p class="sub" style="margin: 0 0 8px">{cost.complete ? '' : '± '}{fmtEuro(cost.cost * persons)} voor {persons} {persons === 1 ? 'persoon' : 'personen'}{cost.save * persons >= 0.1 ? `, met ${fmtEuro(cost.save * persons)} voordeel door aanbiedingen` : ''}</p>{/if}
 			{#if ings.length === 0}<p class="sub">Nog geen ingrediënten.</p>{/if}
 			<ul class="ings">
 				{#each rows as { i, or, ok, hits } (i.id)}
 					<li class={{ alt: or }}>
 						<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>
-						<span class="q">{fmtIngredientQty(i.qty, i.unit)}</span>
-						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.product(i.product_id)?.name}</span>{/if}</span>
+						<span class="q">{fmtIngredientQty(i.qty === null ? null : i.qty * factor, i.unit)}</span>
+						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.product(i.product_id)?.name}</span>{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}</span>
 						<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>
 					</li>
 				{/each}
@@ -97,6 +111,13 @@
 {/if}
 
 <style>
+	.inghead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+	.inghead h3 { margin: 0; }
+	.step { display: flex; align-items: center; gap: 6px; }
+	.step output { min-width: 66px; text-align: center; font-weight: 600; }
+	.step button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 20px; cursor: pointer; }
+	.step button:disabled { opacity: 0.4; }
+	.deal { margin-left: 6px; font-size: 12px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
 	.row3 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	h3 { margin: 0 0 8px; font-size: 15px; }
 	.ings { list-style: none; margin: 0; padding: 0; }

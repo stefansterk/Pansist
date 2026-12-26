@@ -32,6 +32,7 @@
 		set({ [kind]: [...p[kind], w] });
 		drafts[kind] = '';
 	}
+	const COMMON = ['gluten', 'lactose', 'noten', 'pinda', 'ei', 'soja', 'vis', 'schaaldieren', 'sesam', 'selderij', 'mosterd'];
 	const removeWord = (kind: 'allergies' | 'avoid', w: string) => set({ [kind]: p[kind].filter((x) => x !== w) });
 </script>
 
@@ -95,6 +96,11 @@
 					<span class="sub" style="margin: 0">Nog niets</span>
 				{/each}
 			</div>
+			{#if kind === 'allergies'}
+				<div class="tags" role="group" aria-label="Veelvoorkomende allergieën">
+					{#each COMMON.filter((w) => !p.allergies.includes(w)) as w (w)}<button class="tag" onclick={() => set({ allergies: [...p.allergies, w] })} disabled={busy} aria-label={`${w} toevoegen`}>+ {w}</button>{/each}
+				</div>
+			{/if}
 			<form class="add" onsubmit={(e) => addWord(kind, e)}>
 				<input class="input" placeholder={ph} bind:value={drafts[kind]} maxlength="40" aria-label={`${label} toevoegen`} />
 				<button class="btn" disabled={busy}>Toevoegen</button>

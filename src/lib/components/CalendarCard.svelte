@@ -3,6 +3,34 @@
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { supabase } from '#lib/supabase.js';
 	import Confirm from './Confirm.svelte';
+	import { kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
+	import { addDaysISO, todayISO } from '#lib/format.js';
+
+	$effect(() => {
+		if (auth.member) kitchen.load();
+	});
+	/** Wat er de komende week in mijn agenda komt: avondeten waar ik bij ben, en een kookblok als ik kook. */
+	const preview = $derived.by(() => {
+		const me = auth.member?.id ?? '';
+		const time = kitchen.prefs.dinner_time.slice(0, 5);
+		const out: { key: string; day: string; time: string; title: string; note: string }[] = [];
+		for (let i = 0; i < 7; i++) {
+			const d = addDaysISO(todayISO(), i);
+			const p = kitchen.plan(d);
+			if (!p || p.skipped || (p.kind !== 'recept' && p.kind !== 'restjes') || !kitchen.eatersOf(p).includes(me)) continue;
+			const r = kitchen.recipe(p.recipe_id);
+			const name = r?.name ?? (p.note ? `Restjes: ${p.note}` : 'Restjes');
+			const day = new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric' });
+			if (cookBlock && r && p.cooks.includes(me)) {
+				const [h, m] = time.split(':').map(Number);
+				const t = h * 60 + m - (r.prep_minutes ?? 30);
+				out.push({ key: `${d}k`, day, time: `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, title: `Koken: ${name}`, note: '' });
+			}
+			const cooks = p.cooks.map((id) => kitchen.member(id)?.name).filter(Boolean);
+			out.push({ key: d, day, time, title: `${MEAL_NAMES.diner}: ${name}`, note: cooks.length ? `${cooks.join(' en ')} ${cooks.length > 1 ? 'koken' : 'kookt'}` : '' });
+		}
+		return out;
+	});
 	import { toast } from '#lib/toast.svelte.js';
 
 	let token = $state<string | null>(null);
@@ -167,6 +195,14 @@
 		{/if}
 		<p class="sub" style="margin: 0">Je agenda-app opent met alles ingevuld; tik daar op Toevoegen of Abonneer. Voor Outlook van je werk: <button class="linkish" onclick={() => addTo('werk')} disabled={busy}>Outlook (werk of school)</button>.</p>
 		<details class="how">
+			<summary>Zo komt het in je agenda</summary>
+			{#each preview as x (x.key)}
+				<div class="ev"><span class="d"><strong>{x.day}</strong><br />{x.time}</span><span class="e"><strong>{x.title}</strong>{#if x.note}<br />{x.note}{/if}</span></div>
+			{:else}
+				<p class="sub">De komende week staat er niets gepland waar jij bij bent.</p>
+			{/each}
+		</details>
+		<details class="how">
 			<summary>Andere agenda-app</summary>
 			<p class="sub">Kopieer de link en voeg hem in je agenda-app toe als agenda via internet (abonneren via URL).</p>
 			<button class="btn" onclick={copy} disabled={busy}>{copied ? 'Link gekopieerd' : 'Link kopiëren'}</button>
@@ -187,6 +223,9 @@
 <Confirm bind:open={confirmOff} title="Agenda-link intrekken?" text="Je agenda krijgt dan geen avondeten meer van Pansist. Verwijder het abonnement ook in je agenda-app." confirmLabel="Intrekken" danger onConfirm={revoke} />
 
 <style>
+	.ev { display: flex; gap: 12px; padding: 8px 0; font-size: 14px; line-height: 1.4; }
+	.ev .d { width: 56px; flex-shrink: 0; color: var(--muted); }
+	.ev .e { border-left: 3px solid var(--green); padding-left: 10px; }
 	.blk { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 48px; }
 	.blk input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

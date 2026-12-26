@@ -19,6 +19,8 @@ export type DayCheck = { date: string; missing: { product_id: string; short: num
 export const MEALS: Meal[] = ['ontbijt', 'lunch', 'diner', 'bakken'];
 export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', bakken: 'Bakken' };
 
+const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b3261e', '#0f6e56', '#7d5f12', '#54606b'];
+
 /** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
 
@@ -213,6 +215,21 @@ class Kitchen {
 		const n = all.filter((p) => p.date >= start && p.date < addDaysISO(start, 7) && p.date !== date).filter((p) => { const r = this.recipe(p.recipe_id); return r && this.isVeg(r, p.choices); }).length;
 		return n < this.prefs.veg_target;
 	}
+	/** Of dit gerecht (in een van de varianten) past bij vegetarisch of plantaardig. */
+	canBe(r: Recipe, want: 'vega' | 'vegan') {
+		return this.dietsOf(r).some((d) => d === 'vegan' || (want === 'vega' && d === 'vega'));
+	}
+	/** De variant voor een dag die bij het gevraagde dieet past; anders gewoon het beste voorstel. */
+	choicesFor(rid: string, date: string, want: 'vega' | 'vegan' | null): Choices {
+		const auto = this.autoChoices(rid, date);
+		const r = this.recipe(rid);
+		const fits = (c: Choices) => { const d = r ? this.dietOf(r, c) : null; return d === 'vegan' || (want === 'vega' && d === 'vega'); };
+		if (!want || fits(auto)) return auto;
+		let combos: Choices[] = [{}];
+		for (const s of this.slotsOf(rid)) combos = combos.flatMap((c) => s.options.filter((o) => !this.optionHits(o).allergy.length).map((o) => ({ ...c, [s.id]: o.name }))).slice(0, 60);
+		const same = (c: Choices) => Object.keys(c).filter((k) => c[k] === auto[k]).length;
+		return combos.filter(fits).sort((a, b) => same(b) - same(a))[0] ?? auto;
+	}
 	/** Alle diëten die met dit gerecht mogelijk zijn, de standaardvariant voorop. */
 	dietsOf(r: Recipe): Diet[] {
 		let combos: Choices[] = [{}];
@@ -246,6 +263,11 @@ class Kitchen {
 	}
 	member(id: string) {
 		return this.members.find((m) => m.id === id);
+	}
+	/** Vaste kleur per huisgenoot, op volgorde van lid worden. */
+	colorOf(id: string) {
+		const i = this.members.findIndex((m) => m.id === id);
+		return MEMBER_COLORS[Math.max(0, i) % MEMBER_COLORS.length];
 	}
 	eatersOf(p: Pick<MealPlan, 'eaters'>) {
 		return p.eaters ?? this.members.map((m) => m.id);
@@ -437,6 +459,9 @@ class Kitchen {
 			.map((p) => p && [p, ...pantry.subsFor(p)].find((x) => expiring.includes(x.id))?.name)
 			.filter(Boolean);
 		if (uses.length) { s += 6 * uses.length; reasons.push(`gebruikt ${uses.join(', ')}`); }
+		// Een open pak van iets vers: fijn als dat meteen opgaat
+		const rest = uses.length ? undefined : needs.map((n) => pantry.product(n.product_id)).find((p) => p && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 && pantry.openOf(p));
+		if (rest) { s += 3; reasons.push(`past bij je open pak ${rest.name.toLowerCase()}`); }
 		// Vega-doel voor de week van deze dag
 		const d = this.dietOf(r, choices);
 		const weekStart = addDaysISO(date, -((new Date(date + 'T12:00:00').getDay() + 6) % 7));

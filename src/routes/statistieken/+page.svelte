@@ -19,6 +19,18 @@
 	let days = $state(30);
 	let spent = $state<{ total: number; n: number; perStore: Map<string | null, number> } | null>(null);
 	let offCount = $state(0);
+	// Voordeel door aanbiedingen: wat het gewoon had gekost min de aanbiedingsprijs die toen gold.
+	let bought = $state<{ product_id: string | null; qty: number | null; store_id: string | null; checked_at: string }[]>([]);
+	const saved = $derived(
+		bought.reduce((sum, i) => {
+			const p = pantry.product(i.product_id ?? '');
+			if (!p || !i.qty || !i.store_id) return sum;
+			const day = i.checked_at.slice(0, 10);
+			const offer = pantry.prices.find((x) => x.product_id === p.id && x.store_id === i.store_id && x.is_offer && x.recorded_at.slice(0, 10) <= day && (!x.offer_until || x.offer_until >= day));
+			const reg = offer ? pantry.regularOf(offer) : null;
+			return reg && offer && reg.price > offer.price ? sum + ((reg.price - offer.price) * i.qty) / p.pack : sum;
+		}, 0)
+	);
 	// De app houdt zelf alleen de laatste 30 dagen bij; voor een langere periode halen we de planning op.
 	let history = $state<MealPlan[]>([]);
 	let trips = $state<Trip[]>([]);
@@ -37,11 +49,13 @@
 			for (const r of rows) perStore.set(r.store_id, (perStore.get(r.store_id) ?? 0) + Number(r.price_paid));
 			spent = { total: rows.reduce((s, r) => s + Number(r.price_paid), 0), n: rows.length, perStore };
 		});
+		supabase.from('shopping_items').select('product_id, qty, store_id, checked_at').gte('checked_at', since).then(({ data }) => { if (asked === days) bought = ((data ?? []) as typeof bought).filter((i) => i.checked_at); });
 		supabase.from('off_contributions').select('id', { count: 'exact', head: true }).eq('status', 'toegevoegd').then(({ count }) => (offCount = count ?? 0));
 	});
 
 	const from = $derived(addDaysISO(todayISO(), -days));
 	const past = $derived(history.filter((p) => p.date >= from && p.date <= todayISO() && p.meal === 'diner' && !p.skipped));
+	const foodCost = $derived(past.reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices, p.bio) : null; return s + (c ? c.cost * kitchen.cookPortions(p) : 0); }, 0));
 	const home = $derived(past.filter((p) => p.kind === 'recept' || p.kind === 'restjes'));
 	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
 	const out = $derived(past.filter((p) => p.kind === 'uit').length);
@@ -84,7 +98,7 @@
 		<section class="card stack">
 			<h2>Wie kookte</h2>
 			{#each cooks as { m, n } (m.id)}
-				<div class="bar"><span class="nm">{m.name}</span><span class="track"><span class="fill" style="width: {(n / maxCook) * 100}%"></span></span><span class="n">{n}</span></div>
+				<div class="bar"><span class="nm">{m.name}</span><span class="track"><span class="fill" style="width: {(n / maxCook) * 100}%; background: {kitchen.colorOf(m.id)}"></span></span><span class="n">{n}</span></div>
 			{/each}
 		</section>
 	{/if}
@@ -94,17 +108,19 @@
 			<h2>Winkelrondes</h2>
 			{#if shoppers.length > 1}
 				{#each shoppers as { m, n } (m.id)}
-					<div class="bar"><span class="nm">{m.name}</span><span class="track"><span class="fill" style="width: {(n / maxShop) * 100}%"></span></span><span class="n">{n}</span></div>
+					<div class="bar"><span class="nm">{m.name}</span><span class="track"><span class="fill" style="width: {(n / maxShop) * 100}%; background: {kitchen.colorOf(m.id)}"></span></span><span class="n">{n}</span></div>
 				{/each}
 			{/if}
 			<div class="row"><span>Rondes</span><strong>{trips.length}{trips.some((t) => t.shoppers.length > 1) ? ` · ${trips.filter((t) => t.shoppers.length > 1).length}× samen` : ''}</strong></div>
+			{#if saved >= 0.05}<div class="row"><span>Voordeel door aanbiedingen</span><strong>{fmtEuro(saved)}</strong></div>{/if}
 			{#if tripTotal > 0}<div class="row"><span>Geschat per ronde</span><strong>{fmtEuro(tripTotal / trips.length)}</strong></div>{/if}
 		</section>
 	{/if}
 
-	{#if avgMin || together || waste.length}
+	{#if avgMin || together || waste.length || foodCost > 0}
 		<section class="card stack">
 			<h2>Koken en weggooien</h2>
+			{#if foodCost > 0}<div class="row"><span>Avondeten per week, geschat</span><strong>{fmtEuro((foodCost / days) * 7)}</strong></div>{/if}
 			{#if avgMin}<div class="row"><span>Gemiddelde kooktijd</span><strong>{avgMin} min</strong></div>{/if}
 			{#if together}<div class="row"><span>Samen gekookt</span><strong>{together}×</strong></div>{/if}
 			<div class="row"><span>Producten weggegooid</span><strong>{tossed}×</strong></div>

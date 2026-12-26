@@ -55,6 +55,7 @@ export type Line = {
 	needBy: string; // eerste dag waarop het nodig is
 	due: string | null; // eerste geplande dag die dit nodig heeft; null = alleen voor de minimumvoorraad of zelf toegevoegd
 	manual: ShoppingItem | null;
+	over?: number; // wat er van een vers product overblijft na het koken
 	bio?: boolean; // minstens één gerecht vraagt dit biologisch
 };
 
@@ -226,7 +227,7 @@ class Shopping {
 			if (!b) continue;
 			const round = (q: number) => Math.ceil(q / p.pack - 1e-9) * p.pack;
 			const base = { product_id: p.id, name: p.name, unit: p.unit, store_id: p.store_id, category: p.category, manual: null, bio: b.bio };
-			if (b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}`, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? today, due: b.due });
+			if (b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}`, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? today, due: b.due, over: b.due && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 ? round(b.now) - b.now : 0 });
 			if (b.later > 1e-9) out.push({ ...base, key: `later-${p.id}`, qty: round(b.later), reasons: b.laterReasons, later: b.laterFrom, needBy: b.laterNeedBy ?? today, due: null });
 		}
 		// Zelf op de lijst gezet, maar wel nodig voor een gepland gerecht: vanaf welke dag?
@@ -511,12 +512,15 @@ class Shopping {
 		return got.length;
 	}
 	/** Tijdens een ronde: is deze regel er later bijgekomen, of is er meer nodig? */
-	changeOf(l: Line): 'nieuw' | 'meer' | null {
+	changeOf(l: Line): 'nieuw' | 'meer' | 'minder' | null {
 		const t = this.tripAt(l.store_id);
 		if (!t || l.later) return null;
 		const was = t.snapshot[lineId(l)];
 		if (!was) return this.boughtIn(t).some((i) => i.product_id && i.product_id === l.product_id) ? null : 'nieuw';
-		return was.q !== null && l.qty !== null && l.qty > was.q + 1e-9 ? 'meer' : null;
+		if (was.q === null || l.qty === null) return null;
+		if (l.qty > was.q + 1e-9) return 'meer';
+		// Minder nodig, en niet omdat er al een deel in de kar ligt.
+		return l.qty < was.q - 1e-9 && !this.boughtIn(t).some((i) => i.product_id && i.product_id === l.product_id) ? 'minder' : null;
 	}
 	/** Stond bij het begin op de lijst, maar is intussen niet meer nodig. */
 	goneIn(t: Trip): { id: string; name: string; qty: number | null }[] {

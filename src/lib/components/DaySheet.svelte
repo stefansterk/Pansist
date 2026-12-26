@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
+	import Avatar from './Avatar.svelte';
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
-	import { addDaysISO, fmtEuro, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
-	import { dietName, type Choices, type Meal, type MealKind, type MealPlan } from '#lib/types.js';
+	import { addDaysISO, fmtDate, fmtEuro, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
+	import { dietName, type Choices, type Meal, type MealKind, type MealPlan, type Recipe } from '#lib/types.js';
 
 	let { date, meal = 'diner', presetRecipe = null, cook = false, onDone, onMeal }: { date: string; meal?: Meal; presetRecipe?: string | null; cook?: boolean; onDone: () => void; onMeal?: (m: Meal) => void } = $props();
 
@@ -42,13 +43,25 @@
 	});
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+	let want = $state<'vega' | 'vegan' | null>(null);
+	const fits = (r: Recipe) => !want || kitchen.canBe(r, want);
 	const options = $derived(
 		kitchen.recipes
-			.filter((r) => (q.trim() ? norm(r.name).includes(norm(q.trim())) : (r.meal_type ?? 'diner') === meal))
+			.filter((r) => fits(r) && (q.trim() ? norm(r.name).includes(norm(q.trim())) : (r.meal_type ?? 'diner') === meal))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (kitchen.lastCooked(a.id) ?? '').localeCompare(kitchen.lastCooked(b.id) ?? '') || a.name.localeCompare(b.name, 'nl'))
 			.slice(0, 30)
 	);
-	const suggested = $derived(q.trim() || !dinner ? [] : kitchen.suggestions(date, [], 3).filter((x) => x.score > -10));
+	const suggested = $derived(q.trim() || !dinner ? [] : kitchen.suggestions(date, [], want ? 60 : 3).filter((x) => x.score > -10 && fits(x.r)).slice(0, 3).map((x) => ({ ...x, choices: want ? kitchen.choicesFor(x.r.id, date, want) : x.choices })));
+	/** Staat dit gerecht binnenkort al op een andere dag? */
+	const alreadyOn = (rid: string) => kitchen.live.find((p) => p.recipe_id === rid && p.meal === meal && p.date !== date && p.date >= todayISO())?.date;
+	const priceOf = (rid: string, c?: Choices) => { const x = kitchen.costPerPortion(rid, c, bio); return x ? `${x.complete ? '' : '± '}${fmtEuro(x.cost * portionsNow)}` : null; };
+	const portionsNow = $derived(Math.max(1, eaters.length + guests));
+	function choose(rid: string) {
+		recipeId = rid;
+		// Met een filter aan hoort ook de variant daarbij.
+		picked = want ? kitchen.choicesFor(rid, date, want) : {};
+		picking = false;
+	}
 	const fair = $derived(kitchen.fairCook());
 	const recipe = $derived(kitchen.recipe(recipeId));
 	const portions = $derived(meal === 'bakken' ? (recipe?.servings ?? 1) * times : Math.max(1, eaters.length + guests));
@@ -73,6 +86,7 @@
 		kitchen.deduction(needs.needs).map((n) => ({ ...n, p: pantry.product(n.product_id), uses: n.uses.map((u) => ({ u, q: pantry.product(u.product_id)! })) }))
 	);
 
+	const REASONS = ['Uit eten', 'Afhalen of bestellen', 'Bij familie of vrienden'];
 	const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
 	const row = () => {
@@ -256,13 +270,18 @@
 
 		{#if kind === 'recept'}
 			{#if picking || !recipe}
+				<div class="people" role="group" aria-label="Dieet">
+					{#each [[null, 'Alles'], ['vega', 'Vegetarisch'], ['vegan', 'Plantaardig']] as [k, label] (k ?? '')}
+						<button class={{ on: want === k }} aria-pressed={want === k} onclick={() => (want = k as typeof want)}>{label}</button>
+					{/each}
+				</div>
 				{#if suggested.length}
 					<div class="sugtitle">Voorstellen voor deze dag</div>
 					<ul class="card plain pick">
 						{#each suggested as x (x.r.id)}
-							<li><button onclick={() => { recipeId = x.r.id; picking = false; }}>
+							<li><button onclick={() => choose(x.r.id)}>
 								<span class="name">✨ {x.r.name}{kitchen.variantOf(x.r.id, x.choices) ? ` · ${kitchen.variantOf(x.r.id, x.choices)}` : ''}</span>
-								<span class="sub" style="margin: 0">{[dietName(kitchen.dietOf(x.r, x.choices)), ...x.reasons].join(' · ')}</span>
+								<span class="sub" style="margin: 0">{[dietName(kitchen.dietOf(x.r, x.choices)), x.r.prep_minutes ? `${x.r.prep_minutes} min` : null, priceOf(x.r.id, x.choices), ...x.reasons].filter(Boolean).join(' · ')}</span>
 							</button></li>
 						{/each}
 					</ul>
@@ -270,9 +289,9 @@
 				<input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" />
 				<ul class="card plain pick">
 					{#each options as r (r.id)}
-						<li><button onclick={() => { recipeId = r.id; picking = false; }}>
+						<li><button onclick={() => choose(r.id)}>
 							<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
-							<span class="sub" style="margin: 0">{[kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.lastCooked(r.id) ? 'eerder gegeten' : null].filter(Boolean).join(' · ')}</span>
+							<span class="sub" style="margin: 0">{[kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), r.prep_minutes ? `${r.prep_minutes} min` : null, dinner ? priceOf(r.id) : null, alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : kitchen.lastCooked(r.id) ? `laatst ${fmtDate(kitchen.lastCooked(r.id)!)}` : null].filter(Boolean).join(' · ')}</span>
 						</button></li>
 					{:else}
 						<li class="sub">{kitchen.recipes.length ? 'Niets gevonden.' : 'Nog geen gerechten. Voeg ze toe onder Gerechten.'}{!dinner && !q.trim() && kitchen.recipes.length ? ` Zet bij een gerecht de soort op ${MEAL_NAMES[meal]}, of zoek op naam.` : ''}</li>
@@ -310,6 +329,13 @@
 			{/if}
 		{/if}
 
+		{#if kind === 'uit' || kind === 'geen'}
+			<div class="people" role="group" aria-label="Reden">
+				{#each REASONS as x (x)}<button class={{ on: note === x }} aria-pressed={note === x} onclick={() => (note = note === x ? '' : x)}>{x}</button>{/each}
+			</div>
+			<p class="sub" style="margin: 0">Telt niet mee voor de boodschappen.</p>
+		{/if}
+
 		{#if kind === 'restjes'}
 			{#if freeLeftovers.length}
 				<fieldset>
@@ -330,7 +356,7 @@
 				<legend>Wie kookt?{#if fair && cooks.length === 0}<button class="btn link fairbtn" onclick={() => (cooks = [fair.id])}>Voorstel: {fair.name} (kookte minst vaak)</button>{/if}</legend>
 				<div class="people">
 					{#each kitchen.members as m (m.id)}
-						<button role="checkbox" aria-checked={cooks.includes(m.id)} class={{ on: cooks.includes(m.id) }} onclick={() => (cooks = toggle(cooks, m.id))}>{m.name}{m.id === auth.member?.id ? ' (ik)' : ''}</button>
+						<button role="checkbox" aria-checked={cooks.includes(m.id)} class={{ on: cooks.includes(m.id) }} onclick={() => (cooks = toggle(cooks, m.id))}><Avatar id={m.id} size={22} />{m.name}{m.id === auth.member?.id ? ' (ik)' : ''}</button>
 					{/each}
 				</div>
 			</fieldset>
@@ -348,7 +374,7 @@
 				<legend>Wie eet mee? <span class="sub">({portions} {portions === 1 ? 'portie' : 'porties'})</span></legend>
 				<div class="people">
 					{#each kitchen.members as m (m.id)}
-						<button role="checkbox" aria-checked={eaters.includes(m.id)} class={{ on: eaters.includes(m.id) }} onclick={() => (eaters = toggle(eaters, m.id))}>{m.name}</button>
+						<button role="checkbox" aria-checked={eaters.includes(m.id)} class={{ on: eaters.includes(m.id) }} onclick={() => (eaters = toggle(eaters, m.id))}><Avatar id={m.id} size={22} />{m.name}</button>
 					{/each}
 				</div>
 				<div class="guests">
@@ -430,7 +456,7 @@
 	fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 	legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 8px; }
 	.people { display: flex; flex-wrap: wrap; gap: 8px; }
-	.people button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; cursor: pointer; }
+	.people button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; cursor: pointer; }
 	.people button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.guests { display: grid; grid-template-columns: 1fr 44px 40px 44px; align-items: center; gap: 6px; }
 	.guests .btn { min-height: 40px; padding: 0; font-size: 20px; }

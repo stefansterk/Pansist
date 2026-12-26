@@ -52,6 +52,7 @@
 			{#key p.id}<StockPicker product={p} saveLabel="Aanpassen" onSaved={next} />{/key}
 		{/if}
 		{#if p && pantry.stockOf(p.id) > 0}
+			<button class="btn" onclick={() => run(async () => { await pantry.setStock(p, 0); next(); })} disabled={busy}>Is op</button>
 			<label class="up"><input type="checkbox" checked={!!p.use_up} disabled={busy} onchange={(e) => run(() => pantry.patchProduct(p.id, { use_up: e.currentTarget.checked }))} /> Moet op: stel gerechten hiermee voor</label>
 		{/if}
 		<div class="two">

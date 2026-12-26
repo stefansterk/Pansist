@@ -3,6 +3,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { todayISO } from '#lib/format.js';
 	import type { MealPlan } from '#lib/types.js';
+	import Avatar from './Avatar.svelte';
 
 	/** Wie kookt wanneer, voor de hele week in één overzicht. */
 	let { dates, onClose }: { dates: string[]; onClose: () => void } = $props();
@@ -43,7 +44,7 @@
 					<div><strong>{label(p.date)}</strong><div class="sub" style="margin: 0">{p.kind === 'restjes' ? 'Restjes' : (kitchen.recipe(p.recipe_id)?.name ?? '')}</div></div>
 					<div class="who">
 						{#each kitchen.members as m (m.id)}
-							<button role="checkbox" aria-checked={p.cooks.includes(m.id)} aria-label={`${m.name} kookt ${label(p.date)}`} class={{ on: p.cooks.includes(m.id) }} onclick={() => toggle(p, m.id)} disabled={busy}>{m.name}</button>
+							<button role="checkbox" aria-checked={p.cooks.includes(m.id)} aria-label={`${m.name} kookt ${label(p.date)}`} class={{ on: p.cooks.includes(m.id) }} onclick={() => toggle(p, m.id)} disabled={busy}><Avatar id={m.id} size={22} />{m.name}</button>
 						{/each}
 					</div>
 				</li>
@@ -62,6 +63,6 @@
 	li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
 	li:first-child { border-top: none; }
 	.who { display: flex; gap: 6px; flex-wrap: wrap; }
-	.who button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+	.who button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.who button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 </style>

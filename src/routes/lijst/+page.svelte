@@ -408,7 +408,7 @@
 							</button>
 							<div class="txt">
 								<span class="name">{l.name}</span>
-								<span class="meta">{[qtyText(l), l.reasons.join(' · ')].filter(Boolean).join(' · ')}{store === 'alle' && l.store_id && pantry.store(l.store_id) ? ` · ${pantry.store(l.store_id)?.name}` : ''}</span>
+								<span class="meta">{[qtyText(l), l.reasons.join(' · '), l.over && l.over > 1e-6 && l.product_id && pantry.product(l.product_id) ? `${fmtQty(pantry.product(l.product_id)!.unit, l.over)} blijft over` : ''].filter(Boolean).join(' · ')}{store === 'alle' && l.store_id && pantry.store(l.store_id) ? ` · ${pantry.store(l.store_id)?.name}` : ''}</span>
 								{#if deliveryOf(l)}
 									<span class="tags">
 										{#if tooLate(l)}<span class="late">nodig vóór de bezorging · afvinken = zelf halen</span>{:else}<span class="via">via {pantry.store(l.store_id)?.name}, bezorgt {fmtDate(deliveryOf(l)!.date)}</span>{/if}
@@ -416,9 +416,9 @@
 								{/if}
 								{#if offerOf(l) || cheaperElsewhere(l) || isBio(l) || shopping.changeOf(l)}
 									<span class="tags">
-										{#if shopping.changeOf(l)}<span class="new">{shopping.changeOf(l) === 'nieuw' ? 'nieuw' : 'meer nodig'}</span>{/if}
+										{#if shopping.changeOf(l)}<span class="new">{shopping.changeOf(l) === 'nieuw' ? 'nieuw' : `${shopping.changeOf(l)} nodig`}</span>{/if}
 										{#if isBio(l)}<span class="bio">bio</span>{/if}
-										{#if offerOf(l)}<span class="offer">aanbieding</span>{/if}
+										{#if offerOf(l)}<span class="offer">aanbieding{offerOf(l)!.offer_until ? ` t/m ${fmtDate(offerOf(l)!.offer_until!)}` : ''}</span>{/if}
 										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}</span>{/if}
 									</span>
 								{/if}

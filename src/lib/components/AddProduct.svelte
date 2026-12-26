@@ -2,7 +2,7 @@
 	import StoreDot from './StoreDot.svelte';
 	import Nutri from './Nutri.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
-	import { searchOff, lookupBarcode, matchStore, offSoldAt, contributeToOff, type OffProduct } from '#lib/off.js';
+	import { MARKS, searchOffWith, type Mark, lookupBarcode, matchStore, offSoldAt, contributeToOff, type OffProduct } from '#lib/off.js';
 	import { supabase } from '#lib/supabase.js';
 	import OffPhotos from './OffPhotos.svelte';
 	import { fmtQty } from '#lib/format.js';
@@ -24,12 +24,20 @@
 	let notice = $state('');
 	let offUnknown = $state(false);
 	let storeFilter = $state<string>('');
+	let marks = $state<Mark[]>([]);
+	const markNames = $derived(MARKS.filter((m) => marks.includes(m.id)).map((m) => m.name.toLowerCase().replace('nutri-score a of b', 'Nutri-Score A of B')).join(' en '));
+	function toggleMark(m: Mark) {
+		marks = marks.includes(m) ? marks.filter((x) => x !== m) : [...marks, m];
+		onInput();
+	}
+	/** Eigen producten: wat er zelf bij is ingevuld. Gluten en lactose zijn daar niet bekend. */
+	const ownFits = (p: Product) => marks.every((m) => (m === 'bio' ? pantry.isBio(p) : m === 'vegan' ? p.diet === 'vegan' : m === 'vega' ? p.diet === 'vegan' || p.diet === 'vega' : m === 'nutri' ? p.nutriscore === 'a' || p.nutriscore === 'b' : norm(p.name).includes(m)));
 	const filterStore = $derived(pantry.stores.find((s) => s.id === storeFilter));
 	let ctrl: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-	const own = $derived(q.trim().length < 1 ? [] : pantry.products.filter((p) => norm(`${p.name} ${p.brand ?? ''}`).includes(norm(q.trim())) && (!storeFilter || p.store_id === storeFilter)).slice(0, 8));
+	const own = $derived(q.trim().length < 1 ? [] : pantry.products.filter((p) => norm(`${p.name} ${p.brand ?? ''}`).includes(norm(q.trim())) && (!storeFilter || p.store_id === storeFilter) && ownFits(p)).slice(0, 8));
 	// Winkelfilter: Open Food Facts kan niet op winkel zoeken, dus ruimer ophalen en hier filteren.
 	const shown = $derived(filterStore ? offResults.filter((o) => offSoldAt(o, filterStore.name)) : offResults);
 
@@ -45,7 +53,7 @@
 			ctrl = new AbortController();
 			offBusy = true;
 			try {
-				offResults = await searchOff(q.trim(), ctrl.signal, storeFilter ? 100 : 20);
+				offResults = await searchOffWith(q.trim(), marks, ctrl.signal, storeFilter ? 100 : 20);
 			} catch (e) {
 				if ((e as Error).name !== 'AbortError') offError = (e as Error).message;
 			} finally {
@@ -136,6 +144,10 @@
 			</div>
 		{/if}
 
+		<div class="chips" role="group" aria-label="Alleen producten die zijn">
+			{#each MARKS as m (m.id)}<button class={{ on: marks.includes(m.id) }} onclick={() => toggleMark(m.id)} aria-pressed={marks.includes(m.id)}>{m.name}</button>{/each}
+		</div>
+
 		{#if own.length}
 			<div class="group">Al in je lijst</div>
 			{#each own as p (p.id)}
@@ -154,7 +166,7 @@
 					{#if o.image}<img src={o.image} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
 					<span class="txt">
 						<span class="name">{o.name}</span>
-						<span class="meta">{#if o.nutriscore !== 'onbekend'}<Nutri grade={o.nutriscore} /> {/if}{[o.brand, fmtQty(o.unit, o.pack), matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
+						<span class="meta">{#if o.nutriscore !== 'onbekend'}<Nutri grade={o.nutriscore} /> {/if}{#if o.organic}<span class="bio">bio</span>{' '}{/if}{[o.brand, fmtQty(o.unit, o.pack), matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
 					</span>
 				</button>
 			{:else}
@@ -162,6 +174,9 @@
 					{#if filterStore && offResults.length}
 						<p class="sub" style="margin: 0">Niets gevonden bij {filterStore.name}. Open Food Facts weet niet van elk product waar het te koop is.</p>
 						<button class="btn" onclick={() => { storeFilter = ''; onInput(); }}>Zoek bij alle winkels</button>
+					{:else if marks.length}
+						<p class="sub" style="margin: 0">Niets gevonden dat {markNames} is. Niet bij elk product is dat ingevuld.</p>
+						<button class="btn" onclick={() => { marks = []; onInput(); }}>Zoek zonder deze filters</button>
 					{:else}
 						<p class="sub" style="margin: 0">Niets gevonden.</p>
 					{/if}
@@ -176,7 +191,7 @@
 
 <style>
 	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
 	.row { display: grid; grid-template-columns: 1fr 50px; gap: 8px; }
@@ -189,4 +204,5 @@
 	.item > .name, .txt .name { font-weight: 600; }
 	.item:not(:has(.txt)) { flex-direction: column; align-items: flex-start; gap: 2px; }
 	.meta { font-size: 13px; color: var(--muted); }
+	.bio { margin-right: 5px; font-size: 11px; font-weight: 700; background: #e3f1d8; color: #2f5c12; padding: 2px 7px; border-radius: 999px; }
 </style>

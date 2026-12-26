@@ -88,7 +88,7 @@
 <main class="page stack">
 	<a class="back" href={resolve('/meer')}>‹ Meer</a>
 	<h1>Eigen AI koppelen</h1>
-	<p class="sub" style="margin: 0">Pansist heeft geen ingebouwde AI. Je koppelt je eigen AI-app (zoals Claude of ChatGPT) via MCP. Die kan dan je week, gerechten, voorraad en boodschappenlijst zien, gerechten opslaan, dagen plannen en boodschappen toevoegen. Het werkt met jouw abonnement en alleen voor jouw huishouden.</p>
+	<p class="sub" style="margin: 0">Pansist heeft geen ingebouwde AI. Je koppelt je eigen AI-app (zoals Claude of ChatGPT) via MCP. Die kan dan je week, gerechten, voorraad en boodschappenlijst zien, gerechten opslaan, wijzigen en verwijderen, dagen plannen en boodschappen toevoegen. Het werkt met jouw abonnement en alleen voor jouw huishouden.</p>
 
 	{#if fresh}
 		<section class="card stack fresh" aria-labelledby="nieuw">

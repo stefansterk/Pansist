@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
-	import { supabase, isConfigured } from '#lib/supabase.js';
+	import { household, supabase, isConfigured } from '#lib/supabase.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import CodeLogin from '#lib/components/CodeLogin.svelte';
 
@@ -15,11 +15,11 @@
 	let myName = $state('');
 	let busy = $state(false);
 	// Wie er al in het huishouden staat zonder account: misschien ben jij dat.
-	let info = $state<{ household: string; member_id: string | null; open: { id: string; name: string }[] } | null>(null);
+	let info = $state<{ household: string; role?: 'lid' | 'lijst'; already?: boolean; member_id: string | null; open: { id: string; name: string }[] } | null>(null);
 	let asMember = $state<string | null>(null);
 	let asked = '';
 	$effect(() => {
-		if (mode !== 'join' || !supabase || !auth.session || auth.member || !code || asked === code) return;
+		if (mode !== 'join' || !supabase || !auth.session || !code || asked === code) return;
 		asked = code;
 		supabase.rpc('member_invite_info', { p_code: code }).then(({ data, error: err }) => {
 			if (err) {
@@ -46,16 +46,21 @@
 		}
 		busy = true;
 		try {
-			const { error: err } =
+			const { data, error: err } =
 				mode === 'create'
 					? await supabase.rpc('create_household', { p_code: code, p_household_name: householdName.trim(), p_member_name: myName.trim() })
 					: await supabase.rpc('accept_member_invite_as', { p_code: code, p_member_name: myName.trim(), p_member: asMember });
 			if (err) throw err;
-			await auth.loadMembership();
-			goto(resolve('/week'), { replaceState: true });
+			const joined = data as string;
+			if (auth.member) await auth.switchTo(joined);
+			else {
+				household.id = joined;
+				await auth.loadMembership();
+			}
+			goto(resolve(auth.canEdit ? '/week' : '/lijst'), { replaceState: true });
 		} catch (err) {
 			const m = friendlyError(err);
-			error = /invite_invalid/.test(m) ? 'Deze link is al gebruikt of verlopen. Vraag een nieuwe link aan.' : /member_taken/.test(m) ? 'Dit lid is intussen aan een ander account gekoppeld. Kies een ander, of doe mee als nieuw lid.' : /already_member/.test(m) ? 'Je hoort al bij een huishouden.' : m;
+			error = /invite_invalid/.test(m) ? 'Deze link is al gebruikt of verlopen. Vraag een nieuwe link aan.' : /member_taken/.test(m) ? 'Dit lid is intussen aan een ander account gekoppeld. Kies een ander, of doe mee als nieuw lid.' : /too_many_households/.test(m) ? 'Je hoort al bij vijf huishoudens. Verlaat er eerst een.' : /already_member/.test(m) ? 'Je hoort al bij een huishouden.' : m;
 		} finally {
 			busy = false;
 		}
@@ -73,11 +78,13 @@
 		{:else if !auth.session}
 			<p style="margin: 0" class="sub">Stap 1 van 2 · Bevestig je e-mailadres.</p>
 			<CodeLogin allowNewAccount />
-		{:else if auth.member}
-			<div class="note">Je hoort al bij {auth.household?.name ?? 'een huishouden'}.</div>
+		{:else if info?.already}
+			<div class="note">Je hoort al bij {info.household}.</div>
 			<a class="btn primary block" href={resolve('/week')}>Naar de app</a>
 		{:else}
 			<p style="margin: 0" class="sub">Stap 2 van 2 · Ingelogd als {auth.email}</p>
+			{#if auth.member}<div class="note">Je hoort al bij {auth.household?.name}. Dat blijft zo; dit huishouden komt erbij. Wisselen kan daarna bij Meer.</div>{/if}
+			{#if info?.role === 'lijst'}<div class="note">Je doet mee met de boodschappen van {info.household}: je kunt de lijst zien, aanvullen en afvinken.</div>{/if}
 			<form class="stack" onsubmit={finish}>
 				{#if mode === 'create'}
 					<div class="field">

@@ -156,7 +156,7 @@ export type MealPlan = {
 	cooking_at?: string | null;
 };
 
-export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid'; /** Leeg bij een lid zonder account. */ user_id?: string | null; /** Mag de app dit lid zelf aanwijzen? */ auto_pick?: boolean };
+export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid' | 'lijst'; /** Leeg bij een lid zonder account. */ user_id?: string | null; /** Mag de app dit lid zelf aanwijzen? */ auto_pick?: boolean };
 
 const DIET_RANK: Diet[] = ['vegan', 'vega', 'vis', 'vlees'];
 export const strictestDiet = (ds: Diet[]): Diet => ds.reduce<Diet>((a, d) => (DIET_RANK.indexOf(d) > DIET_RANK.indexOf(a) ? d : a), 'vegan');

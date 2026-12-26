@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { household, supabase } from './supabase';
 
-export type Member = { id: string; household_id: string; name: string; role: 'beheerder' | 'lid' };
+export type Member = { id: string; household_id: string; name: string; role: 'beheerder' | 'lid' | 'lijst' };
 export type Household = { id: string; name: string };
 
 const KNOWN = 'pansist:lid';
@@ -19,6 +19,8 @@ class Auth {
 	session = $state<Session | null>(null);
 	member = $state<Member | null>(null);
 	household = $state<Household | null>(null);
+	/** Alle huishoudens waar je bij hoort. */
+	households = $state<Household[]>([]);
 
 	get email() {
 		return this.session?.user.email ?? '';
@@ -48,41 +50,60 @@ class Auth {
 			return;
 		}
 		const uid = this.session.user.id;
-		const { data, error } = await supabase
-			.from('members')
-			.select('id, household_id, name, role, households(id, name)')
-			.eq('user_id', this.session.user.id)
-			.maybeSingle();
+		const { data, error } = await supabase.rpc('my_households');
 		if (error) {
 			// Geen internet of een storing: verder met wat we al wisten, zodat de lijst ook offline werkt.
 			if (this.member) return;
 			const known = readKnown(uid);
 			this.member = known?.member ?? null;
 			this.household = known?.household ?? null;
+			this.households = known ? [known.household] : [];
 			return;
 		}
-		if (data) {
-			const { households, ...m } = data as Member & { households: Household | Household[] };
-			this.member = m;
-			this.household = Array.isArray(households) ? households[0] : households;
-			try {
-				localStorage.setItem(KNOWN, JSON.stringify({ uid, member: this.member, household: this.household }));
-			} catch {
-				/* niets */
-			}
-		} else {
+		const list = data as { id: string; name: string; role: Member['role']; member_id: string; member_name: string }[];
+		this.households = list.map((h) => ({ id: h.id, name: h.name }));
+		const h = list.find((x) => x.id === household.id) ?? list[0];
+		if (!h) {
+			household.id = '';
 			this.member = null;
 			this.household = null;
+			return;
+		}
+		if (this.member && this.member.household_id !== h.id) this.onSwitch();
+		household.id = h.id;
+		this.member = { id: h.member_id, household_id: h.id, name: h.member_name, role: h.role };
+		this.household = { id: h.id, name: h.name };
+		try {
+			localStorage.setItem(KNOWN, JSON.stringify({ uid, member: this.member, household: this.household }));
+		} catch {
+			/* niets */
 		}
 	}
 
+	/** Wordt aangeroepen vóór het wisselen, zodat er niets van het vorige huishouden blijft staan. */
+	onSwitch: () => void = () => {};
+
+	/** Naar een ander eigen huishouden. */
+	async switchTo(id: string) {
+		if (id === household.id) return;
+		this.onSwitch();
+		this.member = null;
+		household.id = id;
+		await this.loadMembership();
+	}
+
+	/** Alles in het huishouden wijzigen, of alleen boodschappen doen? */
+	get canEdit() {
+		return this.member?.role !== 'lijst';
+	}
+
 	/** Stuurt een 6-cijferige code. Nieuwe accounts alleen via een uitnodiging of aanmaaklink. */
-	async sendCode(email: string, allowNewAccount = false) {
+	async sendCode(email: string, allowNewAccount = false, captchaToken = '') {
 		if (!supabase) throw new Error('Nog geen database gekoppeld.');
 		const { error } = await supabase.auth.signInWithOtp({
 			email,
 			// Valt de mail toch als link uit, dan komt die terug op deze pagina en logt je daar in.
-			options: { shouldCreateUser: allowNewAccount, emailRedirectTo: location.href.split('#')[0] }
+			options: { shouldCreateUser: allowNewAccount, emailRedirectTo: location.href.split('#')[0], ...(captchaToken ? { captchaToken } : {}) }
 		});
 		if (error) throw error;
 	}
@@ -94,11 +115,28 @@ class Auth {
 		await this.loadMembership();
 	}
 
+	/** Met vingerafdruk of gezicht. Geeft false als iemand het venster zelf sluit. */
+	async passkey(captchaToken = ''): Promise<boolean> {
+		if (!supabase) throw new Error('Nog geen database gekoppeld.');
+		const { error } = await supabase.auth.signInWithPasskey(captchaToken ? { options: { captchaToken } } : undefined);
+		if (error) {
+			if (/NotAllowed|Abort|not allowed|timed out/i.test(`${error.name} ${error.message}`)) return false;
+			throw error;
+		}
+		const { data } = await supabase.auth.getSession();
+		this.session = data.session;
+		await this.loadMembership();
+		return true;
+	}
+
 	async signOut() {
-		await supabase?.auth.signOut();
+		// Alleen dit apparaat; andere apparaten uitloggen kan apart bij Huishouden en account.
+		await supabase?.auth.signOut({ scope: 'local' });
 		this.session = null;
 		this.member = null;
 		this.household = null;
+		this.households = [];
+		household.id = '';
 	}
 }
 
@@ -118,7 +156,11 @@ export function friendlyError(e: unknown): string {
 	if (/signups not allowed|user not found/i.test(msg))
 		return 'Dit e-mailadres is nog niet uitgenodigd. Vraag iemand uit je huishouden om een uitnodiging.';
 	if (/(token|otp|code|link).*(expired|invalid)|(expired|invalid).*(token|otp|code|link)/i.test(msg)) return 'De code klopt niet of is verlopen. Vraag een nieuwe code aan.';
+	if (/captcha/i.test(msg)) return 'De controle tegen robots lukte niet. Herlaad de pagina en probeer het opnieuw.';
+	if (/webauthn|passkey/i.test(msg)) return 'Inloggen met vingerafdruk of gezicht lukte niet. Gebruik een code per mail.';
 	if (/rate limit|too many/i.test(msg)) return 'Even geduld: je hebt te vaak een code gevraagd. Probeer het over een minuut opnieuw.';
+	if (/only_list/.test(msg)) return 'Jij kunt hier alleen de boodschappenlijst gebruiken. Vraag de beheerder als je meer nodig hebt.';
+	if (/not_a_member/.test(msg)) return 'Je hoort niet (meer) bij dit huishouden. Sluit de app en open hem opnieuw.';
 	if (/fetch|network/i.test(msg)) return 'Geen verbinding. Controleer je internet en probeer het opnieuw.';
 	return msg;
 }

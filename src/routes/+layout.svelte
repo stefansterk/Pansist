@@ -11,6 +11,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { ai } from '#lib/ai.svelte.js';
+	import { resetStores } from '#lib/stores.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
 
@@ -22,6 +23,7 @@
 	const inApp = $derived(!isOpen);
 
 	onMount(() => {
+		auth.onSwitch = resetStores;
 		auth.init();
 		// Bij wegklikken de laatste stand bewaren, voor gebruik zonder internet.
 		let away = 0;
@@ -49,6 +51,8 @@
 	$effect(() => {
 		if (!auth.ready || !isConfigured || isOpen) return;
 		if (!auth.session) goto(resolve('/login'), { replaceState: true });
+		// Alleen lijst: de rest van de app is er voor deze persoon niet.
+		else if (!auth.canEdit && !['/lijst', '/meer/huishouden'].some((p) => page.url.pathname.startsWith(resolve(p as '/lijst'))) && page.url.pathname !== resolve('/meer')) goto(resolve('/lijst'), { replaceState: true });
 	});
 </script>
 

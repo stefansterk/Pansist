@@ -31,6 +31,9 @@ jobs:
           BASE_PATH: /${{ github.event.repository.name }}
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          # Leeg = uit. Eerst aanzetten in Supabase, daarna hier.
+          VITE_PASSKEYS: ${{ vars.PASSKEYS }}
+          VITE_TURNSTILE_KEY: ${{ vars.TURNSTILE_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build

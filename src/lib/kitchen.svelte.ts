@@ -40,7 +40,9 @@ class Kitchen {
 	archived = $derived(this.allRecipes.filter((r) => r.archived_at));
 	ingredients = $state<Ingredient[]>([]);
 	plans = $state<MealPlan[]>([]);
-	members = $state<HouseholdMember[]>([]);
+	/** Iedereen, ook wie alleen de lijst gebruikt (die eet en kookt niet mee). */
+	people = $state<HouseholdMember[]>([]);
+	members = $derived(this.people.filter((m) => m.role !== 'lijst'));
 	settings = $state<HouseholdSettings | null>(null);
 	leftovers = $state<Leftover[]>([]);
 	private channel: RealtimeChannel | null = null;
@@ -60,6 +62,7 @@ class Kitchen {
 			supabase.from('household_settings').select('*').maybeSingle(),
 			supabase.from('leftovers').select('*').order('until')
 		]);
+		if (this.household !== hh) return; // intussen gewisseld
 		const err = r.error ?? i.error ?? p.error ?? m.error;
 		if (err) {
 			const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[]; settings: HouseholdSettings | null; leftovers?: Leftover[] }>('kitchen', hh);
@@ -68,8 +71,9 @@ class Kitchen {
 				this.error = err.message;
 				return;
 			}
-			const { recipes, ...rest } = snap.data;
+			const { recipes, members, ...rest } = snap.data;
 			this.allRecipes = recipes;
+			this.people = members;
 			Object.assign(this, rest);
 			this.loaded = true;
 			return;
@@ -77,7 +81,7 @@ class Kitchen {
 		this.allRecipes = r.data as Recipe[];
 		this.ingredients = (i.data as Ingredient[]).map(toIngredient);
 		this.plans = p.data as MealPlan[];
-		this.members = m.data as HouseholdMember[];
+		this.people = m.data as HouseholdMember[];
 		this.settings = (st.data as HouseholdSettings | null) ?? null;
 		kitchenPrefs.bio_mode = this.settings?.bio_mode ?? 'niet';
 		kitchenPrefs.allergies = this.settings?.allergies ?? [];
@@ -120,7 +124,7 @@ class Kitchen {
 	}
 
 	snapshot() {
-		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.allRecipes, ingredients: this.ingredients, plans: this.plans, members: this.members, settings: this.settings, leftovers: this.leftovers });
+		if (this.household) saveSnapshot('kitchen', this.household, { recipes: this.allRecipes, ingredients: this.ingredients, plans: this.plans, members: this.people, settings: this.settings, leftovers: this.leftovers });
 	}
 
 	/**
@@ -150,7 +154,7 @@ class Kitchen {
 		this.allRecipes = [];
 		this.ingredients = [];
 		this.plans = [];
-		this.members = [];
+		this.people = [];
 	}
 
 	// ---------- afgeleid ----------
@@ -323,11 +327,11 @@ class Kitchen {
 		return { has: [...new Set(list.flatMap((x) => x ?? []))], unknown: list.filter((x) => !x).length };
 	}
 	member(id: string) {
-		return this.members.find((m) => m.id === id);
+		return this.people.find((m) => m.id === id);
 	}
 	/** Vaste kleur per huisgenoot, op volgorde van lid worden. */
 	colorOf(id: string) {
-		const i = this.members.findIndex((m) => m.id === id);
+		const i = this.people.findIndex((m) => m.id === id);
 		return MEMBER_COLORS[Math.max(0, i) % MEMBER_COLORS.length];
 	}
 	eatersOf(p: Pick<MealPlan, 'eaters'>) {

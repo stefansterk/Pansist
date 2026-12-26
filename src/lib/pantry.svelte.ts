@@ -36,6 +36,7 @@ class Pantry {
 			supabase.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false }),
 			supabase.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false })
 		]);
+		if (this.household !== hh) return; // intussen gewisseld
 		const err = s.error ?? p.error ?? b.error;
 		if (err) {
 			const snap = readSnapshot<{ stores: Store[]; products: Product[]; batches: Batch[]; prices?: Price[] }>('pantry', hh);
@@ -65,7 +66,7 @@ class Pantry {
 	/** Haalt op de achtergrond de Nutri-Score op voor producten met een barcode die nog niet opgezocht zijn. */
 	private async fillNutriScores() {
 		const todo = this.products.filter((p) => isPublicCode(lookupCode(p)) && p.nutriscore == null);
-		if (!todo.length || !supabase) return;
+		if (!todo.length || !supabase || !auth.canEdit) return;
 		const found = await lookupNutriScores(todo.map(lookupCode));
 		const byGrade: Record<string, string[]> = {};
 		for (const p of todo) {

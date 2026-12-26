@@ -1,5 +1,6 @@
 import { CATEGORIES, type Category } from './types';
 import { pantry } from './pantry.svelte';
+import { auth } from './auth.svelte';
 
 /**
  * Looproute leren. Tijdens het winkelen onthoudt de app in welke volgorde de afdelingen worden
@@ -78,7 +79,7 @@ class Routes {
 
 	record(storeId: string | null | undefined, c: Category) {
 		const st = storeId ? pantry.store(storeId) : undefined;
-		if (!st || st.kind !== 'winkel' || st.route?.vast) return;
+		if (!st || st.kind !== 'winkel' || st.route?.vast || !auth.canEdit) return;
 		const now = Date.now();
 		let t = this.trips[st.id];
 		if (!t || now - t.last > GAP) t = { start: now, last: now, seq: [], base: { ...(st.route ?? {}) } };

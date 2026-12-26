@@ -249,7 +249,7 @@
 	let priceItem = $state<ShoppingItem | null>(null);
 	let priceOpen = $state(false);
 	function askPrice(l: Line, known: Set<string>) {
-		if (!kitchen.prefs.price_on_check || !shopping.online || !l.product_id) return;
+		if (!kitchen.prefs.price_on_check || !shopping.online || !l.product_id || !auth.canEdit) return;
 		const it = shopping.done.find((x) => !x.pending && x.item.product_id === l.product_id && !known.has(x.item.id))?.item;
 		if (!it) return;
 		priceItem = it;
@@ -304,8 +304,8 @@
 		const from = l.store_id;
 		const to = outStore;
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;
-		const n = p && from ? (p.out_counts?.[from] ?? 0) + 1 : 0;
-		if (p && from) await run(l.key, () => pantry.patchProduct(p.id, { out_counts: { ...(p.out_counts ?? {}), [from]: n } }));
+		const n = p && from && auth.canEdit ? (p.out_counts?.[from] ?? 0) + 1 : 0;
+		if (p && from && n) await run(l.key, () => pantry.patchProduct(p.id, { out_counts: { ...(p.out_counts ?? {}), [from]: n } }));
 		// Vaker op bij de vaste winkel: stel voor om te wisselen.
 		if (p && n >= 2 && p.store_id === from) toast.show(`${p.name} was al ${n}× op bij ${pantry.store(from)?.name}`, 'ok', 10000, { label: `Voortaan ${pantry.store(to)?.name}`, run: () => run(l.key, () => pantry.patchProduct(p.id, { store_id: to })) });
 		else toast.show(`${pantry.product(outProduct)?.name ?? l.name} staat nu op de lijst van ${pantry.store(to)?.name}`);
@@ -416,7 +416,7 @@
 			</div>
 		{/if}
 
-		{#if missed && store !== 'alle'}
+		{#if missed && store !== 'alle' && auth.canEdit}
 			<div class="card stack missed">
 				<div><strong>De deadline van {missed.store.name} is voorbij.</strong> Heb je de bestelling voor {fmtDate(missed.date)} toch geplaatst?</div>
 				<div class="sub" style="margin: 0">{missed.lines.length === 1 ? '1 product zat' : `${missed.lines.length} producten zaten`} nog niet in je mandje. Tot je antwoordt, {missed.lines.length === 1 ? 'staat dat' : 'staan die'} weer bij je gewone winkel.</div>
@@ -426,7 +426,7 @@
 				</div>
 			</div>
 		{/if}
-		{#if activeStore?.kind === 'bezorg'}
+		{#if activeStore?.kind === 'bezorg' && auth.canEdit}
 			<div class="card delivery">
 				{#if activeDelivery}
 					<div><strong>{activeStore.name}</strong> bezorgt <strong>{fmtDate(activeDelivery.date)}</strong>{activePlan?.slot ? `, ${activePlan.slot}` : ''} · {placed && !orderLines.length ? 'aanpassen' : 'bestellen'} vóór {fmtDeadline(activeDelivery.deadline)}</div>
@@ -453,7 +453,7 @@
 			</div>
 		{/if}
 
-		{#if store === 'alle'}<DeliveryAlerts />{/if}
+		{#if store === 'alle' && auth.canEdit}<DeliveryAlerts />{/if}
 		{#each others as t (t.id)}
 			<div class="note trip"><span>🛒 {who(t)} {t.shoppers.length > 1 ? 'zijn' : 'is'} aan het winkelen bij {pantry.store(t.store_id)?.name}</span>{#if t.store_id !== store}<button class="btn link" onclick={() => (store = t.store_id)}>Bekijk</button>{/if}</div>
 		{/each}
@@ -469,7 +469,7 @@
 			<button class="btn" onclick={() => run('trip', () => shopping.startTrip(activeStore.id))} disabled={busy === 'trip'}>Ik ga winkelen bij {activeStore.name}</button>
 		{/if}
 
-		{#if activeStore?.kind === 'winkel' && groups.length && !trip && kitchen.members.length > 1}
+		{#if activeStore?.kind === 'winkel' && groups.length && !trip && kitchen.members.length > 1 && auth.canEdit}
 			<div class="whoget" role="group" aria-label="Wie haalt dit?">
 				<span>Wie haalt dit?</span>
 				{#each kitchen.members as m (m.id)}<button class={{ on: activeStore.shoppers?.includes(m.id) }} aria-pressed={!!activeStore.shoppers?.includes(m.id)} onclick={() => toggleShopper(m.id)} disabled={busy === 'who'}><Avatar id={m.id} size={22} />{m.name}</button>{/each}
@@ -494,7 +494,7 @@
 			</div>
 		{/if}
 
-		{#if activeStore?.kind === 'winkel' && groups.length > 1}
+		{#if activeStore?.kind === 'winkel' && groups.length > 1 && auth.canEdit}
 			<p class="route sub">
 				{#if routeLearned}
 					Op volgorde van jullie {routes.fixed(activeStore.id) ? 'eigen indeling' : 'looproute'} bij {activeStore.name}. <button class="linkish" onclick={() => (routeOpen = true)}>Aanpassen</button>
@@ -557,7 +557,9 @@
 										{#if packs < packsOf(l)}<span class="sub full" style="margin: 0">{l.manual && inBasket(l) ? '' : 'De rest blijft op de lijst.'}</span>{/if}
 									{/if}
 								{/if}
-								{#if l.plan}
+								{#if !auth.canEdit && !l.manual}
+									<!-- alleen lijst: de vaste winkel van een product blijft zoals hij is -->
+								{:else if l.plan}
 									<button onclick={() => { menuFor = ''; run(l.key, () => shopping.skipPick(l)); }}>Toch zelf halen{pantry.store(pantry.product(l.product_id!)?.store_id ?? null) ? ` bij ${pantry.store(pantry.product(l.product_id!)!.store_id)!.name}` : ''}</button>
 								{:else}
 									<span class="sub" style="margin: 0">{l.manual ? 'Halen bij' : 'Vaste winkel'}:</span>
@@ -567,11 +569,11 @@
 									<button class={{ on: !l.store_id }} onclick={() => moveStore(l, null)}>Geen</button>
 								{/if}
 								{#if l.manual?.alt_for_store}<button onclick={() => { menuFor = ''; run(l.key, () => shopping.backToStore(l.manual!)); }}>Toch bij {pantry.store(l.manual.alt_for_store)?.name}</button>{:else if l.manual}<button class="rm" onclick={() => remove(l)}>Van de lijst halen</button>{/if}
-								{#if l.product_id}<button onclick={() => { menuFor = ''; priceLine = l; priceLineOpen = true; }}>Prijs invullen</button>{/if}
+								{#if l.product_id && auth.canEdit}<button onclick={() => { menuFor = ''; priceLine = l; priceLineOpen = true; }}>Prijs invullen</button>{/if}
 								{#if l.store_id && pantry.stores.some((s) => s.kind === 'winkel' && s.id !== l.store_id)}<button onclick={() => openOut(l)}>Niet op voorraad</button>{/if}
-								<button onclick={() => { menuFor = ''; otherLine = l; otherOpen = true; }}>Iets anders gekocht</button>
-								{#if bioPossible(l)}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet bio' : 'Bio'}</button>{/if}
-								{#if !l.manual && l.product_id}<a class="rm" href={resolve('/voorraad')}>Minimum aanpassen bij Voorraad</a>{/if}
+								{#if auth.canEdit}<button onclick={() => { menuFor = ''; otherLine = l; otherOpen = true; }}>Iets anders gekocht</button>{/if}
+								{#if bioPossible(l) && auth.canEdit}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet bio' : 'Bio'}</button>{/if}
+								{#if !l.manual && l.product_id && auth.canEdit}<a class="rm" href={resolve('/voorraad')}>Minimum aanpassen bij Voorraad</a>{/if}
 							</li>
 						{/if}
 					{/each}
@@ -652,7 +654,7 @@
 										<input class="input" inputmode="decimal" placeholder="€" bind:value={priceText} aria-label="Betaalde prijs" />
 										<button class="btn">OK</button>
 									</form>
-								{:else}
+								{:else if auth.canEdit}
 									<button class="btn link" onclick={() => { priceFor = item.id; priceText = ''; }}>{item.price_paid != null ? fmtEuro(item.price_paid) : 'Prijs'}</button>
 								{/if}
 							{/if}

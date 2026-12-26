@@ -92,9 +92,9 @@ alter policy "eigen sleutels lezen" on public.mcp_keys using (member_id in (sele
 alter policy "eigen sleutels intrekken" on public.mcp_keys using (member_id in (select m.id from public.members m where m.user_id = (select auth.uid())));
 
 /* Jouw huishoudens, om tussen te wisselen. */
-create or replace function public.my_households() returns table(id uuid, name text, role text, member_id uuid)
+create or replace function public.my_households() returns table(id uuid, name text, role text, member_id uuid, member_name text)
 language sql stable security definer set search_path = public as $$
-  select h.id, h.name, m.role, m.id from members m join households h on h.id = m.household_id where m.user_id = auth.uid() order by m.created_at, m.id
+  select h.id, h.name, m.role, m.id, m.name from members m join households h on h.id = m.household_id where m.user_id = auth.uid() order by m.created_at, m.id
 $$;
 
 -- ---------- aanmaken en meedoen ----------

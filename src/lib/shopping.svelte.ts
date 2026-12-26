@@ -98,6 +98,7 @@ class Shopping {
 			supabase.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at'),
 			supabase.from('shopping_trips').select('*').gte('started_at', since).order('started_at')
 		]);
+		if (this.household !== hh) return; // intussen gewisseld
 		if (tr.data) this.trips = tr.data as Trip[];
 		if (error) {
 			const snap = readSnapshot<ShoppingItem[]>('shopping', hh);
@@ -676,7 +677,7 @@ class Shopping {
 		const total = got.reduce((s, i) => s + (i.price_paid ?? (i.product_id && i.qty ? (pantry.costOf(i.product_id, i.qty, i.store_id) ?? 0) : 0)), 0);
 		await this.patchTrip(t, { finished_at: new Date().toISOString(), items: got.length, total: Math.round(total * 100) / 100 });
 		const st = pantry.store(t.store_id);
-		if (st?.shoppers?.length) await this.setShoppers(st, []);
+		if (st?.shoppers?.length && auth.canEdit) await this.setShoppers(st, []);
 		return got.length;
 	}
 	/** Wie de volgende boodschappen bij deze winkel haalt. */

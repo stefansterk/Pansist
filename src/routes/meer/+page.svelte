@@ -13,7 +13,7 @@
 		if (auth.member) {
 			pantry.load();
 			kitchen.load();
-			aiChanges.load();
+			if (auth.canEdit) aiChanges.load();
 		}
 	});
 
@@ -64,7 +64,12 @@
 		<div class="sub">{auth.household?.name ?? 'Voorbeeldhuishouden'}{isConfigured && auth.member ? ` · ${kitchen.members.length} ${kitchen.members.length === 1 ? 'lid' : 'leden'}` : ''}</div>
 	</div>
 
-	{#if auth.member}
+	{#if auth.member && !auth.canEdit}
+		<div class="card"><p style="margin: 0">Je doet mee met de boodschappen van {auth.household?.name}. Je kunt de lijst zien, aanvullen en afvinken.</p></div>
+		<ul class="card menu">
+			<li><a href={resolve('/meer/huishouden')}><span class="tx"><span class="t">Account en huishouden</span><span class="s">{auth.email}</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+		</ul>
+	{:else if auth.member}
 		<a class="card summary" href={resolve('/statistieken')}>
 			<div class="shead"><strong>Afgelopen 30 dagen</strong><span class="more">Statistieken ›</span></div>
 			<div class="nums">

@@ -11,10 +11,10 @@
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
-	import { shopping, type Line, type ShoppingItem } from '#lib/shopping.svelte.js';
+	import { shopping, type Line, type ShoppingItem, type Trip } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { CATEGORIES } from '#lib/types.js';
-	import { fmtQty, fmtDate, fmtEuro } from '#lib/format.js';
+	import { addDaysISO, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
@@ -45,10 +45,16 @@
 		{ id: 'geen', name: 'Geen winkel', color: null, color2: null, n: now.filter((l) => !l.store_id || !pantry.store(l.store_id)).length }
 	].filter((t) => t.id !== 'geen' || t.n > 0 || t.id === store));
 
+	// Alleen wat vandaag of morgen op tafel moet komen
+	let when = $state<'' | 'vandaag' | 'morgen'>('');
+	const isDue = (l: Line, w: 'vandaag' | 'morgen') => (w === 'vandaag' ? !!l.due && l.due <= todayISO() : l.due === addDaysISO(todayISO(), 1));
+	const dueN = $derived({ vandaag: now.filter((l) => isDue(l, 'vandaag')).length, morgen: now.filter((l) => isDue(l, 'morgen')).length });
+	const whenOn = $derived(when && dueN[when] ? when : '');
+
 	const inStore = (l: Line) => store === 'alle' || (store === 'geen' ? !l.store_id || !pantry.store(l.store_id) : l.store_id === store);
 	const activeStore = $derived(store !== 'alle' && store !== 'geen' ? pantry.store(store) : undefined);
 	const groups = $derived(
-		CATEGORIES.map((c) => ({ ...c, items: now.filter((l) => l.category === c.id && inStore(l)).sort((a, b) => a.name.localeCompare(b.name, 'nl')) }))
+		CATEGORIES.map((c) => ({ ...c, items: now.filter((l) => l.category === c.id && inStore(l) && (!whenOn || isDue(l, whenOn))).sort((a, b) => a.name.localeCompare(b.name, 'nl')) }))
 			.filter((g) => g.items.length)
 			.sort((a, b) => (activeStore ? routes.pos(activeStore.id, a.id) - routes.pos(activeStore.id, b.id) : 0))
 	);
@@ -147,6 +153,77 @@
 	}
 
 	let menuFor = $state<string>('');
+	// Aantal verpakkingen in het menu van een regel
+	let packs = $state(1);
+	const packOf = (l: Line) => (l.product_id ? (pantry.product(l.product_id)?.pack ?? 0) : 0);
+	const packsOf = (l: Line) => (packOf(l) && l.qty ? Math.max(1, Math.round(l.qty / packOf(l))) : 1);
+	const packText = (l: Line, n: number) => { const p = pantry.product(l.product_id ?? '')!; return p.pack > 1 || p.unit !== 'st' ? `${n} × ${fmtQty(p.unit, p.pack)}` : fmtQty(p.unit, n); };
+	const inBasket = (l: Line) => !!deliveryOf(l) && !tooLate(l);
+	function openMenu(l: Line) {
+		menuFor = menuFor === l.key ? '' : l.key;
+		packs = packsOf(l);
+	}
+	async function buyPacks(l: Line) {
+		const qty = packs * packOf(l);
+		menuFor = '';
+		if (inBasket(l)) return run(l.key, () => shopping.order({ ...l, qty }, l.store_id!, deliveryOf(l)!.date));
+		routes.record(l.store_id, l.category as Category);
+		return run(l.key, () => shopping.check(l, qty));
+	}
+	function listPacks(l: Line) {
+		menuFor = '';
+		return run(l.key, () => shopping.setQty(l, packs * packOf(l)));
+	}
+
+	// ---------- niet op voorraad ----------
+	let outOpen = $state(false);
+	let outLine = $state<Line | null>(null);
+	let outStore = $state('');
+	let outProduct = $state('');
+	const outStores = $derived(pantry.stores.filter((s) => s.kind === 'winkel' && s.id !== outLine?.store_id).map((s) => ({ s, n: now.filter((l) => l.store_id === s.id).length })).sort((a, b) => b.n - a.n));
+	const outSubs = $derived.by(() => { const p = outLine?.product_id ? pantry.product(outLine.product_id) : undefined; return p ? pantry.subsFor(p) : []; });
+	function openOut(l: Line) {
+		menuFor = '';
+		outLine = l;
+		outStore = '';
+		outProduct = l.product_id ?? '';
+		outOpen = true;
+	}
+	async function saveOut() {
+		if (!outLine || !outStore) return;
+		const l = outLine;
+		outOpen = false;
+		await run(l.key, () => shopping.elsewhere(l, outStore, outProduct || null));
+		if (!error) toast.show(`${pantry.product(outProduct)?.name ?? l.name} staat nu op de lijst van ${pantry.store(outStore)?.name}`);
+	}
+	const outHere = $derived(activeStore ? shopping.outAt(activeStore.id) : []);
+
+	// ---------- winkelronde ----------
+	const trip = $derived(shopping.tripAt(activeStore?.id));
+	const others = $derived(shopping.openTrips.filter((t) => t.id !== trip?.id && t.shoppers.some((m) => m !== auth.member?.id)));
+	const who = (t: Trip) => { const n = [...t.shoppers].sort((a, b) => Number(b === auth.member?.id) - Number(a === auth.member?.id)).map((m) => (m === auth.member?.id ? 'Jij' : (kitchen.member(m)?.name ?? ''))).filter(Boolean); return n.length > 1 ? `${n.slice(0, -1).join(', ')} en ${n.at(-1)}` : (n[0] ?? 'Iemand'); };
+	const gone = $derived(trip ? shopping.goneIn(trip) : []);
+	const iShop = $derived(!!trip?.shoppers.includes(auth.member?.id ?? ''));
+	async function finish(t: Trip) {
+		const left = now.filter((l) => l.store_id === t.store_id).length;
+		await run('trip', async () => {
+			const n = await shopping.finishTrip(t);
+			toast.show(`Klaar bij ${pantry.store(t.store_id)?.name}: ${n} ${n === 1 ? 'product' : 'producten'}${left ? `, ${left} niet gehaald` : ''}`);
+		});
+	}
+	// Van de lijst halen terwijl een ander daar winkelt: misschien ligt het al in de kar.
+	let rmOpen = $state(false);
+	let rmLine = $state<Line | null>(null);
+	function remove(l: Line) {
+		menuFor = '';
+		const t = shopping.tripAt(l.store_id);
+		if (t && t.shoppers.some((m) => m !== auth.member?.id)) {
+			rmLine = l;
+			rmOpen = true;
+			return;
+		}
+		return run(l.key, () => shopping.removeManual(l.manual!.id));
+	}
 	// Bio kan een eigen product zijn (bio-variant) of alleen een bio-prijs bij hetzelfde product.
 	const isBio = (l: Line) => !!l.product_id && (!!pantry.product(l.product_id)?.bio_of || (pantry.wantsBio(l.product_id) && pantry.hasBioPrice(l.product_id)));
 	const bioPossible = (l: Line) => {
@@ -229,11 +306,34 @@
 			</div>
 		{/if}
 
+		{#each others as t (t.id)}
+			<div class="note trip"><span>🛒 {who(t)} {t.shoppers.length > 1 ? 'zijn' : 'is'} aan het winkelen bij {pantry.store(t.store_id)?.name}</span>{#if t.store_id !== store}<button class="btn link" onclick={() => (store = t.store_id)}>Bekijk</button>{/if}</div>
+		{/each}
+		{#if trip}
+			<div class="card trip on">
+				<div><strong>{who(trip)} {trip.shoppers.length > 1 ? 'zijn' : iShop ? 'bent' : 'is'} aan het winkelen</strong><div class="sub" style="margin: 0">Wat er intussen bij komt, krijgt het label nieuw.</div></div>
+				<div class="tripbtns">
+					{#if !iShop}<button class="btn small" onclick={() => run('trip', () => shopping.startTrip(trip.store_id))} disabled={busy === 'trip'}>Doe mee</button>{/if}
+					<button class="btn primary small" onclick={() => finish(trip)} disabled={busy === 'trip'}>Afronden</button>
+				</div>
+			</div>
+		{:else if activeStore?.kind === 'winkel' && groups.length}
+			<button class="btn" onclick={() => run('trip', () => shopping.startTrip(activeStore.id))} disabled={busy === 'trip'}>Ik ga winkelen bij {activeStore.name}</button>
+		{/if}
+
+		{#if dueN.vandaag || dueN.morgen}
+			<div class="chips" role="group" aria-label="Wanneer nodig">
+				<button class={{ on: !whenOn }} onclick={() => (when = '')}>Alles</button>
+				{#if dueN.vandaag}<button class={{ on: whenOn === 'vandaag' }} onclick={() => (when = 'vandaag')}>Voor vandaag ({dueN.vandaag})</button>{/if}
+				{#if dueN.morgen}<button class={{ on: whenOn === 'morgen' }} onclick={() => (when = 'morgen')}>Voor morgen ({dueN.morgen})</button>{/if}
+			</div>
+		{/if}
+
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 
 		{#if groups.length === 0}
 			<div class="card emptylist">
-				<h2>Niets nodig{store !== 'alle' ? ' bij deze winkel' : ''}</h2>
+				<h2>Niets {whenOn ? `voor ${whenOn}` : 'nodig'}{store !== 'alle' ? ' bij deze winkel' : ''}</h2>
 				<p class="sub" style="margin: 0">Wat je weekmenu nodig heeft en wat onder het minimum komt, verschijnt hier vanzelf.</p>
 			</div>
 		{/if}
@@ -265,8 +365,9 @@
 										{#if tooLate(l)}<span class="late">nodig vóór de bezorging · afvinken = zelf halen</span>{:else}<span class="via">via {pantry.store(l.store_id)?.name}, bezorgt {fmtDate(deliveryOf(l)!.date)}</span>{/if}
 									</span>
 								{/if}
-								{#if offerOf(l) || cheaperElsewhere(l) || isBio(l)}
+								{#if offerOf(l) || cheaperElsewhere(l) || isBio(l) || shopping.changeOf(l)}
 									<span class="tags">
+										{#if shopping.changeOf(l)}<span class="new">{shopping.changeOf(l) === 'nieuw' ? 'nieuw' : 'meer nodig'}</span>{/if}
 										{#if isBio(l)}<span class="bio">bio</span>{/if}
 										{#if offerOf(l)}<span class="offer">aanbieding</span>{/if}
 										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}</span>{/if}
@@ -274,16 +375,32 @@
 								{/if}
 							</div>
 							{#if costOf(l) !== null}<span class="cost">{fmtEuro(costOf(l)!)}</span>{/if}
-							<button class="x" onclick={() => (menuFor = menuFor === l.key ? '' : l.key)} aria-label={`Meer voor ${l.name}`} aria-expanded={menuFor === l.key}>⋯</button>
+							<button class="x" onclick={() => openMenu(l)} aria-label={`Meer voor ${l.name}`} aria-expanded={menuFor === l.key}>⋯</button>
 						</li>
 						{#if menuFor === l.key}
 							<li class="menu">
+								{#if packOf(l)}
+									<div class="amount">
+										<span class="sub" style="margin: 0">Aantal</span>
+										<button onclick={() => (packs = Math.max(1, packs - 1))} disabled={packs <= 1} aria-label="Eén minder">−</button>
+										<output>{packText(l, packs)}</output>
+										<button onclick={() => (packs = Math.min(99, packs + 1))} aria-label="Eén meer">+</button>
+									</div>
+									{#if packs !== packsOf(l)}
+										<div class="amount">
+											{#if !(l.manual && inBasket(l))}<button class="go" onclick={() => buyPacks(l)}>{inBasket(l) ? 'Zoveel in het mandje' : 'Zoveel gekocht'}</button>{/if}
+											{#if l.manual || packs > packsOf(l)}<button onclick={() => listPacks(l)}>Lijst aanpassen</button>{/if}
+										</div>
+										{#if packs < packsOf(l)}<span class="sub full" style="margin: 0">{l.manual && inBasket(l) ? '' : 'De rest blijft op de lijst.'}</span>{/if}
+									{/if}
+								{/if}
 								<span class="sub" style="margin: 0">{l.manual ? 'Halen bij' : 'Vaste winkel'}:</span>
 								{#each pantry.stores as st (st.id)}
 									<button class={{ on: l.store_id === st.id }} onclick={() => moveStore(l, st.id)}>{st.name}</button>
 								{/each}
 								<button class={{ on: !l.store_id }} onclick={() => moveStore(l, null)}>Geen</button>
-								{#if l.manual}<button class="rm" onclick={() => { menuFor = ''; run(l.key, () => shopping.removeManual(l.manual!.id)); }}>Van de lijst halen</button>{/if}
+								{#if l.manual?.alt_for_store}<button onclick={() => { menuFor = ''; run(l.key, () => shopping.backToStore(l.manual!)); }}>Toch bij {pantry.store(l.manual.alt_for_store)?.name}</button>{:else if l.manual}<button class="rm" onclick={() => remove(l)}>Van de lijst halen</button>{/if}
+								{#if l.store_id && pantry.stores.some((s) => s.kind === 'winkel' && s.id !== l.store_id)}<button onclick={() => openOut(l)}>Niet op voorraad</button>{/if}
 								<button onclick={() => { menuFor = ''; otherLine = l; otherOpen = true; }}>Iets anders gekocht</button>
 								{#if bioPossible(l)}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet bio' : 'Bio'}</button>{/if}
 								{#if !l.manual && l.product_id}<a class="rm" href={resolve('/voorraad')}>Minimum aanpassen bij Voorraad</a>{/if}
@@ -293,6 +410,31 @@
 				</ul>
 			</section>
 		{/each}
+
+		{#if outHere.length}
+			<section aria-labelledby="lg-op">
+				<h2 class="group" id="lg-op">Hier niet op voorraad</h2>
+				<ul class="card list">
+					{#each outHere as i (i.id)}
+						<li class="out">
+							<div class="txt"><span class="name">{i.name}</span><span class="meta">→ {pantry.store(i.store_id)?.name ?? 'andere winkel'}</span></div>
+							<button class="btn link" onclick={() => run(i.id, () => shopping.foundAnyway(i))} disabled={busy === i.id}>Toch gevonden</button>
+							<button class="btn link" onclick={() => run(i.id, () => shopping.backToStore(i))} disabled={busy === i.id}>Terug</button>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+		{#if gone.length}
+			<section aria-labelledby="lg-weg">
+				<h2 class="group" id="lg-weg">Niet meer nodig</h2>
+				<ul class="card list">
+					{#each gone as g (g.id)}
+						<li class="out"><div class="txt"><span class="name">{g.name}</span><span class="meta">Stond op de lijst toen de ronde begon. Al in de kar? Dan mag het terug.</span></div></li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 
 		{#if priced > 0}
 			<div class="total"><span>Geschat{priced < visibleLines.length ? ` (${priced} van ${visibleLines.length} met prijs)` : ''}</span><strong>{fmtEuro(total)}</strong></div>
@@ -386,6 +528,30 @@
 	</div>
 </Sheet>
 
+<Confirm bind:open={rmOpen} title="Van de lijst halen?" text={`Er wordt nu gewinkeld bij ${pantry.store(rmLine?.store_id ?? '')?.name ?? 'deze winkel'}. Misschien ligt ${rmLine?.name ?? 'dit'} al in de kar.`} confirmLabel="Toch weghalen" danger onConfirm={() => run('rm', () => shopping.removeManual(rmLine!.manual!.id))} />
+
+<Sheet bind:open={outOpen} title="Niet op voorraad">
+	{#if outLine}
+		<div class="stack">
+			<p style="margin: 0"><strong>{outLine.name}</strong> is op bij {pantry.store(outLine.store_id)?.name}. Waar haal je het?</p>
+			<div class="picks" role="radiogroup" aria-label="Winkel">
+				{#each outStores as { s, n } (s.id)}
+					<button role="radio" aria-checked={outStore === s.id} class={{ on: outStore === s.id }} onclick={() => (outStore = s.id)}><span>{s.name}</span><span class="sub" style="margin: 0">{n ? `al ${n} op de lijst` : ''}</span></button>
+				{/each}
+			</div>
+			{#if outSubs.length}
+				<div class="picks" role="radiogroup" aria-label="Product">
+					{#each [pantry.product(outLine.product_id!)!, ...outSubs] as p (p.id)}
+						<button role="radio" aria-checked={outProduct === p.id} class={{ on: outProduct === p.id }} onclick={() => (outProduct = p.id)}><span>{p.name}{p.brand ? ` · ${p.brand}` : ''}</span></button>
+					{/each}
+				</div>
+			{/if}
+			<button class="btn primary" onclick={saveOut} disabled={!outStore}>{outStore ? `Op de lijst van ${pantry.store(outStore)?.name}` : 'Kies een winkel'}</button>
+			<p class="sub" style="margin: 0">Vink je het bij de ene winkel af, dan verdwijnt het ook bij de andere.</p>
+		</div>
+	{/if}
+</Sheet>
+
 <Sheet bind:open={otherOpen} title="Iets anders gekocht">
 	{#if otherOpen && otherLine}
 		{#key otherLine.key}<BoughtOther line={otherLine} onDone={(m, warn) => { otherOpen = false; toast.show(m, warn ? 'warn' : 'ok', warn ? 8000 : 4000); }} />{/key}
@@ -418,6 +584,22 @@
 	.menu button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.menu .rm { color: var(--danger); border-color: transparent; background: none; }
 	.menu a.rm { color: var(--green); }
+	.amount { display: flex; align-items: center; gap: 8px; width: 100%; }
+	.menu .amount button { min-height: 38px; min-width: 40px; justify-content: center; font-size: 14px; font-weight: 600; }
+	.menu .amount .go { background: var(--green); border-color: var(--green); color: #fff; }
+	@media (prefers-color-scheme: dark) { .menu .amount .go { color: #0d1f16; } }
+	.amount output { min-width: 90px; text-align: center; font-weight: 600; font-size: 14px; }
+	.full { width: 100%; }
+	.new { font-size: 11px; font-weight: 700; background: var(--green); color: #fff; padding: 2px 7px; border-radius: 999px; }
+	@media (prefers-color-scheme: dark) { .new { color: #0d1f16; } }
+	.out { padding: 0 8px 0 12px; }
+	.out .name { color: var(--muted); }
+	.trip { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+	.trip.on { border-color: var(--green); }
+	.tripbtns { display: flex; gap: 8px; }
+	.picks { display: grid; gap: 8px; }
+	.picks button { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
+	.picks button.on { border-color: var(--green); background: var(--green-soft); color: var(--green-ink); }
 	.x { width: 40px; height: 40px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 	.toggle { border: none; background: none; color: var(--ink); font-weight: 600; font-size: 15px; text-align: left; padding: 8px 0; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
 	.cost { font-size: 14px; font-weight: 600; color: var(--muted); padding: 0 4px; white-space: nowrap; }

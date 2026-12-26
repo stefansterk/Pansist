@@ -55,24 +55,32 @@
 	const apps = {
 		apple: (t: string) => `webcal://${base}?t=${t}`,
 		google: (t: string) => `https://calendar.google.com/calendar/render?cid=${enc(`webcal://${base}?t=${t}`)}`,
-		// Via de Microsoft-inlog: zonder inlog stuurt outlook.live.com je naar een reclamepagina en raakt de link kwijt.
+		// Microsofts eigen inloglink: die onthoudt tijdens het inloggen waar je heen moet. outlook.live.com direct
+		// openen zonder inlog geeft een reclamepagina; login.live.com met wreply geeft na het inloggen fout 401.
 		outlook: (t: string) =>
-			`https://login.live.com/login.srf?wa=wsignin1.0&id=292841&wreply=${enc(`https://outlook.live.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`)}`,
+			`https://go.microsoft.com/fwlink/p/?LinkID=2125442&deeplink=${enc(`calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`)}`,
+		// Werkt alleen als je in deze browser al ingelogd bent bij Outlook.
+		outlookDirect: (t: string) => `https://outlook.live.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`,
 		werk: (t: string) => `https://outlook.office.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`
 	};
 	type App = keyof typeof apps;
 
 	/** Opent de agenda-app met het abonnement al ingevuld; je hoeft alleen nog te bevestigen. */
 	let outlookHelp = $state<App | null>(null);
+	let outlookOpened = $state(false);
 	const mobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad/.test(navigator.userAgent);
 
 	async function addTo(app: App) {
 		// De Outlook-app op telefoons kan zelf geen agenda-abonnement toevoegen: eerst uitleggen.
 		if ((app === 'outlook' || app === 'werk') && mobile && outlookHelp !== app) {
 			outlookHelp = app;
+			outlookOpened = false;
 			return;
 		}
-		outlookHelp = null;
+		if (app === 'outlook') {
+			outlookHelp = 'outlook';
+			outlookOpened = true;
+		} else if (app !== 'outlookDirect') outlookHelp = null;
 		// Een nieuw venster moet direct bij de tik open, anders blokkeert de browser het.
 		const win = app === 'apple' ? null : window.open('', '_blank');
 		const t = await ensure();
@@ -111,12 +119,18 @@
 		</div>
 		{#if outlookHelp}
 			<div class="help" role="note">
-				<p style="margin: 0"><strong>De Outlook-app kan zelf geen agenda toevoegen.</strong> Dat gaat één keer via je browser. Die weet niet dat je in de Outlook-app al ingelogd bent, dus Microsoft kan om je inlog vragen. Gebruik hetzelfde account als in de app en bevestig daarna de agenda.</p>
-				<p class="sub" style="margin: 0">Kom je na het inloggen in je mail uit? Ga dan terug naar Pansist en tik nog een keer op de knop; je bent dan al ingelogd.</p>
-				<div class="two">
-					<button class="btn" onclick={() => (outlookHelp = null)}>Annuleren</button>
-					<button class="btn primary" onclick={() => addTo(outlookHelp!)} disabled={busy}>Verder naar Outlook</button>
-				</div>
+				{#if outlookOpened}
+					<p style="margin: 0"><strong>Outlook is geopend in je browser.</strong> Log in en bevestig de agenda. Zag je na het inloggen alleen je mail? Tik dan hieronder; je bent nu ingelogd en komt direct bij de agenda uit.</p>
+					<button class="btn primary" onclick={() => addTo('outlookDirect')} disabled={busy}>Ik ben ingelogd, open de agenda</button>
+					<button class="btn" onclick={() => (outlookHelp = null)}>Klaar</button>
+					<p class="sub" style="margin: 0">Lukt het niet op je telefoon? Doe het één keer op een computer. De agenda komt dan ook in je Outlook-app te staan.</p>
+				{:else}
+					<p style="margin: 0"><strong>De Outlook-app kan zelf geen agenda toevoegen.</strong> Dat gaat één keer via je browser. Die weet niet dat je in de Outlook-app al ingelogd bent, dus Microsoft vraagt om je inlog. Gebruik hetzelfde account als in de app.</p>
+					<div class="two">
+						<button class="btn" onclick={() => (outlookHelp = null)}>Annuleren</button>
+						<button class="btn primary" onclick={() => addTo(outlookHelp!)} disabled={busy}>Verder naar Outlook</button>
+					</div>
+				{/if}
 			</div>
 		{/if}
 		<p class="sub" style="margin: 0">Je agenda-app opent met alles ingevuld; tik daar op Toevoegen of Abonneer. Voor Outlook van je werk: <button class="linkish" onclick={() => addTo('werk')} disabled={busy}>Outlook (werk of school)</button>.</p>

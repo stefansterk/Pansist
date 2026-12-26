@@ -3,10 +3,19 @@
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
+	import { pantry } from '#lib/pantry.svelte.js';
+	import Sheet from './Sheet.svelte';
+	import AllergenCheck from './AllergenCheck.svelte';
 
 	$effect(() => {
-		if (auth.member) kitchen.load();
+		if (auth.member) {
+			kitchen.load();
+			pantry.load();
+		}
 	});
+	const foods = $derived(pantry.products.filter((p) => p.category !== 'huishouden'));
+	const missing = $derived(pantry.allergensMissing.length);
+	let checkOpen = $state(false);
 
 	let busy = $state(false);
 	async function set(patch: Parameters<typeof kitchen.saveSettings>[0]) {
@@ -119,7 +128,17 @@
 			</form>
 		</div>
 	{/each}
+	{#if foods.length}
+		<div class="row">
+			<div><div class="lbl">Allergenen van je producten</div><div class="sub" style="margin: 0">{missing ? `Bij ${missing} van de ${foods.length} nog niet ingevuld` : `Bij alle ${foods.length} ingevuld`}</div></div>
+			{#if missing}<button class="btn" onclick={() => (checkOpen = true)}>Ophalen en nakijken</button>{/if}
+		</div>
+	{/if}
 </section>
+
+<Sheet bind:open={checkOpen} title="Allergenen nakijken">
+	{#if checkOpen}<AllergenCheck onClose={() => (checkOpen = false)} />{/if}
+</Sheet>
 
 <style>
 	.words { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }

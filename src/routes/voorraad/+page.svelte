@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import { gradeOf } from '#lib/nutri.js';
 	import Nutri from '#lib/components/Nutri.svelte';
@@ -131,6 +132,9 @@
 			</div>
 		{/if}
 
+		{#if kitchen.prefs.allergies.length && pantry.allergensMissing.length}
+			<a class="card almiss" href={`${resolve('/meer/planning')}#allergie`}><span>Van <strong>{pantry.allergensMissing.length} {pantry.allergensMissing.length === 1 ? 'product' : 'producten'}</strong> zijn de allergenen niet ingevuld. Daarvoor kan Pansist niet waarschuwen.</span><span aria-hidden="true">›</span></a>
+		{/if}
 		{#if kitchen.leftovers.length}
 			<h2 class="group">Restjes</h2>
 			<ul class="card list rest">
@@ -205,6 +209,7 @@
 </Sheet>
 
 <style>
+	.almiss { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-size: 14px; line-height: 1.45; }
 	.pl { border: none; background: none; padding: 4px 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 	.empty { text-align: left; }

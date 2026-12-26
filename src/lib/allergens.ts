@@ -18,6 +18,11 @@ const OFF: Record<string, Allergen> = {
 	'en:gluten': 'gluten', 'en:milk': 'lactose', 'en:nuts': 'noten', 'en:peanuts': 'pinda', 'en:eggs': 'ei', 'en:soybeans': 'soja',
 	'en:fish': 'vis', 'en:crustaceans': 'schaaldieren', 'en:molluscs': 'schaaldieren', 'en:sesame-seeds': 'sesam', 'en:celery': 'selderij', 'en:mustard': 'mosterd'
 };
+/** Tags van Open Food Facts naar onze allergenen, plus wat er genoemd wordt maar Pansist niet bijhoudt. */
+export function splitOffTags(tags: string[]): { has: Allergen[]; other: string[] } {
+	const more: Record<string, string> = { 'en:sulphur-dioxide-and-sulphites': 'sulfiet', 'en:lupin': 'lupine' };
+	return { has: [...new Set(tags.map((t) => OFF[t]).filter(Boolean))], other: [...new Set(tags.filter((t) => t && !OFF[t] && t !== 'en:none').map((t) => more[t] ?? t.replace(/^[a-z]{2}:/, '').replace(/-/g, ' ')))] };
+}
 /** Allergenen volgens Open Food Facts; null als er niets is ingevuld (dat is iets anders dan "bevat niets"). */
 export function allergensFromOff(tags: string[]): Allergen[] | null {
 	const out = [...new Set(tags.map((t) => OFF[t]).filter(Boolean))];

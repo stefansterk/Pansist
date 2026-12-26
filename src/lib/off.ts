@@ -1,7 +1,7 @@
 import type { Category, Diet, Unit } from './types';
 import { guessCategory, guessDiet, organicFromLabels, organicFromName } from './categorize';
 import { isGrade, type Grade } from './nutri';
-import { allergensFromOff, type Allergen } from './allergens';
+import { allergensFromOff, splitOffTags, type Allergen } from './allergens';
 
 /** Een product zoals Open Food Facts het kent, omgezet naar onze velden. */
 export type OffProduct = {
@@ -241,6 +241,30 @@ export async function uploadOffPhoto(
 	form.set('image', new File([blob], `${field}.jpg`, { type: 'image/jpeg' }));
 	const { error } = await supabase.functions.invoke('off-foto', { body: form });
 	if (error) throw new Error('Uploaden lukte niet.');
+}
+
+export type OffAllergens = { has: Allergen[]; traces: Allergen[]; other: string[]; ingredients: string };
+
+/** Allergenen opzoeken voor producten met een barcode; per 24 producten één verzoek. Wat ontbreekt, is niet gevonden. */
+export async function lookupAllergens(codes: string[], signal?: AbortSignal): Promise<Record<string, OffAllergens>> {
+	const list = [...new Set(codes)].filter((c) => /^\d{6,14}$/.test(c));
+	const bare = (c: string) => c.replace(/^0+/, '');
+	const out: Record<string, OffAllergens> = {};
+	for (let i = 0; i < list.length; i += 24) {
+		const part = list.slice(i, i + 24);
+		const res = await fetch(`https://world.openfoodfacts.org/api/v2/search?code=${part.join(',')}&fields=code,allergens_tags,traces_tags,ingredients_text_nl,ingredients_text&page_size=${part.length}`, { signal });
+		if (!res.ok) throw new Error('Open Food Facts is even niet bereikbaar.');
+		const data = (await res.json()) as { products?: Raw[] };
+		for (const r of data.products ?? []) {
+			// Open Food Facts vult barcodes soms aan met nullen.
+			const code = part.find((c) => bare(c) === bare(String(r.code)));
+			if (!code) continue;
+			const { has, other } = splitOffTags((r.allergens_tags as string[]) ?? []);
+			const traces = splitOffTags((r.traces_tags as string[]) ?? []).has.filter((x) => !has.includes(x));
+			out[code] = { has, traces, other, ingredients: String(r.ingredients_text_nl || r.ingredients_text || '').replace(/_/g, '').replace(/\s+/g, ' ').trim().slice(0, 1500) };
+		}
+	}
+	return out;
 }
 
 /** Nutri-Scores opzoeken voor producten met een barcode (max. 24 per keer, één verzoek). */

@@ -252,6 +252,10 @@ class Pantry {
 	get doubts() {
 		return this.products.map((p) => ({ p, why: this.doubt(p) })).filter((x): x is { p: Product; why: string } => !!x.why);
 	}
+	/** Voedsel waarvan nog niet is ingevuld welke allergenen erin zitten. */
+	get allergensMissing() {
+		return this.products.filter((p) => !p.allergens && p.category !== 'huishouden').sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+	}
 	/** Producten die op moeten en er nog zijn. */
 	get mustUse() {
 		return this.products.filter((p) => p.use_up && this.usableOf(p.id) > 0);
@@ -384,7 +388,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'out_counts' | 'organic'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'out_counts' | 'organic' | 'allergens'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;

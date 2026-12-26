@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AddButton from '#lib/components/AddButton.svelte';
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -78,11 +79,6 @@
 			<h1>Gerechten</h1>
 			<div class="sub">{kitchen.recipes.length} gerechten · favorieten bovenaan</div>
 		</div>
-		{#if auth.member}
-			<button class="add" onclick={openAdd} aria-label="Gerecht toevoegen">
-				<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
-			</button>
-		{/if}
 	</div>
 
 	{#if !isConfigured || !auth.member}
@@ -129,6 +125,7 @@
 			{/each}
 		</ul>
 	{/if}
+	{#if auth.member}<AddButton label="Gerecht toevoegen" onclick={openAdd} />{/if}
 </main>
 
 <Sheet bind:open={addOpen} title="Gerecht toevoegen">
@@ -163,8 +160,6 @@
 
 <style>
 	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-	.add { width: 46px; height: 46px; border-radius: 14px; border: none; background: var(--green); color: #fff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
-	@media (prefers-color-scheme: dark) { .add { color: #0d1f16; } }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 	.chips button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }

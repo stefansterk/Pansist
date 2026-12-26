@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AddButton from '#lib/components/AddButton.svelte';
 	import { gradeOf } from '#lib/nutri.js';
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
@@ -94,11 +95,6 @@
 			<h1>Voorraad</h1>
 			<div class="sub">{pantry.products.length} producten · {counts.inhuis} in huis{counts.bijna ? ` · ${counts.bijna} bijna op` : ''}</div>
 		</div>
-		{#if auth.member}
-			<button class="add" onclick={() => (addOpen = true)} aria-label="Product toevoegen">
-				<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
-			</button>
-		{/if}
 	</div>
 
 	{#if !isConfigured || !auth.member}
@@ -181,6 +177,7 @@
 			<p class="sub" style="text-align: center">Niets gevonden.</p>
 		{/each}
 	{/if}
+	{#if auth.member}<AddButton label="Product toevoegen" onclick={() => (addOpen = true)} />{/if}
 </main>
 
 <Sheet bind:open={addOpen} title="Product toevoegen">
@@ -197,8 +194,6 @@
 
 <style>
 	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-	.add { width: 46px; height: 46px; border-radius: 14px; border: none; background: var(--green); color: #fff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
-	@media (prefers-color-scheme: dark) { .add { color: #0d1f16; } }
 	.empty { text-align: left; }
 	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 	.chips button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }

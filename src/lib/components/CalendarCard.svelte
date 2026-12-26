@@ -12,8 +12,6 @@
 	let confirmOff = $state(false);
 
 	const base = 'gnfwlkdvhbjszxgxtzgz.supabase.co/functions/v1/agenda';
-	const https = $derived(token ? `https://${base}?t=${token}` : '');
-	const webcal = $derived(token ? `webcal://${base}?t=${token}` : '');
 
 	$effect(() => {
 		if (!supabase || !auth.member || loaded) return;
@@ -47,8 +45,44 @@
 		token = null;
 	}
 
+	async function ensure(): Promise<string | null> {
+		if (!token) await create();
+		return token;
+	}
+
+	const enc = encodeURIComponent;
+	const NAME = 'Pansist avondeten';
+	const apps = {
+		apple: (t: string) => `webcal://${base}?t=${t}`,
+		google: (t: string) => `https://calendar.google.com/calendar/render?cid=${enc(`webcal://${base}?t=${t}`)}`,
+		outlook: (t: string) => `https://outlook.live.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`,
+		werk: (t: string) => `https://outlook.office.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`
+	};
+	type App = keyof typeof apps;
+
+	/** Opent de agenda-app met het abonnement al ingevuld; je hoeft alleen nog te bevestigen. */
+	async function addTo(app: App) {
+		// Een nieuw venster moet direct bij de tik open, anders blokkeert de browser het.
+		const win = app === 'apple' ? null : window.open('', '_blank');
+		const t = await ensure();
+		if (!t) return win?.close();
+		const url = apps[app](t);
+		if (win) win.location.href = url;
+		else location.href = url;
+	}
+
+	const apple = typeof navigator !== 'undefined' && /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+	const order: { app: App; label: string }[] = [
+		...(apple ? [{ app: 'apple' as App, label: 'Apple Agenda' }] : []),
+		{ app: 'google', label: 'Google Agenda' },
+		{ app: 'outlook', label: 'Outlook' },
+		...(apple ? [] : [{ app: 'apple' as App, label: 'Apple Agenda' }])
+	];
+
 	async function copy() {
-		await navigator.clipboard.writeText(https);
+		const t = await ensure();
+		if (!t) return;
+		await navigator.clipboard.writeText(`https://${base}?t=${t}`);
 		copied = true;
 	}
 </script>
@@ -58,25 +92,26 @@
 	<p class="sub" style="margin: 0">Zet het avondeten in je eigen agenda (Google, Apple of Outlook). Je ziet alleen de dagen waarop je mee-eet. Pansist leest je agenda niet.</p>
 	{#if !loaded}
 		<p class="sub">Laden…</p>
-	{:else if !token}
-		<button class="btn primary" onclick={create} disabled={busy}>Agenda-link maken</button>
 	{:else}
-		<a class="btn primary" href={webcal}>Toevoegen aan agenda op dit apparaat</a>
-		<button class="btn" onclick={copy}>{copied ? 'Link gekopieerd' : 'Link kopiëren'}</button>
+		<div class="apps">
+			{#each order as o, i (o.app)}
+				<button class={['btn', i === 0 && 'primary']} onclick={() => addTo(o.app)} disabled={busy}>Toevoegen aan {o.label}</button>
+			{/each}
+		</div>
+		<p class="sub" style="margin: 0">Je agenda-app opent met alles ingevuld; tik daar op Toevoegen of Abonneer. Voor Outlook van je werk: <button class="linkish" onclick={() => addTo('werk')} disabled={busy}>Outlook (werk of school)</button>.</p>
 		<details class="how">
-			<summary>Hoe voeg ik hem toe?</summary>
-			<ul>
-				<li><strong>iPhone/Mac:</strong> tik op de knop hierboven en kies Abonneer.</li>
-				<li><strong>Google Agenda:</strong> kopieer de link en ga op een computer naar Google Agenda → Andere agenda's → + → Via URL.</li>
-				<li><strong>Outlook:</strong> kopieer de link, ga naar Agenda → Agenda toevoegen → Abonneren via internet.</li>
-			</ul>
+			<summary>Andere agenda-app</summary>
+			<p class="sub">Kopieer de link en voeg hem in je agenda-app toe als agenda via internet (abonneren via URL).</p>
+			<button class="btn" onclick={copy} disabled={busy}>{copied ? 'Link gekopieerd' : 'Link kopiëren'}</button>
 			<p class="sub">Agenda-apps verversen zo'n abonnement zelf, meestal een paar keer per dag. Google kan er tot een dag over doen.</p>
 		</details>
-		<p class="sub" style="margin: 0">Deel deze link niet: wie hem heeft, ziet jullie avondeten. Je kunt hem altijd intrekken.</p>
-		<div class="two">
-			<button class="btn" onclick={create} disabled={busy}>Nieuwe link</button>
-			<button class="btn warn" onclick={() => (confirmOff = true)} disabled={busy}>Intrekken</button>
-		</div>
+		{#if token}
+			<p class="sub" style="margin: 0">Deel je agenda-link niet: wie hem heeft, ziet jullie avondeten. Een nieuwe link maakt de oude ongeldig.</p>
+			<div class="two">
+				<button class="btn" onclick={create} disabled={busy}>Nieuwe link</button>
+				<button class="btn warn" onclick={() => (confirmOff = true)} disabled={busy}>Intrekken</button>
+			</div>
+		{/if}
 	{/if}
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 </section>
@@ -86,6 +121,7 @@
 <style>
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.how summary { cursor: pointer; font-weight: 600; color: var(--green); min-height: 36px; display: flex; align-items: center; }
-	.how ul { margin: 6px 0; padding-left: 20px; line-height: 1.5; font-size: 14px; }
 	.warn { color: var(--danger) !important; }
+	.apps { display: grid; gap: 8px; }
+	.linkish { border: none; background: none; padding: 0; font: inherit; color: var(--green); text-decoration: underline; cursor: pointer; }
 </style>

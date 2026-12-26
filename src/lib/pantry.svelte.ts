@@ -320,6 +320,14 @@ class Pantry {
 		}
 	}
 
+	/** Houdbaarheidsdatum van een partij aanpassen (leeg = lang houdbaar). */
+	async setBatchExpiry(id: string, expires_on: string | null) {
+		this.hh();
+		const { error } = await supabase!.from('pantry_batches').update({ expires_on }).eq('id', id);
+		if (error) throw error;
+		this.batches = this.batches.map((x) => (x.id === id ? { ...x, expires_on } : x));
+	}
+
 	async removeBatch(id: string) {
 		this.hh();
 		const { error } = await supabase!.from('pantry_batches').delete().eq('id', id);

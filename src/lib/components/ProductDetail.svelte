@@ -8,6 +8,7 @@
 	import ProductForm from './ProductForm.svelte';
 	import Confirm from './Confirm.svelte';
 	import PriceCard from './PriceCard.svelte';
+	import { toast } from '#lib/toast.svelte.js';
 
 	let { productId, onClose }: { productId: string; onClose: () => void } = $props();
 
@@ -68,27 +69,35 @@
 			<button class="btn" onclick={() => minus(p)} disabled={busy || stock <= 0} aria-label="Eén verpakking minder">− {fmtQty(p.unit, p.pack)}</button>
 			<button class="btn primary" onclick={() => plus(p)} disabled={busy} aria-label="Eén verpakking erbij">+ {fmtQty(p.unit, p.pack)}</button>
 		</div>
-		{#if pantry.shelfDays(p)}
-			<div class="field">
-				<label for="pd-exp">Houdbaar tot (voor wat je toevoegt)</label>
-				<input id="pd-exp" class="input" type="date" bind:value={addExpiry} />
-			</div>
-		{/if}
+		<div class="field">
+			<label for="pd-exp">Houdbaar tot, voor wat je met + toevoegt</label>
+			<input id="pd-exp" class="input" type="date" bind:value={addExpiry} />
+		</div>
 
 		<form class="exact" onsubmit={(e) => { e.preventDefault(); setExact(p); }}>
 			<input class="input" inputmode="decimal" placeholder={`Precies geteld (${p.unit})`} bind:value={exact} aria-label="Precieze hoeveelheid" />
 			<button class="btn" disabled={busy || !exact.trim()}>Zet</button>
 		</form>
 
-		{#if batches.length > 0 && batches.some((b) => b.expires_on)}
+		{#if batches.length > 0}
 			<div class="card batches">
-				<h3>Houdbaarheid</h3>
+				<h3>Houdbaarheid van wat je in huis hebt</h3>
 				{#each batches as b (b.id)}
 					<div class="batch">
-						<span>{fmtQty(p.unit, b.qty)}</span>
-						<span class={['date', b.expires_on && daysUntil(b.expires_on) < 0 && 'over', b.expires_on && daysUntil(b.expires_on) >= 0 && daysUntil(b.expires_on) <= 2 && 'soon']}>
-							{b.expires_on ? (daysUntil(b.expires_on) < 0 ? `over datum (${fmtDate(b.expires_on)})` : `tot ${fmtDate(b.expires_on)}`) : 'lang houdbaar'}
-						</span>
+						<span class="q">{fmtQty(p.unit, b.qty)}</span>
+						<div class="when">
+							<input
+								class="input"
+								type="date"
+								value={b.expires_on ?? ''}
+								aria-label={`Houdbaar tot, ${fmtQty(p.unit, b.qty)}`}
+								onchange={(e) => { const v = e.currentTarget.value || null; act(async () => { await pantry.setBatchExpiry(b.id, v); toast.show(v ? `Houdbaar tot ${fmtDate(v)}` : 'Op lang houdbaar gezet'); }); }}
+								disabled={busy}
+							/>
+							<span class={['date', b.expires_on && daysUntil(b.expires_on) < 0 && 'over', b.expires_on && daysUntil(b.expires_on) >= 0 && daysUntil(b.expires_on) <= 2 && 'soon']}>
+								{b.expires_on ? (daysUntil(b.expires_on) < 0 ? 'over datum' : daysUntil(b.expires_on) === 0 ? 'vandaag' : `nog ${daysUntil(b.expires_on)} ${daysUntil(b.expires_on) === 1 ? 'dag' : 'dagen'}`) : 'lang houdbaar'}
+							</span>
+						</div>
 						<button class="btn link warn" onclick={() => act(() => pantry.removeBatch(b.id))} disabled={busy}>Weg</button>
 					</div>
 				{/each}
@@ -122,6 +131,9 @@
 	.exact { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 	.batches h3 { margin: 0 0 6px; font-size: 15px; }
 	.batch { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; min-height: 40px; border-top: 1px solid var(--line); }
+	.batch .q { min-width: 52px; font-weight: 600; }
+	.when { display: grid; gap: 2px; padding: 6px 0; }
+	.when .input { min-height: 40px; padding: 6px 10px; }
 	.batch:first-of-type { border-top: none; }
 	.date { color: var(--muted); font-size: 14px; }
 	.date.soon { color: #b06a00; font-weight: 600; }

@@ -42,7 +42,9 @@ export function fmtStock(p: Packed, q: number): string {
 	return n ? fmtPieces(packs * n) : fmtQty(p.unit, q);
 }
 
-export const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+/** De datum van een moment, volgens de klok van dit apparaat. */
+export const localISO = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+export const todayISO = () => localISO(new Date());
 
 export function addDaysISO(iso: string, days: number): string {
 	const d = new Date(iso + 'T12:00:00');

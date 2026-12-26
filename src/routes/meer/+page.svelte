@@ -3,8 +3,9 @@
 	import { auth } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { aiChanges } from '#lib/aiChanges.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
-	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
+	import { addDaysISO, fmtDate, fmtEuro, localISO, todayISO } from '#lib/format.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import { isAppAdmin } from '#lib/admin.js';
 
@@ -12,6 +13,7 @@
 		if (auth.member) {
 			pantry.load();
 			kitchen.load();
+			aiChanges.load();
 		}
 	});
 
@@ -38,7 +40,8 @@
 				{ href: '/meer/huishouden', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3', title: 'Huishouden en account', sub: `${auth.household?.name ?? 'Jouw huishouden'} · ${kitchen.members.length} ${kitchen.members.length === 1 ? 'lid' : 'leden'}` },
 				{ href: '/meer/planning', icon: 'M4 7h16M4 7v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v1M8 3v4M16 3v4', title: 'Koken, planning en allergieën', sub: `${kitchen.prefs.veg_target} vega-dagen${kitchen.prefs.allergies.length ? ` · allergie: ${kitchen.prefs.allergies.join(', ')}` : ` · niet herhalen binnen ${kitchen.prefs.no_repeat_days} dagen`}` },
 				{ href: '/meer/agenda', icon: 'M12 8v4l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', title: 'Avondeten in je agenda', sub: 'Google, Apple of Outlook' },
-				{ href: '/meer/ai', icon: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z', title: 'Eigen AI koppelen', sub: 'Claude, ChatGPT en andere via MCP' }
+				{ href: '/meer/ai', icon: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z', title: 'Eigen AI koppelen', sub: 'Claude, ChatGPT en andere via MCP' },
+				...(aiChanges.list.length ? [{ href: '/meer/ai/wijzigingen', icon: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2', title: 'Veranderd door je AI', sub: `Laatste ${fmtDate(localISO(new Date(aiChanges.list[0].created_at)))}. Bekijken en ongedaan maken` }] : [])
 			]
 		},
 		{

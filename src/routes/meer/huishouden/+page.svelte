@@ -6,6 +6,7 @@
 	import Confirm from '#lib/components/Confirm.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen, MEMBER_COLORS } from '#lib/kitchen.svelte.js';
+	import { aiChanges } from '#lib/aiChanges.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { clearSnapshots } from '#lib/snapshot.js';
 
@@ -185,12 +186,14 @@
 		if (k === 'admin' && m) await run(async () => { const { error: e } = await supabase!.rpc('make_admin', { p_member: m.id }); if (e) throw e; await auth.loadMembership(); await loadMembers(); }, `${m.name} is nu beheerder.`);
 		if (k === 'leave') await run(async () => { const { error: e } = await supabase!.rpc('leave_household'); if (e) throw e; pantry.reset();
 		kitchen.reset();
+		aiChanges.reset();
 		shopping.reset();
 		clearSnapshots(); await auth.loadMembership(); });
 		if (k === 'delete') {
 			await run(async () => { const { error: e } = await supabase!.rpc('delete_my_account'); if (e) throw e; });
 			pantry.reset();
 		kitchen.reset();
+		aiChanges.reset();
 		shopping.reset();
 		clearSnapshots();
 			await auth.signOut();
@@ -201,6 +204,7 @@
 	async function logout() {
 		pantry.reset();
 		kitchen.reset();
+		aiChanges.reset();
 		shopping.reset();
 		clearSnapshots();
 		await auth.signOut();

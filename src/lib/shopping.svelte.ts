@@ -134,10 +134,10 @@ class Shopping {
 		// Behoefte per dag uit de planning, op volgorde van datum
 		const demand: { date: string; pid: string; qty: number; why: string }[] = [];
 		for (const plan of kitchen.plans) {
-			if (plan.meal !== 'diner' || plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.date < today || plan.date >= end) continue;
+			if (plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.skipped || plan.date < today || plan.date >= end) continue;
 			const r = kitchen.recipe(plan.recipe_id);
 			const wd = plan.date === today ? 'vandaag' : new Date(plan.date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
-			for (const n of kitchen.needs(plan.recipe_id, kitchen.portions(plan), plan.choices).needs) demand.push({ date: plan.date, pid: n.product_id, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}` });
+			for (const n of kitchen.needs(plan.recipe_id, kitchen.cookPortions(plan), plan.choices).needs) demand.push({ date: plan.date, pid: n.product_id, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}` });
 		}
 		demand.sort((a, b) => a.date.localeCompare(b.date));
 

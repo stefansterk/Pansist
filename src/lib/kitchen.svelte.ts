@@ -7,13 +7,18 @@ import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
-import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe } from './types';
+import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal } from './types';
+import { BASES, PROTEINS, baseOf, proteinOf, type Base, type Protein } from './variety';
 import { addDaysISO, daysUntil } from './format';
 
 export type Need = { product_id: string; qty: number };
 export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[] };
 
 /** Gerechten, ingrediënten, planning en leden van het huishouden, live bijgewerkt. */
+/** Volgorde op een dag. */
+export const MEALS: Meal[] = ['ontbijt', 'lunch', 'diner', 'bakken'];
+export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', bakken: 'Bakken' };
+
 /** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
 
@@ -168,7 +173,7 @@ class Kitchen {
 		if (!slots.length) return out;
 		const expiring = this.useFirst().map((x) => x.product_id);
 		const vegWanted = this.vegShort(date, extra);
-		const last = this.plans.filter((p) => p.recipe_id === rid && p.date < date).sort((a, b) => b.date.localeCompare(a.date))[0];
+		const last = this.live.filter((p) => p.recipe_id === rid && p.date < date).sort((a, b) => b.date.localeCompare(a.date))[0];
 		const lastPick = last ? this.resolve(rid, last.choices) : {};
 		for (const s of slots) {
 			const scored = s.options.map((o, i) => {
@@ -189,9 +194,21 @@ class Kitchen {
 		}
 		return out;
 	}
+	/** Avondeten met een gerecht, voor het vega-doel en de afwisseling. */
+	private dinners(): Planned[] {
+		return this.live.filter((p) => p.recipe_id && p.meal === 'diner').map((p) => ({ date: p.date, recipe_id: p.recipe_id!, choices: p.choices }));
+	}
+	/** Basis en eiwit: zelf ingesteld, anders afgeleid. Het eiwit volgt de gekozen variant. */
+	baseOf(r: Recipe, choices?: Choices | null): Base | null {
+		return r.base ?? baseOf(r.name, this.ingredientsFor(r.id, choices).map((i) => i.name));
+	}
+	proteinOf(r: Recipe, choices?: Choices | null): Protein | null {
+		const varies = this.slotsOf(r.id).length > 0;
+		return (varies ? null : r.protein) ?? proteinOf(this.ingredientsFor(r.id, choices).map((i) => i.name), varies ? '' : r.name) ?? r.protein ?? null;
+	}
 	/** Of er in de week van deze dag nog vega-dagen nodig zijn voor het doel. */
 	private vegShort(date: string, extra: Planned[] = []) {
-		const all: Planned[] = [...this.plans.filter((p) => p.recipe_id).map((p) => ({ date: p.date, recipe_id: p.recipe_id!, choices: p.choices })), ...extra];
+		const all: Planned[] = [...this.dinners(), ...extra];
 		const start = addDaysISO(date, -((new Date(date + 'T12:00:00').getDay() + 6) % 7));
 		const n = all.filter((p) => p.date >= start && p.date < addDaysISO(start, 7) && p.date !== date).filter((p) => { const r = this.recipe(p.recipe_id); return r && this.isVeg(r, p.choices); }).length;
 		return n < this.prefs.veg_target;
@@ -220,6 +237,10 @@ class Kitchen {
 		const d = this.dietOf(r, choices);
 		return d === 'vegan' || d === 'vega';
 	}
+	/** Wat echt telt: zonder wat uiteindelijk niet is gekookt. */
+	get live() {
+		return this.plans.filter((p) => !p.skipped);
+	}
 	plan(date: string, meal: MealPlan['meal'] = 'diner') {
 		return this.plans.find((p) => p.date === date && p.meal === meal);
 	}
@@ -229,8 +250,13 @@ class Kitchen {
 	eatersOf(p: Pick<MealPlan, 'eaters'>) {
 		return p.eaters ?? this.members.map((m) => m.id);
 	}
-	portions(p: Pick<MealPlan, 'eaters' | 'guests'>) {
+	portions(p: Pick<MealPlan, 'eaters' | 'guests'> & { servings?: number | null }) {
+		if (p.servings) return p.servings;
 		return Math.max(1, this.eatersOf(p).length + (p.guests ?? 0));
+	}
+	/** Hoeveel porties er gekookt worden: wie mee-eet plus wat je bewust extra maakt. */
+	cookPortions(p: Pick<MealPlan, 'eaters' | 'guests' | 'extra_portions'> & { servings?: number | null }) {
+		return this.portions(p) + (p.extra_portions ?? 0);
 	}
 	/** Benodigde hoeveelheden per product voor een gerecht en aantal porties. */
 	needs(rid: string, portions: number, choices?: Choices | null): { needs: Need[]; unknown: string[] } {
@@ -257,17 +283,19 @@ class Kitchen {
 		const stock = (pid: string) => (left.has(pid) ? left.get(pid)! : pantry.usableOf(pid));
 		const out = new Map<string, DayCheck>();
 		const all = this.plans
-			.filter((p) => p.meal === 'diner' && p.kind === 'recept' && p.recipe_id && !p.cooked_at && p.date >= today)
-			.sort((a, b) => a.date.localeCompare(b.date));
+			.filter((p) => p.kind === 'recept' && p.recipe_id && !p.cooked_at && !p.skipped && p.date >= today)
+			.sort((a, b) => a.date.localeCompare(b.date) || MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal));
 		for (const p of all) {
-			const { needs, unknown } = this.needs(p.recipe_id!, this.portions(p), p.choices);
+			const { needs, unknown } = this.needs(p.recipe_id!, this.cookPortions(p), p.choices);
 			const missing: DayCheck['missing'] = [];
 			for (const n of needs) {
 				const { uses, short } = pantry.allocate(n.product_id, n.qty, stock);
 				for (const u of uses) left.set(u.product_id, stock(u.product_id) - u.qty);
 				if (short > 0) missing.push({ product_id: n.product_id, short });
 			}
-			if (dates.includes(p.date)) out.set(p.date, { date: p.date, missing, unknown });
+			if (!dates.includes(p.date)) continue;
+			const ex = out.get(p.date);
+			out.set(p.date, { date: p.date, missing: [...(ex?.missing ?? []), ...missing.filter((m) => !ex?.missing.some((x) => x.product_id === m.product_id))], unknown: [...(ex?.unknown ?? []), ...unknown] });
 		}
 		return out;
 	}
@@ -318,7 +346,7 @@ class Kitchen {
 	}
 
 	lastCooked(rid: string) {
-		return this.plans.filter((p) => p.recipe_id === rid && p.date <= todayISO()).map((p) => p.date).sort().pop() ?? null;
+		return this.live.filter((p) => p.recipe_id === rid && p.date <= todayISO()).map((p) => p.date).sort().pop() ?? null;
 	}
 
 	// ---------- slim plannen ----------
@@ -337,8 +365,8 @@ class Kitchen {
 		const planned = new Set<string>();
 		const today = todayISO();
 		for (const p of this.plans) {
-			if (p.kind !== 'recept' || !p.recipe_id || p.cooked_at || p.date < today || p.date > addDaysISO(today, 2)) continue;
-			for (const n of this.needs(p.recipe_id, this.portions(p), p.choices).needs) {
+			if (p.kind !== 'recept' || !p.recipe_id || p.cooked_at || p.skipped || p.date < today || p.date > addDaysISO(today, 2)) continue;
+			for (const n of this.needs(p.recipe_id, this.cookPortions(p), p.choices).needs) {
 				planned.add(n.product_id);
 				for (const u of pantry.allocate(n.product_id, n.qty).uses) planned.add(u.product_id);
 			}
@@ -357,7 +385,7 @@ class Kitchen {
 		const reasons: string[] = [];
 		let s = 0;
 		const prefs = this.prefs;
-		const allPlans: Planned[] = [...this.plans.filter((p) => p.recipe_id).map((p) => ({ date: p.date, recipe_id: p.recipe_id!, choices: p.choices })), ...extraPlanned];
+		const allPlans: Planned[] = [...this.dinners(), ...extraPlanned];
 		// Niet te vaak hetzelfde
 		const near = allPlans.filter((p) => p.recipe_id === r.id && Math.abs(daysUntil(p.date) - daysUntil(date)) < prefs.no_repeat_days);
 		if (near.length) s -= 20;
@@ -388,6 +416,22 @@ class Kitchen {
 		const weekPlans = allPlans.filter((p) => p.date >= weekStart && p.date < addDaysISO(weekStart, 7));
 		const vegCount = weekPlans.filter((p) => { const rr = this.recipe(p.recipe_id); return rr && this.isVeg(rr, p.choices); }).length;
 		if (d && (d === 'vegan' || d === 'vega') && vegCount < prefs.veg_target) { s += 4; reasons.push('vega-dag'); }
+		// Afwisseling: niet twee dagen achter elkaar dezelfde basis of hetzelfde eiwit
+		const day = daysUntil(date);
+		const base = this.baseOf(r, choices);
+		const prot = this.proteinOf(r, choices);
+		// Per dag telt wat het laatst bekend is: een voorstel voor die dag gaat voor.
+		const around = allPlans.filter((p) => { const dd = Math.abs(daysUntil(p.date) - day); return dd > 0 && dd <= 2; });
+		let clash = '';
+		for (const p of around) {
+			const o = this.recipe(p.recipe_id);
+			if (!o || o.id === r.id) continue;
+			const dd = Math.abs(daysUntil(p.date) - day);
+			if (base && base !== 'anders' && this.baseOf(o, p.choices) === base) { s -= dd === 1 ? 6 : 3; clash = BASES.find((b) => b.id === base)!.name.toLowerCase(); }
+			if (prot && prot !== 'anders' && dd === 1 && this.proteinOf(o, p.choices) === prot) { s -= 3; clash ||= PROTEINS.find((b) => b.id === prot)!.name.toLowerCase(); }
+		}
+		if (clash) reasons.push(`kort na elkaar ${clash}`);
+		else if (around.length && (base || prot)) reasons.push('afwisselend');
 		// Doordeweeks liever snel
 		const wd = new Date(date + 'T12:00:00').getDay();
 		if (prefs.quick_weekdays && wd >= 1 && wd <= 4 && r.prep_minutes) {
@@ -422,7 +466,7 @@ class Kitchen {
 	cookCounts() {
 		const since = addDaysISO(todayISO(), -30);
 		const counts = new Map(this.members.map((m) => [m.id, 0]));
-		for (const p of this.plans) if (p.date >= since && p.date <= todayISO()) for (const c of p.cooks) counts.set(c, (counts.get(c) ?? 0) + 1);
+		for (const p of this.live) if (p.date >= since && p.date <= todayISO()) for (const c of p.cooks) counts.set(c, (counts.get(c) ?? 0) + 1);
 		return counts;
 	}
 	fairCook(): HouseholdMember | null {
@@ -529,13 +573,71 @@ class Kitchen {
 
 	/** Gekookt: haalt de ingrediënten van de voorraad af en markeert de dag. */
 	async markCooked(p: MealPlan, deduct: Need[]) {
+		const used: Used[] = [];
 		for (const n of this.deduction(deduct))
-			for (const u of n.uses) await pantry.use(u.product_id, Math.min(u.qty, pantry.stockOf(u.product_id)));
-		await this.savePlan({ ...p, cooked_at: new Date().toISOString() });
+			for (const u of n.uses) used.push(...(await pantry.use(u.product_id, Math.min(u.qty, pantry.stockOf(u.product_id)))));
+		await this.savePlan({ ...p, cooked_at: new Date().toISOString(), skipped: false, used: used.length ? used : null });
 	}
 
+	/** Toch niet gekookt: de ingrediënten gaan terug in de voorraad, met hun oude houdbaarheidsdatum. */
 	async undoCooked(p: MealPlan) {
-		await this.savePlan({ ...p, cooked_at: null });
+		await this.savePlan({ ...p, cooked_at: null, used: null });
+		for (const u of p.used ?? []) if (pantry.product(u.product_id)) await pantry.add(u.product_id, u.qty, u.expires_on);
+	}
+
+	/** Gepland van de afgelopen dagen waarvan nog niet duidelijk is of het gekookt is, nieuwste eerst. */
+	get toConfirm(): MealPlan[] {
+		const today = todayISO();
+		return this.plans
+			.filter((p) => p.date < today && p.date >= addDaysISO(today, -3) && !p.cooked_at && !p.skipped && ((p.kind === 'recept' && p.recipe_id) || (p.kind === 'restjes' && p.leftover_id)))
+			.sort((a, b) => b.date.localeCompare(a.date) || MEALS.indexOf(b.meal) - MEALS.indexOf(a.meal));
+	}
+	async skip(p: MealPlan) {
+		await this.savePlan({ ...p, skipped: true });
+	}
+
+	// ---------- verplaatsen ----------
+
+	/** Kan deze dag meeschuiven of wisselen? Gekookt en voorbij ligt vast. */
+	movable(date: string) {
+		const p = this.plan(date);
+		return date >= todayISO() && !p?.cooked_at && !p?.skipped;
+	}
+	/** Wisselt twee dagen; is de andere dag leeg, dan verhuist het gerecht. */
+	swapMoves(from: string, to: string): Record<string, string> {
+		const a = this.plan(from);
+		const b = this.plan(to);
+		return { ...(a ? { [a.id]: to } : {}), ...(b ? { [b.id]: from } : {}) };
+	}
+	/** Voegt in voor een dag: de dagen ertussen schuiven een plek op. before = null betekent helemaal achteraan. */
+	insertMoves(from: string, before: string | null, dates: string[]): Record<string, string> {
+		const days = dates.filter((d) => this.movable(d));
+		const list = days.map((d) => this.plan(d)?.id ?? null);
+		const i = days.indexOf(from);
+		let j = before === null ? days.length : days.findIndex((d) => d >= before);
+		if (j === -1) j = days.length;
+		if (i === -1) return {};
+		const [item] = list.splice(i, 1);
+		if (j > i) j--;
+		list.splice(j, 0, item);
+		const out: Record<string, string> = {};
+		list.forEach((id, n) => { if (id && this.plans.find((p) => p.id === id)?.date !== days[n]) out[id] = days[n]; });
+		return out;
+	}
+	/** Voert de verplaatsing in één keer uit. Geeft terug hoe het weer ongedaan kan. */
+	async move(moves: Record<string, string>): Promise<Record<string, string>> {
+		this.hh();
+		const back = Object.fromEntries(Object.keys(moves).map((id) => [id, this.plans.find((p) => p.id === id)!.date]));
+		if (!Object.keys(moves).length) return back;
+		const { data, error } = await supabase!.rpc('move_meals', { p_moves: moves });
+		if (error) throw error;
+		const rows = data as MealPlan[];
+		this.plans = this.plans.map((p) => rows.find((r) => r.id === p.id) ?? p);
+		return back;
+	}
+	/** Restjes die na een verplaatsing te laat gepland staan. */
+	lateLeftover(dates: string[]) {
+		return dates.map((d) => this.plan(d)).find((p) => p?.kind === 'restjes' && this.leftovers.some((l) => l.id === p.leftover_id && l.until < p.date));
 	}
 
 	// ---------- restjes ----------

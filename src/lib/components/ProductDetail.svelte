@@ -40,7 +40,7 @@
 	}
 
 	const plus = (pr: Product) => act(() => pantry.add(pr.id, pr.pack, addExpiry || null));
-	const minus = (pr: Product) => act(() => pantry.use(pr.id, Math.min(pr.pack, stock)));
+	const minus = (pr: Product) => act(async () => void (await pantry.use(pr.id, Math.min(pr.pack, stock))));
 </script>
 
 {#if !p}

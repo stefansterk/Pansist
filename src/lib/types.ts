@@ -1,3 +1,4 @@
+import type { Base, Protein } from './variety';
 export type Unit = 'st' | 'g' | 'ml';
 export type Diet = 'vegan' | 'vega' | 'vis' | 'vlees';
 export type Category =
@@ -77,6 +78,9 @@ export type Recipe = {
 	rating: number | null;
 	meal_type: MealType;
 	updated_at: string;
+	/** Voor afwisseling; leeg = automatisch bepaald. */
+	base?: Base | null;
+	protein?: Protein | null;
 };
 
 export type MealType = 'diner' | 'lunch' | 'ontbijt' | 'bakken';
@@ -103,12 +107,15 @@ export type Ingredient = {
 /** Gekozen variant: keuzegroep → naam van het ingrediënt. */
 export type Choices = Record<string, string>;
 
+export type Meal = 'ontbijt' | 'lunch' | 'diner' | 'bakken';
+/** Wat er bij het koken van de voorraad af ging, om het terug te kunnen zetten. */
+export type Used = { product_id: string; qty: number; expires_on: string | null };
 export type MealKind = 'recept' | 'restjes' | 'uit' | 'geen';
 export type MealPlan = {
 	id: string;
 	household_id: string;
 	date: string;
-	meal: 'ontbijt' | 'lunch' | 'diner';
+	meal: Meal;
 	kind: MealKind;
 	recipe_id: string | null;
 	note: string | null;
@@ -118,6 +125,13 @@ export type MealPlan = {
 	cooked_at: string | null;
 	leftover_id?: string | null;
 	choices?: Choices | null;
+	/** Bewust meer koken, voor restjes. */
+	extra_portions?: number;
+	/** Vast aantal porties (bakken); leeg = eters plus gasten. */
+	servings?: number | null;
+	/** Stond gepland, maar is niet gekookt of gegeten. */
+	skipped?: boolean;
+	used?: Used[] | null;
 };
 
 export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid' };

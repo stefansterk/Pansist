@@ -1,14 +1,18 @@
 <script lang="ts">
-	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
+	import CookMode from './CookMode.svelte';
+	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
-	import { nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
-	import { dietName, type Choices, type MealKind, type MealPlan } from '#lib/types.js';
+	import { addDaysISO, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
+	import { dietName, type Choices, type Meal, type MealKind, type MealPlan } from '#lib/types.js';
 
-	let { date, presetRecipe = null, onDone }: { date: string; presetRecipe?: string | null; onDone: () => void } = $props();
+	let { date, meal = 'diner', presetRecipe = null, cook = false, onDone, onMeal }: { date: string; meal?: Meal; presetRecipe?: string | null; cook?: boolean; onDone: () => void; onMeal?: (m: Meal) => void } = $props();
 
 	// svelte-ignore state_referenced_locally
-	const existing = kitchen.plan(date);
+	const existing = kitchen.plan(date, meal);
+	// svelte-ignore state_referenced_locally
+	const dinner = meal === 'diner';
 	// svelte-ignore state_referenced_locally
 	const preset = presetRecipe;
 	let kind = $state<MealKind>(preset ? 'recept' : (existing?.kind ?? 'recept'));
@@ -21,26 +25,33 @@
 	let picking = $state(!(preset ?? existing?.recipe_id) && (preset ? 'recept' : (existing?.kind ?? 'recept')) === 'recept');
 	let busy = $state(false);
 	let error = $state('');
-	let cookStep = $state(false);
+	// svelte-ignore state_referenced_locally
+	let cookStep = $state(cook && !!existing?.recipe_id && !existing.cooked_at);
+	let cooking = $state(false);
+	let moving = $state(false);
+	let extra = $state(existing?.extra_portions ?? 0);
+	// Bakken gaat per keer: 1x het hele recept.
+	let times = $state(existing?.servings ? Math.max(1, Math.round(existing.servings / (kitchen.recipe(existing.recipe_id)?.servings || 1))) : 1);
 	// svelte-ignore state_referenced_locally
 	let leftoverId = $state<string | null>(existing?.leftover_id ?? null);
 	let leftPortions = $state(0);
 	const freeLeftovers = $derived(kitchen.freeLeftovers(date).concat(kitchen.leftovers.filter((l) => l.id === existing?.leftover_id)));
 	$effect(() => {
-		if (cookStep && recipe) leftPortions = Math.max(0, recipe.servings - portions);
+		if (cookStep) leftPortions = extra;
 	});
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const options = $derived(
 		kitchen.recipes
-			.filter((r) => !q.trim() || norm(r.name).includes(norm(q.trim())))
+			.filter((r) => (q.trim() ? norm(r.name).includes(norm(q.trim())) : (r.meal_type ?? 'diner') === meal))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (kitchen.lastCooked(a.id) ?? '').localeCompare(kitchen.lastCooked(b.id) ?? '') || a.name.localeCompare(b.name, 'nl'))
 			.slice(0, 30)
 	);
-	const suggested = $derived(q.trim() ? [] : kitchen.suggestions(date, [], 3).filter((x) => x.score > -10));
+	const suggested = $derived(q.trim() || !dinner ? [] : kitchen.suggestions(date, [], 3).filter((x) => x.score > -10));
 	const fair = $derived(kitchen.fairCook());
-	const portions = $derived(Math.max(1, eaters.length + guests));
 	const recipe = $derived(kitchen.recipe(recipeId));
+	const portions = $derived(meal === 'bakken' ? (recipe?.servings ?? 1) * times : Math.max(1, eaters.length + guests));
+	const cookN = $derived(portions + extra);
 	// Varianten: wat al gekozen was, anders het voorstel voor deze dag; aantikken wijzigt het.
 	const slots = $derived(recipeId ? kitchen.slotsOf(recipeId) : []);
 	let picked = $state<Choices>({});
@@ -49,7 +60,7 @@
 	const slotRows = $derived(slots.map((s) => ({ id: s.id, options: s.options.map((o) => ({ o, on: choices[s.id] === o.name, hits: kitchen.optionHits(o) })) })));
 	const slotAllergy = $derived(slotRows.flatMap((s) => s.options.filter((x) => x.on).flatMap((x) => x.hits.allergy)));
 	const variant = $derived(kitchen.variantOf(recipeId, choices));
-	const needs = $derived(recipeId ? kitchen.needs(recipeId, portions, choices) : { needs: [], unknown: [] });
+	const needs = $derived(recipeId ? kitchen.needs(recipeId, cookN, choices) : { needs: [], unknown: [] });
 	const isPast = $derived(date <= todayISO());
 	const allIds = $derived(kitchen.members.map((m) => m.id));
 	const short = $derived(needs.needs.filter((n) => !pantry.covered(n.product_id, n.qty)));
@@ -59,25 +70,90 @@
 
 	const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
-	async function save() {
-		error = '';
-		if (kind === 'recept' && !recipeId) return (error = 'Kies een gerecht, of kies Restjes, Uit eten of Geen.');
-		busy = true;
-		try {
-			const everyone = eaters.length === allIds.length && allIds.every((id) => eaters.includes(id));
-			await kitchen.savePlan({
+	const row = () => {
+		const everyone = eaters.length === allIds.length && allIds.every((id) => eaters.includes(id));
+		const same = !!existing && existing.recipe_id === recipeId && existing.kind === kind;
+		return {
 				id: existing?.id,
 				date,
+				meal,
 				kind,
 				recipe_id: kind === 'recept' ? recipeId : null,
 				choices: kind === 'recept' && slots.length ? choices : null,
 				cooks: kind === 'recept' || kind === 'restjes' ? cooks : [],
 				eaters: everyone ? null : eaters,
 				guests,
+				extra_portions: kind === 'recept' && meal !== 'bakken' ? extra : 0,
+				servings: meal === 'bakken' && recipe ? recipe.servings * times : null,
 				note: note.trim() || null,
 				leftover_id: kind === 'restjes' ? leftoverId : null,
-				cooked_at: existing && existing.recipe_id === recipeId ? existing.cooked_at : null
+				cooked_at: same ? existing.cooked_at : null,
+				used: same ? (existing.used ?? null) : null,
+				skipped: same ? (existing.skipped ?? false) : false
+		};
+	};
+	const before = JSON.stringify(row());
+
+	/** Naar ontbijt, lunch of bakken op dezelfde dag; wat je hier al koos blijft bewaard. */
+	async function toMeal(m: Meal) {
+		error = '';
+		if (dinner && (kind !== 'recept' || recipeId) && JSON.stringify(row()) !== before) {
+			busy = true;
+			try {
+				await kitchen.savePlan(row());
+			} catch (e) {
+				error = friendlyError(e);
+				return;
+			} finally {
+				busy = false;
+			}
+		}
+		onMeal?.(m);
+	}
+
+	// Verplaatsen: wisselen met een andere dag
+	const targets = $derived(Array.from({ length: 14 }, (_, i) => addDaysISO(todayISO(), i)).filter((d) => d !== date && kitchen.movable(d)).map((d) => ({ d, p: kitchen.plan(d) })));
+	const canMove = $derived(dinner && !!existing && kitchen.movable(date));
+	const dayName = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'short' });
+	const planName = (p: MealPlan | undefined) => (!p ? 'nog niets gepland' : p.kind === 'recept' ? (kitchen.recipe(p.recipe_id)?.name ?? 'Gerecht') : p.kind === 'restjes' ? 'Restjes' : p.kind === 'uit' ? 'Uit eten' : 'Geen avondeten');
+	async function moveTo(d: string) {
+		busy = true;
+		error = '';
+		try {
+			const other = kitchen.plan(d);
+			const back = await kitchen.move(kitchen.swapMoves(date, d));
+			const late = kitchen.lateLeftover([date, d]);
+			toast.show(late ? `Let op: de restjes op ${dayName(late.date)} zijn dan over datum` : other ? `Gewisseld met ${dayName(d)}` : `Verplaatst naar ${dayName(d)}`, late ? 'warn' : 'ok', 7000, {
+				label: 'Ongedaan',
+				run: () => kitchen.move(back).catch((e) => toast.show(friendlyError(e), 'warn'))
 			});
+			onDone();
+		} catch (e) {
+			error = friendlyError(e);
+		} finally {
+			busy = false;
+		}
+	}
+	async function act(fn: () => Promise<unknown>) {
+		busy = true;
+		error = '';
+		try {
+			await fn();
+			onDone();
+		} catch (e) {
+			error = friendlyError(e);
+		} finally {
+			busy = false;
+		}
+	}
+	const extras = $derived((['ontbijt', 'lunch', 'bakken'] as Meal[]).map((m) => ({ m, p: kitchen.plan(date, m) })));
+
+	async function save() {
+		error = '';
+		if (kind === 'recept' && !recipeId) return (error = dinner ? 'Kies een gerecht, of kies Restjes, Uit eten of Geen.' : 'Kies een gerecht.');
+		busy = true;
+		try {
+			await kitchen.savePlan(row());
 			onDone();
 		} catch (e) {
 			error = friendlyError(e);
@@ -106,7 +182,7 @@
 		const use = needs.needs;
 		const left = recipe && variant ? `${recipe.name} (${variant})` : (recipe?.name ?? '');
 		try {
-			const plan = await kitchen.savePlan({ id: existing?.id, date, kind: 'recept', recipe_id: recipeId, choices: slots.length ? choices : null, cooks, eaters: eaters.length === allIds.length ? null : eaters, guests, note: note.trim() || null });
+			const plan = await kitchen.savePlan({ ...row(), cooks: cooks.length || !cooking || !auth.member ? cooks : [auth.member.id] });
 			await kitchen.markCooked(plan as MealPlan, use);
 			if (leftPortions > 0 && recipe) await kitchen.addLeftover(left, recipe.id, leftPortions);
 			onDone();
@@ -118,9 +194,22 @@
 	}
 </script>
 
-{#if cookStep && recipe}
+{#if moving && existing}
 	<div class="stack">
-		<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{portions} {portions === 1 ? 'persoon' : 'personen'}</strong>:</p>
+		<p class="sub" style="margin: 0">Wat er op die dag staat, komt dan op {dayName(date)}.</p>
+		<ul class="card plain">
+			{#each targets as { d, p } (d)}
+				<li><button class="target" onclick={() => moveTo(d)} disabled={busy}><span class="name">{dayName(d)}</span><span class="sub" style="margin: 0">{planName(p)}</span></button></li>
+			{/each}
+		</ul>
+		{#if error}<div class="error" role="alert">{error}</div>{/if}
+		<button class="btn" onclick={() => (moving = false)}>Terug</button>
+	</div>
+{:else if cooking && !cookStep && recipe}
+	<CookMode rid={recipe.id} portions={cookN} {choices} onBack={() => (cooking = false)} onCooked={() => (cookStep = true)} />
+{:else if cookStep && recipe}
+	<div class="stack">
+		<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{cookN} {cookN === 1 ? 'portie' : 'porties'}</strong>:</p>
 		<ul class="card plain">
 			{#each deductRows as { product_id, p, uses, short } (product_id)}
 				{#each uses as { u, q } (u.product_id)}
@@ -148,11 +237,16 @@
 	</div>
 {:else}
 	<div class="stack">
+		{#if existing?.skipped}
+			<div class="note warnnote askrow"><span>Stond gepland, maar is niet gekookt.</span><button class="btn link" onclick={() => act(() => kitchen.savePlan({ ...existing, skipped: false }))} disabled={busy}>Toch wel</button></div>
+		{/if}
+		{#if dinner}
 		<div class="seg" role="radiogroup" aria-label="Wat eten jullie?">
 			{#each [['recept', 'Gerecht'], ['restjes', 'Restjes'], ['uit', 'Uit eten'], ['geen', 'Geen']] as [k, label] (k)}
 				<button role="radio" aria-checked={kind === k} class={{ on: kind === k }} onclick={() => { kind = k as MealKind; if (k === 'recept' && !recipeId) picking = true; }}>{label}</button>
 			{/each}
 		</div>
+		{/if}
 
 		{#if kind === 'recept'}
 			{#if picking || !recipe}
@@ -175,7 +269,7 @@
 							<span class="sub" style="margin: 0">{[kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.lastCooked(r.id) ? 'eerder gegeten' : null].filter(Boolean).join(' · ')}</span>
 						</button></li>
 					{:else}
-						<li class="sub">{kitchen.recipes.length ? 'Niets gevonden.' : 'Nog geen gerechten. Voeg ze toe onder Gerechten.'}</li>
+						<li class="sub">{kitchen.recipes.length ? 'Niets gevonden.' : 'Nog geen gerechten. Voeg ze toe onder Gerechten.'}{!dinner && !q.trim() && kitchen.recipes.length ? ` Zet bij een gerecht de soort op ${MEAL_NAMES[meal]}, of zoek op naam.` : ''}</li>
 					{/each}
 				</ul>
 			{:else}
@@ -222,7 +316,7 @@
 			{/if}
 		{/if}
 
-		{#if kind === 'recept' || kind === 'restjes'}
+		{#if dinner && (kind === 'recept' || kind === 'restjes')}
 			<fieldset>
 				<legend>Wie kookt?{#if fair && cooks.length === 0}<button class="btn link fairbtn" onclick={() => (cooks = [fair.id])}>Voorstel: {fair.name} (kookte minst vaak)</button>{/if}</legend>
 				<div class="people">
@@ -233,7 +327,14 @@
 			</fieldset>
 		{/if}
 
-		{#if kind !== 'geen'}
+		{#if meal === 'bakken'}
+			<div class="guests">
+				<span>Hoe vaak{#if recipe}<span class="sub"> ({portions} {portions === 1 ? 'portie' : 'porties'})</span>{/if}</span>
+				<button class="btn" onclick={() => (times = Math.max(1, times - 1))} aria-label="Eén keer minder">−</button>
+				<output>{times}×</output>
+				<button class="btn" onclick={() => (times = Math.min(10, times + 1))} aria-label="Eén keer meer">+</button>
+			</div>
+		{:else if kind !== 'geen'}
 			<fieldset>
 				<legend>Wie eet mee? <span class="sub">({portions} {portions === 1 ? 'portie' : 'porties'})</span></legend>
 				<div class="people">
@@ -247,6 +348,14 @@
 					<output>{guests}</output>
 					<button class="btn" onclick={() => (guests = Math.min(30, guests + 1))} aria-label="Eén gast meer">+</button>
 				</div>
+				{#if kind === 'recept'}
+					<div class="guests">
+						<span>Extra porties<br /><span class="sub" style="margin: 0">voor restjes, telt mee voor de boodschappen</span></span>
+						<button class="btn" onclick={() => (extra = Math.max(0, extra - 1))} aria-label="Eén extra portie minder">−</button>
+						<output>{extra}</output>
+						<button class="btn" onclick={() => (extra = Math.min(20, extra + 1))} aria-label="Eén extra portie meer">+</button>
+					</div>
+				{/if}
 			</fieldset>
 		{/if}
 
@@ -262,16 +371,31 @@
 		{/if}
 		{#if kind === 'recept' && recipe && isPast}
 			{#if existing?.cooked_at}
-				<button class="btn" onclick={() => existing && kitchen.undoCooked(existing).then(onDone)} disabled={busy}>Gekookt ✓ · ongedaan maken</button>
-				<p class="sub" style="margin: 0">Ongedaan maken zet de voorraad niet terug. Pas die zo nodig aan onder Voorraad.</p>
+				<button class="btn" onclick={() => act(() => kitchen.undoCooked(existing!))} disabled={busy}>Gekookt ✓ · ongedaan maken</button>
+				<p class="sub" style="margin: 0">{existing.used?.length ? 'De ingrediënten gaan dan terug in je voorraad. Bewaarde restjes blijven staan.' : 'Er was niets afgeboekt, dus je voorraad verandert niet.'}</p>
 			{:else}
+				{#if date === todayISO()}<button class="btn" onclick={() => (cooking = true)} disabled={busy}>Start koken</button>{/if}
 				<button class="btn" onclick={() => (cookStep = true)} disabled={busy}>Gekookt: ingrediënten afboeken</button>
 			{/if}
+		{/if}
+		{#if canMove}<button class="btn" onclick={() => (moving = true)} disabled={busy}>Verplaatsen naar een andere dag</button>{/if}
+		{#if dinner && onMeal}
+			<fieldset class="also">
+				<legend>Ook op deze dag</legend>
+				<div class="people">
+					{#each extras as { m, p } (m)}
+						<button class={{ on: !!p }} onclick={() => toMeal(m)} disabled={busy}>{p ? `${MEAL_NAMES[m]}: ${kitchen.recipe(p.recipe_id)?.name ?? 'gepland'}` : `+ ${MEAL_NAMES[m]}`}</button>
+					{/each}
+				</div>
+			</fieldset>
 		{/if}
 	</div>
 {/if}
 
 <style>
+	.target { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 40px; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; padding: 0; }
+	.askrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+	.also { border-top: 1px solid var(--line); padding-top: 12px; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
 	.seg button { min-height: 40px; border: none; border-radius: 9px; background: none; color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; }

@@ -5,11 +5,11 @@
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
-	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { addDaysISO, daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
-	import { dietName, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
+	import { dietName, type Meal, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -31,6 +31,8 @@
 	let dayOpen = $state(false);
 	let dayDate = $state('');
 	let preset = $state<string | null>(null);
+	let dayMeal = $state<Meal>('diner');
+	let dayCook = $state(false);
 	let fillOpen = $state(false);
 	let aiOpen = $state(false);
 	let busy = $state('');
@@ -48,9 +50,10 @@
 	const ready = $derived(kitchen.loaded && pantry.loaded);
 	const checks = $derived(ready ? kitchen.checkDays(dates) : new Map());
 	const weekNs = $derived(ready ? kitchen.weekNutri(dates) : null);
-	const plansInView = $derived(dates.map((d) => kitchen.plan(d)).filter((p): p is MealPlan => !!p));
+	const plansInView = $derived(dates.map((d) => kitchen.plan(d)).filter((p): p is MealPlan => !!p && !p.skipped));
 	const veg = $derived(plansInView.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
-	const weekCost = $derived(plansInView.reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices) : null; return s + (c ? c.cost * kitchen.portions(p) : 0); }, 0));
+	// Ook ontbijt, lunch en bakken kosten geld.
+	const weekCost = $derived(kitchen.live.filter((p) => dates.includes(p.date)).reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices) : null; return s + (c ? c.cost * kitchen.cookPortions(p) : 0); }, 0));
 	const emptyDays = $derived(dates.filter((d) => d >= todayISO() && !kitchen.plan(d)).length);
 	const expired = $derived(ready ? pantry.products.filter((p) => { const e = pantry.nextExpiry(p.id); return e && daysUntil(e) < 0 && pantry.stockOf(p.id) > 0; }) : []);
 	const soon = $derived(ready ? kitchen.useFirst().filter((u) => daysUntil(u.expires) >= 0) : []);
@@ -94,7 +97,55 @@
 		return needs.filter((n) => pantry.covered(n.product_id, n.qty)).map((n) => pantry.product(n.product_id)?.name.toLowerCase()).filter(Boolean) as string[];
 	};
 
-	function openDay(d: string) {
+	const extrasOn = (d: string) => (['ontbijt', 'lunch', 'bakken'] as Meal[]).map((m) => kitchen.plan(d, m)).filter((p): p is MealPlan => !!p);
+
+	// ---------- nog niet duidelijk of het gekookt is ----------
+	const ask = $derived(ready && offset === 0 ? kitchen.toConfirm[0] : undefined);
+	const askName = $derived(ask ? (ask.kind === 'restjes' ? `Restjes${ask.note ? `: ${ask.note}` : ''}` : (kitchen.recipe(ask.recipe_id)?.name ?? 'Gerecht')) : '');
+	function confirmYes(p: MealPlan) {
+		if (p.kind === 'restjes') return act('ask', () => kitchen.eatLeftover(p));
+		openDay(p.date, p.meal, true);
+	}
+
+	// ---------- slepen ----------
+	let drag = $state<{ from: string; name: string; x: number; y: number; over: string; gap: string } | null>(null);
+	let scroller: ReturnType<typeof setInterval> | undefined;
+	function dragStart(ev: PointerEvent, d: string, name: string) {
+		ev.preventDefault();
+		const el = ev.currentTarget as HTMLElement;
+		el.setPointerCapture(ev.pointerId);
+		drag = { from: d, name, x: ev.clientX, y: ev.clientY, over: '', gap: '' };
+	}
+	function dragMove(ev: PointerEvent) {
+		if (!drag) return;
+		drag.x = ev.clientX;
+		drag.y = ev.clientY;
+		const el = document.elementFromPoint(ev.clientX, ev.clientY);
+		drag.gap = el?.closest<HTMLElement>('[data-gap]')?.dataset.gap ?? '';
+		const over = drag.gap ? '' : (el?.closest<HTMLElement>('[data-day]')?.dataset.day ?? '');
+		drag.over = over && over !== drag.from && kitchen.movable(over) ? over : '';
+		clearInterval(scroller);
+		const step = ev.clientY < 90 ? -9 : ev.clientY > innerHeight - 150 ? 9 : 0;
+		if (step) scroller = setInterval(() => window.scrollBy(0, step), 16);
+	}
+	function dragEnd(cancel = false) {
+		clearInterval(scroller);
+		const t = drag;
+		drag = null;
+		if (!t || cancel) return;
+		const moves = t.over ? kitchen.swapMoves(t.from, t.over) : t.gap ? kitchen.insertMoves(t.from, t.gap === 'eind' ? null : t.gap, dates) : {};
+		if (Object.keys(moves).length) move(moves, t.over ? `Gewisseld: ${weekday(t.from)} en ${weekday(t.over)}` : 'Verplaatst; de dagen ertussen schuiven mee');
+	}
+	const move = (moves: Record<string, string>, msg: string) =>
+		act('move', async () => {
+			const back = await kitchen.move(moves);
+			const late = kitchen.lateLeftover(Object.values(moves));
+			toast.show(late ? `Let op: de restjes op ${weekday(late.date)} zijn dan over datum` : msg, late ? 'warn' : 'ok', 7000, { label: 'Ongedaan', run: () => act('move', () => kitchen.move(back)) });
+		});
+
+	function openDay(d: string, m: Meal = 'diner', cook = false) {
+		dayMeal = m;
+		dayCook = cook;
 		dayDate = d;
 		preset = planRecipe;
 		dayOpen = true;
@@ -171,12 +222,24 @@
 			</a>
 		{/if}
 
+		{#if ask}
+			<div class="card ask" role="group" aria-label="Gekookt?">
+				<div><strong>{askName}</strong> <span class="sub">· {weekday(ask.date)} {dayNum(ask.date)}{ask.meal !== 'diner' ? ` · ${MEAL_NAMES[ask.meal].toLowerCase()}` : ''}</span><br />{ask.kind === 'restjes' ? 'Zijn deze restjes opgegeten?' : ask.meal === 'diner' ? 'Is dit gekookt? Dan klopt je voorraad weer.' : 'Is dit gemaakt? Dan klopt je voorraad weer.'}</div>
+				<div class="two">
+					<button class="btn" onclick={() => act('ask', () => kitchen.skip(ask), ask.kind === 'restjes' ? 'De restjes blijven bewaard' : 'Niet gekookt; je voorraad blijft zoals hij is')} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Nee' : ask.meal === 'diner' ? 'Niet gekookt' : 'Niet gemaakt'}</button>
+					<button class="btn primary" onclick={() => confirmYes(ask)} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Ja, op' : ask.meal === 'diner' ? 'Gekookt' : 'Gemaakt'}</button>
+				</div>
+			</div>
+		{/if}
+
 		{#if offset !== 0}<button class="btn link" onclick={() => (offset = 0)}>Terug naar vandaag</button>{/if}
 
 		{#each rows as { d, head, p, r, sugg, c } (d)}
 			{#if head}<h2 class="wkhead">{head}</h2>{/if}
+			{#if d >= todayISO()}<div class={['gap', !!drag && 'on', drag?.gap === d && 'hot']} data-gap={d}></div>{/if}
 			{@render day(d, p, r, sugg, c)}
 		{/each}
+		<div class={['gap', !!drag && 'on', drag?.gap === 'eind' && 'hot']} data-gap="eind"></div>
 
 		<div class="bottom">
 			<button class="btn" onclick={() => (fillOpen = true)} disabled={emptyDays === 0 || kitchen.recipes.length < 2}>Week vullen</button>
@@ -198,7 +261,12 @@
 </Sheet>
 
 {#snippet day(d: string, p: MealPlan | undefined, r: Recipe | undefined, sugg: Sugg[], c: Row['c'])}
-	<div class={['day', d === todayISO() && 'today', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked']}>
+	<div class={['day', d === todayISO() && 'today', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked', drag?.from === d && 'src', drag?.over === d && 'hot']} data-day={d}>
+		{#if p && !planRecipe && kitchen.movable(d)}
+			<button class="grip" tabindex="-1" aria-hidden="true" onpointerdown={(e) => dragStart(e, d, r?.name ?? 'Deze dag')} onpointermove={dragMove} onpointerup={() => dragEnd()} onpointercancel={() => dragEnd(true)}>
+				<svg aria-hidden="true" width="14" height="20" viewBox="0 0 14 20" fill="currentColor"><circle cx="4" cy="4" r="1.7" /><circle cx="10" cy="4" r="1.7" /><circle cx="4" cy="10" r="1.7" /><circle cx="10" cy="10" r="1.7" /><circle cx="4" cy="16" r="1.7" /><circle cx="10" cy="16" r="1.7" /></svg>
+			</button>
+		{/if}
 		<button class="top" onclick={() => openDay(d)} aria-label={`${new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })} openen`}>
 			<span class="date">
 				<span class="wd">{d === todayISO() ? 'vandaag' : weekday(d)}</span>
@@ -211,12 +279,14 @@
 					<span class="name">{r?.name ?? 'Gerecht verwijderd'}{#if r && kitchen.variantOf(r.id, p.choices)}<span class="variant">{' · '}{kitchen.variantOf(r.id, p.choices)}</span>{/if}{#if r?.favorite}<span class="star" aria-label="favoriet"> ★</span>{/if}</span>
 					<span class="meta">
 						{#if r?.prep_minutes}<span>⏱ {r.prep_minutes} min</span>{/if}
-						<span>{kitchen.portions(p)} pers.</span>
+						<span>{kitchen.portions(p)} pers.{p.extra_portions ? ` + ${p.extra_portions} extra` : ''}</span>
 						{#if r && kitchen.dietOf(r, p.choices)}<span class={['diet', kitchen.dietOf(r, p.choices)]}>{dietName(kitchen.dietOf(r, p.choices))}</span>{/if}
-						{#if r && kitchen.costPerPortion(r.id, p.choices)}<span>{fmtEuro(kitchen.costPerPortion(r.id, p.choices)!.cost * kitchen.portions(p))}</span>{/if}
+						{#if r && kitchen.costPerPortion(r.id, p.choices)}<span>{fmtEuro(kitchen.costPerPortion(r.id, p.choices)!.cost * kitchen.cookPortions(p))}</span>{/if}
 					</span>
 					{#if p.cooked_at}
 						<span class="tag ok">✓ Gekookt</span>
+					{:else if p.skipped}
+						<span class="tag">Niet gekookt</span>
 					{:else if c && c.missing.length}
 						<span class="tag warn">🛒 Nog {c.missing.length} halen: {c.missing.map((m: { product_id: string }) => pantry.product(m.product_id)?.name.toLowerCase()).filter(Boolean).join(', ')}</span>
 					{:else if c && r && kitchen.ingredientsOf(r.id).some((i) => i.product_id)}
@@ -230,7 +300,7 @@
 			</span>
 		</button>
 
-		{#if p && (p.kind === 'recept' || p.kind === 'restjes') && !p.cooked_at}
+		{#if p && (p.kind === 'recept' || p.kind === 'restjes') && !p.cooked_at && !p.skipped}
 			<div class="cookrow">
 				{#if p.cooks.length}
 					<span class="cooks"><span class="avs" aria-hidden="true">{#each p.cooks as id (id)}<span class="av">{initial(id)}</span>{/each}</span>{names(p.cooks)} kookt</span>
@@ -239,8 +309,16 @@
 				{/if}
 				<span class="acts">
 					{#if auth.member}<button class={['btn', 'small', p.cooks.includes(auth.member.id) && 'on']} onclick={() => iCook(p)} disabled={busy === `c-${d}`}>{p.cooks.includes(auth.member.id) ? 'Ik kook ✓' : 'Ik ga koken'}</button>{/if}
-					{#if d <= todayISO() && p.kind === 'recept' && r}<button class="btn small primary" onclick={() => openDay(d)}>Gekookt</button>{/if}
+					{#if d <= todayISO() && p.kind === 'recept' && r}<button class="btn small primary" onclick={() => openDay(d, 'diner', true)}>Gekookt</button>{/if}
 				</span>
+			</div>
+		{/if}
+
+		{#if extrasOn(d).length}
+			<div class="extras">
+				{#each extrasOn(d) as x (x.id)}
+					<button onclick={() => openDay(d, x.meal)}><span class="sub" style="margin: 0">{MEAL_NAMES[x.meal]}</span> {kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}{x.cooked_at ? ' ✓' : x.skipped ? ' · niet gemaakt' : ''}</button>
+				{/each}
 			</div>
 		{/if}
 
@@ -269,9 +347,11 @@
 	<FillWeek {dates} onDone={() => (fillOpen = false)} />
 </Sheet>
 
-<Sheet bind:open={dayOpen} title={dayDate ? new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}>
-	{#key dayDate + (preset ?? '')}
-		<DaySheet date={dayDate} presetRecipe={preset} onDone={done} />
+{#if drag}<div class="ghost" style={`left: ${drag.x}px; top: ${drag.y}px`}>{drag.name}</div>{/if}
+
+<Sheet bind:open={dayOpen} title={dayDate ? (dayMeal !== 'diner' ? `${MEAL_NAMES[dayMeal]} · ` : '') + new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}>
+	{#key dayDate + dayMeal + (preset ?? '')}
+		<DaySheet date={dayDate} meal={dayMeal} cook={dayCook} presetRecipe={dayMeal === 'diner' ? preset : null} onDone={done} onMeal={(m) => { dayMeal = m; dayCook = false; }} />
 	{/key}
 </Sheet>
 
@@ -322,6 +402,20 @@
 	.acts { display: flex; gap: 8px; }
 	.small { min-height: 38px; padding: 0 14px; font-size: 14px; }
 	.btn.on { border-color: var(--green); color: var(--green-ink); background: var(--green-soft); }
+	.ask { display: flex; flex-direction: column; gap: 12px; border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	.day { position: relative; }
+	.grip { position: absolute; top: 6px; right: 4px; z-index: 1; width: 40px; height: 44px; display: grid; place-items: center; border: none; background: none; color: var(--muted); opacity: 0.6; cursor: grab; touch-action: none; }
+	.day:has(.grip) .top { padding-right: 44px; }
+	.day.src { opacity: 0.45; }
+	.day.hot { outline: 3px solid var(--green); outline-offset: 1px; }
+	.gap { height: 0; margin-top: -12px; position: relative; }
+	.gap.on::before { content: ''; position: absolute; inset: -9px 0 -21px; z-index: 3; }
+	.gap.hot::after { content: ''; position: absolute; left: 4px; right: 4px; top: 4px; height: 4px; border-radius: 2px; background: var(--green); }
+	.ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-85%, -120%); max-width: 240px; background: var(--green); color: #fff; font-weight: 700; padding: 10px 14px; border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	@media (prefers-color-scheme: dark) { .ghost { color: #0d1f16; } }
+	.extras { display: flex; flex-direction: column; gap: 6px; padding: 0 14px 14px 72px; }
+	.extras button { text-align: left; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 10px; min-height: 40px; padding: 6px 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
 	.variant { font-weight: 500; color: var(--muted); }
 	.suggs { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 72px; }
 	.sugg { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }

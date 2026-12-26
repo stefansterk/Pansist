@@ -4,6 +4,16 @@ import { supabase } from './supabase';
 export type Member = { id: string; household_id: string; name: string; role: 'beheerder' | 'lid' };
 export type Household = { id: string; name: string };
 
+const KNOWN = 'pansist:lid';
+function readKnown(uid: string): { member: Member; household: Household } | null {
+	try {
+		const k = JSON.parse(localStorage.getItem(KNOWN) ?? 'null');
+		return k?.uid === uid ? k : null;
+	} catch {
+		return null;
+	}
+}
+
 class Auth {
 	ready = $state(false);
 	session = $state<Session | null>(null);
@@ -37,15 +47,29 @@ class Auth {
 			this.household = null;
 			return;
 		}
-		const { data } = await supabase
+		const uid = this.session.user.id;
+		const { data, error } = await supabase
 			.from('members')
 			.select('id, household_id, name, role, households(id, name)')
 			.eq('user_id', this.session.user.id)
 			.maybeSingle();
+		if (error) {
+			// Geen internet of een storing: verder met wat we al wisten, zodat de lijst ook offline werkt.
+			if (this.member) return;
+			const known = readKnown(uid);
+			this.member = known?.member ?? null;
+			this.household = known?.household ?? null;
+			return;
+		}
 		if (data) {
 			const { households, ...m } = data as Member & { households: Household | Household[] };
 			this.member = m;
 			this.household = Array.isArray(households) ? households[0] : households;
+			try {
+				localStorage.setItem(KNOWN, JSON.stringify({ uid, member: this.member, household: this.household }));
+			} catch {
+				/* niets */
+			}
 		} else {
 			this.member = null;
 			this.household = null;

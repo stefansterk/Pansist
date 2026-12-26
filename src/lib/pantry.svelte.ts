@@ -3,7 +3,7 @@ import { allocate, convert, whyNot } from './substitutes';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
-import type { Batch, Price, Product, Store } from './types';
+import type { Batch, Price, Product, Store, Used } from './types';
 import { CATEGORIES } from './types';
 import { addDaysISO, daysUntil, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
@@ -348,8 +348,9 @@ class Pantry {
 	}
 
 	/** Verbruiken: haalt eerst weg uit de partij die het eerst over datum gaat. */
-	async use(pid: string, qty: number) {
+	async use(pid: string, qty: number): Promise<Used[]> {
 		this.hh();
+		const used: Used[] = [];
 		let left = qty;
 		for (const b of this.batchesOf(pid)) {
 			if (left <= 1e-9) break;
@@ -357,15 +358,18 @@ class Pantry {
 				const { error } = await supabase!.from('pantry_batches').delete().eq('id', b.id);
 				if (error) throw error;
 				this.batches = this.batches.filter((x) => x.id !== b.id);
+				used.push({ product_id: pid, qty: b.qty, expires_on: b.expires_on });
 				left -= b.qty;
 			} else {
 				const nq = b.qty - left;
 				const { error } = await supabase!.from('pantry_batches').update({ qty: nq }).eq('id', b.id);
 				if (error) throw error;
 				this.batches = this.batches.map((x) => (x.id === b.id ? { ...x, qty: nq } : x));
+				used.push({ product_id: pid, qty: left, expires_on: b.expires_on });
 				left = 0;
 			}
 		}
+		return used;
 	}
 
 	/** Zet de totale voorraad op een exact getal (na tellen). */

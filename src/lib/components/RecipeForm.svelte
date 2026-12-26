@@ -5,6 +5,8 @@
 	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName } from '#lib/ingredients.js';
 	import { DIETS, type Diet, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
+	import { BASES, PROTEINS, baseOf, proteinOf, type Base, type Protein } from '#lib/variety.js';
+
 	type Row = { key: number; text: string; product_id: string | null; touched: boolean; choice: string | null };
 	type Init = Partial<Recipe> & { name: string; lines?: string[] };
 
@@ -21,6 +23,9 @@
 	let source = $state(start.source_url ?? '');
 	let favorite = $state(start.favorite ?? false);
 	let mealType = $state<MealType>(start.meal_type ?? 'diner');
+
+	let base = $state<Base | ''>(start.base ?? '');
+	let protein = $state<Protein | ''>(start.protein ?? '');
 
 	function rowFromText(text: string, product_id: string | null = null): Row {
 		const p = parseIngredient(text);
@@ -50,6 +55,10 @@
 		rows.splice(i + 1, 0, { key: key++, text: '', product_id: null, touched: false, choice: rows[i].choice });
 	}
 
+	const names = $derived(rows.map((r) => parseIngredient(r.text).name));
+	const autoBase = $derived(BASES.find((b) => b.id === baseOf(name, names))?.name);
+	const autoProtein = $derived(PROTEINS.find((b) => b.id === proteinOf(names, name))?.name);
+
 	let busy = $state(false);
 	let error = $state('');
 
@@ -70,7 +79,7 @@
 					return { product_id: r.product_id, name: ingredientName(p.name, productName(r.product_id)).slice(0, 120), qty: p.qty, unit: p.unit, choice: r.choice && filled.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null };
 				});
 			const rec = await kitchen.saveRecipe(
-				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite, meal_type: mealType },
+				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite, meal_type: mealType, base: base || null, protein: protein || null },
 				ings
 			);
 			onSaved(rec);
@@ -129,6 +138,24 @@
 		<button type="button" class="btn" onclick={() => rows.push({ key: key++, text: '', product_id: null, touched: false, choice: null })}>+ Ingrediënt</button>
 		{#if hasVariants}<p class="hint">Bij het plannen kies je welke variant het wordt. Of een gerecht vlees, vis of vegetarisch is, volgt dan uit die keuze.</p>{/if}
 	</fieldset>
+
+	<div class="three">
+		<div class="field">
+			<label for="rf-base">Basis</label>
+			<select id="rf-base" class="input" bind:value={base}>
+				<option value="">{autoBase ? `${autoBase} (auto)` : 'Automatisch'}</option>
+				{#each BASES as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+			</select>
+		</div>
+		<div class="field">
+			<label for="rf-prot">Eiwit</label>
+			<select id="rf-prot" class="input" bind:value={protein}>
+				<option value="">{autoProtein ? `${autoProtein} (auto)` : 'Automatisch'}</option>
+				{#each PROTEINS as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+			</select>
+		</div>
+	</div>
+	<p class="hint">Voor afwisseling: Pansist stelt liever niet twee dagen achter elkaar dezelfde basis of hetzelfde eiwit voor.</p>
 
 	<div class="field">
 		<label for="rf-steps">Bereiding</label>

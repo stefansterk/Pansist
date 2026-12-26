@@ -4,7 +4,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const PUBLIC_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "sb_publishable_EefIj3f3dFBjmR3P8vlHwA_XWbZgy0j";
 
-type Row = { id: string; date: string; kind: string; recipe: string | null; note: string | null; cooks: string | null; guests: number; dinner_time: string; household: string; updated_at: string };
+type Row = { id: string; date: string; kind: string; recipe: string | null; note: string | null; cooks: string | null; guests: number; dinner_time: string; household: string; updated_at: string; minutes?: number | null };
 
 const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 const fold = (line: string) => {
@@ -49,16 +49,21 @@ Deno.serve(async (req) => {
     const title = r.kind === "recept" ? (r.recipe ?? "Avondeten") : r.kind === "restjes" ? "Restjes" : "Uit eten of bestellen";
     const [hh, mm] = r.dinner_time.split(":");
     const d = r.date.replace(/-/g, "");
-    const endH = String(Math.min(23, Number(hh) + 1)).padStart(2, "0");
+    const at = (min: number) => { const m = Math.min(Math.max(min, 0), 1439); return `${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}00`; };
+    const dinner = Number(hh) * 60 + Number(mm);
+    // Kookblok voor de kok: eindigt als het eten op tafel staat.
+    const cooking = r.kind === "koken";
+    const from = cooking ? dinner - (r.minutes ?? 30) : dinner;
+    const to = cooking ? dinner : dinner + 60;
     const desc = [r.cooks ? `Kookt: ${r.cooks}` : "", r.guests ? `Gasten: ${r.guests}` : "", r.note ?? "", "Gepland in Pansist"].filter(Boolean).join("\n");
     lines.push(
       "BEGIN:VEVENT",
-      `UID:${r.id}@pansist`,
+      `UID:${r.id}${cooking ? "-koken" : ""}@pansist`,
       `DTSTAMP:${stamp(new Date().toISOString())}`,
       `LAST-MODIFIED:${stamp(new Date(r.updated_at).toISOString())}`,
-      `DTSTART;TZID=Europe/Amsterdam:${d}T${hh}${mm}00`,
-      `DTEND;TZID=Europe/Amsterdam:${d}T${endH}${mm}00`,
-      `SUMMARY:${esc(`🍽 ${title}`)}`,
+      `DTSTART;TZID=Europe/Amsterdam:${d}T${at(from)}`,
+      `DTEND;TZID=Europe/Amsterdam:${d}T${at(to)}`,
+      `SUMMARY:${esc(cooking ? `👩‍🍳 Koken: ${r.recipe}` : `🍽 ${title}`)}`,
       `DESCRIPTION:${esc(desc)}`,
       "TRANSP:TRANSPARENT",
       "END:VEVENT",

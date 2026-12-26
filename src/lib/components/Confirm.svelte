@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { friendlyError } from '#lib/auth.svelte.js';
 	/** Bevestigingsvenster. Met `typeWord` moet de gebruiker eerst een woord typen (voor onomkeerbare stappen). */
 	let {
 		open = $bindable(false),
@@ -39,7 +40,7 @@
 			await onConfirm();
 			open = false;
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = friendlyError(e);
 		} finally {
 			busy = false;
 		}

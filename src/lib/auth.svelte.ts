@@ -79,11 +79,19 @@ class Auth {
 export const auth = new Auth();
 
 /** Zet Supabase-foutmeldingen om naar begrijpelijk Nederlands. */
+/** Tekst uit een fout. Supabase geeft databasefouten als gewoon object terug, niet als Error. */
+export function errorText(e: unknown): string {
+	if (typeof e === 'string') return e;
+	const m = (e as { message?: unknown } | null)?.message;
+	return typeof m === 'string' && m ? m : 'Er ging iets mis. Probeer het opnieuw.';
+}
+
 export function friendlyError(e: unknown): string {
-	const msg = e instanceof Error ? e.message : String(e);
+	const msg = errorText(e);
+	if (/jwt expired|session.*(missing|not found)/i.test(msg)) return 'Je bent uitgelogd. Sluit de app, open hem opnieuw en log weer in.';
 	if (/signups not allowed|user not found/i.test(msg))
 		return 'Dit e-mailadres is nog niet uitgenodigd. Vraag iemand uit je huishouden om een uitnodiging.';
-	if (/expired|invalid/i.test(msg)) return 'De code klopt niet of is verlopen. Vraag een nieuwe code aan.';
+	if (/(token|otp|code|link).*(expired|invalid)|(expired|invalid).*(token|otp|code|link)/i.test(msg)) return 'De code klopt niet of is verlopen. Vraag een nieuwe code aan.';
 	if (/rate limit|too many/i.test(msg)) return 'Even geduld: je hebt te vaak een code gevraagd. Probeer het over een minuut opnieuw.';
 	if (/fetch|network/i.test(msg)) return 'Geen verbinding. Controleer je internet en probeer het opnieuw.';
 	return msg;

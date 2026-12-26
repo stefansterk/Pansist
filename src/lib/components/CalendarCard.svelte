@@ -55,7 +55,9 @@
 	const apps = {
 		apple: (t: string) => `webcal://${base}?t=${t}`,
 		google: (t: string) => `https://calendar.google.com/calendar/render?cid=${enc(`webcal://${base}?t=${t}`)}`,
-		outlook: (t: string) => `https://outlook.live.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`,
+		// Via de Microsoft-inlog: zonder inlog stuurt outlook.live.com je naar een reclamepagina en raakt de link kwijt.
+		outlook: (t: string) =>
+			`https://login.live.com/login.srf?wa=wsignin1.0&id=292841&wreply=${enc(`https://outlook.live.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`)}`,
 		werk: (t: string) => `https://outlook.office.com/calendar/0/addfromweb?url=${enc(`https://${base}?t=${t}`)}&name=${enc(NAME)}`
 	};
 	type App = keyof typeof apps;
@@ -109,8 +111,8 @@
 		</div>
 		{#if outlookHelp}
 			<div class="help" role="note">
-				<p style="margin: 0"><strong>De Outlook-app kan zelf geen agenda toevoegen.</strong> Dat gaat via Outlook in de browser: log daar één keer in met hetzelfde account als in de app en tik op Importeren. Daarna staat het avondeten vanzelf ook in de Outlook-app (dat kan even duren).</p>
-				<p class="sub" style="margin: 0">Krijg je een pagina om de app te downloaden? Kies dan 'Doorgaan in de browser', of doe dit één keer op een computer.</p>
+				<p style="margin: 0"><strong>De Outlook-app kan zelf geen agenda toevoegen.</strong> Dat gaat één keer via je browser. Die weet niet dat je in de Outlook-app al ingelogd bent, dus Microsoft kan om je inlog vragen. Gebruik hetzelfde account als in de app en bevestig daarna de agenda.</p>
+				<p class="sub" style="margin: 0">Kom je na het inloggen in je mail uit? Ga dan terug naar Pansist en tik nog een keer op de knop; je bent dan al ingelogd.</p>
 				<div class="two">
 					<button class="btn" onclick={() => (outlookHelp = null)}>Annuleren</button>
 					<button class="btn primary" onclick={() => addTo(outlookHelp!)} disabled={busy}>Verder naar Outlook</button>

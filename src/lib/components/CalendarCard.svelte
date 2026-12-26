@@ -61,7 +61,16 @@
 	type App = keyof typeof apps;
 
 	/** Opent de agenda-app met het abonnement al ingevuld; je hoeft alleen nog te bevestigen. */
+	let outlookHelp = $state<App | null>(null);
+	const mobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad/.test(navigator.userAgent);
+
 	async function addTo(app: App) {
+		// De Outlook-app op telefoons kan zelf geen agenda-abonnement toevoegen: eerst uitleggen.
+		if ((app === 'outlook' || app === 'werk') && mobile && outlookHelp !== app) {
+			outlookHelp = app;
+			return;
+		}
+		outlookHelp = null;
 		// Een nieuw venster moet direct bij de tik open, anders blokkeert de browser het.
 		const win = app === 'apple' ? null : window.open('', '_blank');
 		const t = await ensure();
@@ -98,6 +107,16 @@
 				<button class={['btn', i === 0 && 'primary']} onclick={() => addTo(o.app)} disabled={busy}>Toevoegen aan {o.label}</button>
 			{/each}
 		</div>
+		{#if outlookHelp}
+			<div class="help" role="note">
+				<p style="margin: 0"><strong>De Outlook-app kan zelf geen agenda toevoegen.</strong> Dat gaat via Outlook in de browser: log daar één keer in met hetzelfde account als in de app en tik op Importeren. Daarna staat het avondeten vanzelf ook in de Outlook-app (dat kan even duren).</p>
+				<p class="sub" style="margin: 0">Krijg je een pagina om de app te downloaden? Kies dan 'Doorgaan in de browser', of doe dit één keer op een computer.</p>
+				<div class="two">
+					<button class="btn" onclick={() => (outlookHelp = null)}>Annuleren</button>
+					<button class="btn primary" onclick={() => addTo(outlookHelp!)} disabled={busy}>Verder naar Outlook</button>
+				</div>
+			</div>
+		{/if}
 		<p class="sub" style="margin: 0">Je agenda-app opent met alles ingevuld; tik daar op Toevoegen of Abonneer. Voor Outlook van je werk: <button class="linkish" onclick={() => addTo('werk')} disabled={busy}>Outlook (werk of school)</button>.</p>
 		<details class="how">
 			<summary>Andere agenda-app</summary>
@@ -124,4 +143,5 @@
 	.warn { color: var(--danger) !important; }
 	.apps { display: grid; gap: 8px; }
 	.linkish { border: none; background: none; padding: 0; font: inherit; color: var(--green); text-decoration: underline; cursor: pointer; }
+	.help { display: grid; gap: 10px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); font-size: 14px; }
 </style>

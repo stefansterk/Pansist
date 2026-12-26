@@ -364,7 +364,7 @@
 
 		{#if meal === 'bakken'}
 			<div class="guests">
-				<span>Hoe vaak{#if recipe}<span class="sub"> ({portions} {portions === 1 ? 'portie' : 'porties'})</span>{/if}</span>
+				<span>Hoe vaak{#if recipe}<span class="sub"> ({recipe.yield_label ? `per keer ${recipe.yield_label}` : `${portions} ${portions === 1 ? 'portie' : 'porties'}`})</span>{/if}</span>
 				<button class="btn" onclick={() => (times = Math.max(1, times - 1))} aria-label="Eén keer minder">−</button>
 				<output>{times}×</output>
 				<button class="btn" onclick={() => (times = Math.min(10, times + 1))} aria-label="Eén keer meer">+</button>

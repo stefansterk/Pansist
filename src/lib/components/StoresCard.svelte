@@ -86,10 +86,11 @@
 	};
 
 	const usedBy = (id: string) => pantry.products.filter((p) => p.store_id === id).length;
-	async function setBio(bio_mode: 'niet' | 'vers' | 'altijd') {
+	const setBio = (bio_mode: 'niet' | 'vers' | 'altijd') => setPrefs({ bio_mode });
+	async function setPrefs(patch: Parameters<typeof kitchen.saveSettings>[0]) {
 		busy = true;
 		try {
-			await kitchen.saveSettings({ bio_mode });
+			await kitchen.saveSettings(patch);
 		} catch (err) {
 			error = friendlyError(err);
 		} finally {
@@ -170,6 +171,15 @@
 		{/each}
 	</div>
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
+	<div class="setrow">
+		<div><div class="lbl">Boodschappen voor</div><p class="sub" style="margin: 0">Zoveel dagen vooruit kijkt je lijst</p></div>
+		<div class="stepper">
+			<button class="btn" onclick={() => setPrefs({ horizon_days: Math.max(1, kitchen.prefs.horizon_days - 1) })} disabled={busy} aria-label="Eén dag korter vooruit">−</button>
+			<output>{kitchen.prefs.horizon_days} {kitchen.prefs.horizon_days === 1 ? 'dag' : 'dagen'}</output>
+			<button class="btn" onclick={() => setPrefs({ horizon_days: Math.min(14, kitchen.prefs.horizon_days + 1) })} disabled={busy} aria-label="Eén dag verder vooruit">+</button>
+		</div>
+	</div>
+	<label class="setrow"><span><span class="lbl">Prijs vragen bij afvinken</span><br /><span class="sub" style="margin: 0">Zo weet Pansist wat boodschappen kosten</span></span><input type="checkbox" checked={kitchen.prefs.price_on_check} onchange={(e) => setPrefs({ price_on_check: e.currentTarget.checked })} disabled={busy} /></label>
 	<div class="bioset">
 		<div class="lbl">Biologisch kopen</div>
 		<div class="seg" role="group" aria-label="Biologisch kopen">
@@ -191,6 +201,9 @@
 />
 
 <style>
+	.setrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; }
+	.setrow > :first-child { flex: 1; min-width: 0; }
+	.setrow input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }
 	.list { list-style: none; margin: 0; padding: 0; }
 	.list li { border-top: 1px solid var(--line); }
 	.list li:first-child { border-top: none; }

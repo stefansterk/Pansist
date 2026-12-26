@@ -296,7 +296,7 @@
 			<button class="btn" onclick={() => (fillOpen = true)} disabled={emptyDays === 0 || kitchen.recipes.length < 2}>Week vullen</button>
 			<a class="btn primary" href={resolve('/lijst')}>Boodschappenlijst{listCount ? ` · ${listCount}` : ''}</a>
 		</div>
-		<p class="sub help">Tik op een dag om een gerecht, wie kookt of wie mee-eet te kiezen. Voorstellen houden rekening met je voorraad, wat over datum gaat, favorieten en hoe lang geleden je iets at. De boodschappenlijst werkt zichzelf bij voor de komende 7 dagen.</p>
+		<p class="sub help">Tik op een dag om een gerecht, wie kookt of wie mee-eet te kiezen. Voorstellen houden rekening met je voorraad, wat over datum gaat, favorieten en hoe lang geleden je iets at. De boodschappenlijst werkt zichzelf bij voor de komende {kitchen.prefs.horizon_days === 1 ? 'dag' : `${kitchen.prefs.horizon_days} dagen`}.</p>
 		{#if kitchen.recipes.length === 0}
 			<div class="card stack">
 				<p style="margin: 0">Je hebt nog geen gerechten. Voeg er een paar toe, dan kun je ze hier inplannen.</p>

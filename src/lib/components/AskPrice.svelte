@@ -1,0 +1,59 @@
+<script lang="ts">
+	import { pantry } from '#lib/pantry.svelte.js';
+	import { shopping, type ShoppingItem } from '#lib/shopping.svelte.js';
+	import { friendlyError } from '#lib/auth.svelte.js';
+	import { addDaysISO, fmtEuro, fmtPack, todayISO } from '#lib/format.js';
+
+	/** Na het afvinken: wat kostte het? */
+	let { item, onDone }: { item: ShoppingItem; onDone: () => void } = $props();
+
+	// svelte-ignore state_referenced_locally
+	const p = pantry.product(item.product_id ?? '');
+	// svelte-ignore state_referenced_locally
+	const sid = item.store_id ?? p?.store_id ?? null;
+	const last = p ? pantry.priceAt(p.id, sid) : null;
+	const elsewhere = p ? pantry.pricesOf(p.id).find((x) => x.store_id !== sid && (!last || x.price < last.price - 0.005)) : undefined;
+	let price = $state(last ? last.price.toFixed(2).replace('.', ',') : '');
+	let offer = $state(!!last?.is_offer);
+	let until = $state(last?.offer_until ?? addDaysISO(todayISO(), 6));
+	let busy = $state(false);
+	let error = $state('');
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		const n = Number(price.replace(',', '.').replace('€', '').trim());
+		if (!price.trim() || !(n >= 0)) return (error = 'Vul een prijs in, bijvoorbeeld 1,29.');
+		busy = true;
+		error = '';
+		try {
+			await shopping.paid(item, n, offer, offer ? until : null);
+			onDone();
+		} catch (err) {
+			error = friendlyError(err);
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+{#if p}
+	<form class="stack" onsubmit={save}>
+		<p class="sub" style="margin: 0">{last ? `Vorige keer ${fmtEuro(last.price)}` : 'Nog geen prijs bekend'}{pantry.store(sid) ? ` bij ${pantry.store(sid)!.name}` : ''}, {fmtPack(p)}.</p>
+		<!-- svelte-ignore a11y_autofocus -->
+		<input class="input" inputmode="decimal" placeholder="€ 0,00" bind:value={price} aria-label={`Prijs ${fmtPack(p)}`} autofocus onfocus={(e) => e.currentTarget.select()} />
+		<label class="chk"><input type="checkbox" bind:checked={offer} /> Aanbieding</label>
+		{#if offer}<label class="chk">Geldig t/m <input class="input" type="date" bind:value={until} style="max-width: 180px" /></label>{/if}
+		{#if elsewhere}<p class="note" style="margin: 0">Goedkoper bij {pantry.store(elsewhere.store_id)?.name ?? 'een andere winkel'}: {fmtEuro(elsewhere.price)}</p>{/if}
+		{#if error}<div class="error" role="alert">{error}</div>{/if}
+		<div class="two">
+			<button type="button" class="btn" onclick={onDone}>Overslaan</button>
+			<button class="btn primary" disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
+		</div>
+	</form>
+{/if}
+
+<style>
+	.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; }
+	.chk input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--green); }
+	.two { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+</style>

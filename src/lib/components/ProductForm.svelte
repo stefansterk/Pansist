@@ -6,6 +6,7 @@
 	import { categoryFromName, guessDiet, organicFromName } from '#lib/categorize.js';
 	import { canContribute } from '#lib/off.js';
 	import Choice from './Choice.svelte';
+	import { ALLERGENS, type Allergen } from '#lib/allergens.js';
 
 	type Draft = Partial<Product> & { name: string };
 	let { initial, isNew, askStock = true, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; askStock?: boolean; offUnknown?: boolean; onSaved: (p: Product, share?: boolean) => void; onCancel: () => void } = $props();
@@ -38,6 +39,7 @@
 		if (!dietTouched) f.diet = guessDiet([], f.category ?? 'overig', f.name ?? '');
 	});
 
+	const toggleAllergen = (a: Allergen) => (f.allergens = f.allergens?.includes(a) ? f.allergens.filter((x) => x !== a) : [...(f.allergens ?? []), a]);
 	const autoShelf = $derived(CATEGORIES.find((c) => c.id === f.category)?.shelf ?? null);
 	const minPacks = $derived(f.pack ? (f.min_qty ?? 0) / f.pack : 0);
 
@@ -144,6 +146,17 @@
 		</div>
 	{/if}
 
+	{#if more && f.category !== 'huishouden'}
+		<fieldset class="field al">
+			<legend>Bevat (allergenen)</legend>
+			<div class="chips">
+				{#each ALLERGENS as a (a.id)}<button type="button" class={{ on: f.allergens?.includes(a.id) }} aria-pressed={!!f.allergens?.includes(a.id)} onclick={() => toggleAllergen(a.id)}>{a.name}</button>{/each}
+				<button type="button" class={{ on: !!f.allergens && !f.allergens.length }} aria-pressed={!!f.allergens && !f.allergens.length} onclick={() => (f.allergens = f.allergens && !f.allergens.length ? null : [])}>geen van deze</button>
+			</div>
+			<span class="hint">{f.allergens ? 'Gerechten waarschuwen hiermee bij jullie allergieën. ' : 'Nog niet ingevuld. '}Kijk bij een allergie altijd zelf op het etiket.</span>
+		</fieldset>
+	{/if}
+
 	{#if offUnknown && canContribute(f)}
 		<label class="share">
 			<input type="checkbox" bind:checked={shareOff} />
@@ -163,6 +176,11 @@
 	.stepper { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; align-items: center; }
 	.stepper .btn { font-size: 22px; padding: 0; }
 	.stepper output { text-align: center; font-weight: 600; }
+	.al { border: none; margin: 0; padding: 0; }
+	.al legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+	.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+	.chips button { min-height: 40px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+	.chips button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.hint { font-size: 13px; color: var(--muted); }
 	.bio { display: flex; gap: 12px; align-items: center; min-height: 44px; font-weight: 600; }
 	.bio input { width: 22px; height: 22px; accent-color: var(--green); }

@@ -24,6 +24,7 @@
 	let source = $state(start.source_url ?? '');
 	let favorite = $state(start.favorite ?? false);
 	let mealType = $state<MealType>(start.meal_type ?? 'diner');
+	let yields = $state(start.yield_label ?? '');
 
 	let base = $state<Base | ''>(start.base ?? '');
 	let protein = $state<Protein | ''>(start.protein ?? '');
@@ -81,7 +82,7 @@
 					return { product_id: r.product_id, name: ingredientName(p.name, productName(r.product_id)).slice(0, 120), qty: p.qty, unit: p.unit, choice: r.choice && filled.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null };
 				});
 			const rec = await kitchen.saveRecipe(
-				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite, meal_type: mealType, base: base || null, protein: protein || null },
+				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite, meal_type: mealType, base: base || null, protein: protein || null, yield_label: mealType === 'bakken' ? yields.trim() || null : null },
 				ings
 			);
 			onSaved(rec);
@@ -116,6 +117,13 @@
 			<Choice id="rf-diet" label="Dieet" bind:value={diet} options={[{ id: '' as const, name: 'Automatisch' }, ...DIETS]} />
 		</div>
 	</div>
+
+	{#if mealType === 'bakken'}
+		<div class="field">
+			<label for="rf-yield">Het recept levert</label>
+			<input id="rf-yield" class="input" bind:value={yields} maxlength="40" placeholder="Bijvoorbeeld: 1 taart, 12 koekjes" />
+		</div>
+	{/if}
 
 	<fieldset class="ings">
 		<legend>Ingrediënten</legend>

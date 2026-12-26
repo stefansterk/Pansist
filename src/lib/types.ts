@@ -1,11 +1,12 @@
 import type { Base, Protein } from './variety';
+import type { Allergen } from './allergens';
 export type Unit = 'st' | 'g' | 'ml';
 export type Diet = 'vegan' | 'vega' | 'vis' | 'vlees';
 export type Category =
 	| 'groente' | 'brood' | 'vlees' | 'zuivel' | 'droog' | 'conserven'
 	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'overig';
 
-export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null };
+export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null; /** Wie de volgende boodschappen bij deze winkel haalt. */ shoppers?: string[] };
 
 export type Product = {
 	id: string;
@@ -36,6 +37,8 @@ export type Product = {
 	checked_at?: string | null;
 	/** Moet op: voorstellen zetten gerechten hiermee bovenaan. */
 	use_up?: boolean;
+	/** Allergenen; null = niet bekend. */
+	allergens?: Allergen[] | null;
 	updated_at: string;
 };
 
@@ -87,6 +90,8 @@ export type Recipe = {
 	/** Voor afwisseling; leeg = automatisch bepaald. */
 	base?: Base | null;
 	protein?: Protein | null;
+	/** Wat het recept oplevert, zoals 1 taart. */
+	yield_label?: string | null;
 };
 
 export type MealType = 'diner' | 'lunch' | 'ontbijt' | 'bakken';
@@ -142,7 +147,7 @@ export type MealPlan = {
 	used?: Used[] | null;
 };
 
-export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid' };
+export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid'; /** Leeg bij een lid zonder account. */ user_id?: string | null };
 
 const DIET_RANK: Diet[] = ['vegan', 'vega', 'vis', 'vlees'];
 export const strictestDiet = (ds: Diet[]): Diet => ds.reduce<Diet>((a, d) => (DIET_RANK.indexOf(d) > DIET_RANK.indexOf(a) ? d : a), 'vegan');
@@ -162,6 +167,12 @@ export type HouseholdSettings = {
 	/** Zo lang blijven restjes goed in de koelkast. */
 	fridge_days: number;
 	prefer_wholegrain: boolean;
+	/** Zoveel dagen vooruit rekent de boodschappenlijst. */
+	horizon_days: number;
+	/** Na het afvinken naar de prijs vragen. */
+	price_on_check: boolean;
+	/** Week vullen kiest ook eerlijk een kok. */
+	auto_cook: boolean;
 };
 
 export type Price = {

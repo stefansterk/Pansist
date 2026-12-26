@@ -62,6 +62,10 @@
 		<div><div class="lbl">Liever volkoren</div><div class="sub" style="margin: 0">Volkoren pasta, brood en zilvervliesrijst gaan voor</div></div>
 		<input type="checkbox" class="toggle" checked={p.prefer_wholegrain} onchange={(e) => set({ prefer_wholegrain: e.currentTarget.checked })} disabled={busy} />
 	</label>
+	<label class="row">
+		<div><div class="lbl">Week vullen kiest een kok</div><div class="sub" style="margin: 0">Eerlijk verdeeld. Leden zonder account kies je zelf</div></div>
+		<input type="checkbox" class="toggle" checked={p.auto_cook} onchange={(e) => set({ auto_cook: e.currentTarget.checked })} disabled={busy} />
+	</label>
 	<div class="row">
 		<div><div class="lbl">Restjes in de koelkast</div><div class="sub" style="margin: 0">Zo lang blijven ze goed; de vriezer is 90 dagen</div></div>
 		<div class="step">

@@ -14,6 +14,26 @@
 	let householdName = $state('');
 	let myName = $state('');
 	let busy = $state(false);
+	// Wie er al in het huishouden staat zonder account: misschien ben jij dat.
+	let info = $state<{ household: string; member_id: string | null; open: { id: string; name: string }[] } | null>(null);
+	let asMember = $state<string | null>(null);
+	let asked = '';
+	$effect(() => {
+		if (mode !== 'join' || !supabase || !auth.session || auth.member || !code || asked === code) return;
+		asked = code;
+		supabase.rpc('member_invite_info', { p_code: code }).then(({ data, error: err }) => {
+			if (err) {
+				if (/invite_invalid/.test(err.message)) error = 'Deze link is al gebruikt of verlopen. Vraag een nieuwe link aan.';
+				return;
+			}
+			info = data as typeof info;
+			if (info?.member_id) pick(info.member_id);
+		});
+	});
+	function pick(id: string | null) {
+		asMember = id;
+		myName = info?.open.find((m) => m.id === id)?.name ?? '';
+	}
 	let error = $state('');
 
 	async function finish(e: SubmitEvent) {
@@ -29,13 +49,13 @@
 			const { error: err } =
 				mode === 'create'
 					? await supabase.rpc('create_household', { p_code: code, p_household_name: householdName.trim(), p_member_name: myName.trim() })
-					: await supabase.rpc('accept_member_invite', { p_code: code, p_member_name: myName.trim() });
+					: await supabase.rpc('accept_member_invite_as', { p_code: code, p_member_name: myName.trim(), p_member: asMember });
 			if (err) throw err;
 			await auth.loadMembership();
 			goto(resolve('/week'), { replaceState: true });
 		} catch (err) {
 			const m = friendlyError(err);
-			error = /invite_invalid/.test(m) ? 'Deze link is al gebruikt of verlopen. Vraag een nieuwe link aan.' : /already_member/.test(m) ? 'Je hoort al bij een huishouden.' : m;
+			error = /invite_invalid/.test(m) ? 'Deze link is al gebruikt of verlopen. Vraag een nieuwe link aan.' : /member_taken/.test(m) ? 'Dit lid is intussen aan een ander account gekoppeld. Kies een ander, of doe mee als nieuw lid.' : /already_member/.test(m) ? 'Je hoort al bij een huishouden.' : m;
 		} finally {
 			busy = false;
 		}
@@ -65,6 +85,15 @@
 						<input id="hh" class="input" placeholder="Bijvoorbeeld: Familie Jansen" bind:value={householdName} maxlength="60" />
 					</div>
 				{/if}
+				{#if info?.open.length}
+					<fieldset>
+						<legend>Wie ben je in {info.household}?</legend>
+						<div class="people" role="radiogroup" aria-label="Wie ben je?">
+							{#each info.open as m (m.id)}<button type="button" role="radio" aria-checked={asMember === m.id} class={{ on: asMember === m.id }} onclick={() => pick(m.id)}>{m.name}</button>{/each}
+							<button type="button" role="radio" aria-checked={!asMember} class={{ on: !asMember }} onclick={() => pick(null)}>Iemand anders</button>
+						</div>
+					</fieldset>
+				{/if}
 				<div class="field">
 					<label for="me">Jouw naam</label>
 					<input id="me" class="input" autocomplete="given-name" placeholder="Hoe noemen anderen je?" bind:value={myName} maxlength="40" />
@@ -77,6 +106,11 @@
 </main>
 
 <style>
+	fieldset { border: none; margin: 0; padding: 0; }
+	legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+	.people { display: flex; flex-wrap: wrap; gap: 8px; }
+	.people button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+	.people button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.auth { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 48px) 16px 32px; display: flex; flex-direction: column; gap: 20px; }
 	.head { display: flex; justify-content: center; padding-bottom: 8px; }
 </style>

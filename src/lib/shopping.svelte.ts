@@ -63,8 +63,6 @@ export type DeliveryAlert = { store: Store; kind: 'deadline' | 'bezorgd'; date: 
 
 type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; at: string };
 
-const HORIZON = 7;
-
 class Shopping {
 	loaded = $state(false);
 	items = $state<ShoppingItem[]>([]);
@@ -148,7 +146,7 @@ class Shopping {
 	/** Alle open regels: wat de weekplanning en de minimale voorraad vragen, plus handmatige items. */
 	get lines(): Line[] {
 		const today = todayISO();
-		const end = addDaysISO(today, HORIZON);
+		const end = addDaysISO(today, kitchen.prefs.horizon_days);
 		const pendingBuys = new Map<string, number>();
 		for (const p of this.pending) if (p.kind === 'buy' && p.line) pendingBuys.set(p.line.product_id, (pendingBuys.get(p.line.product_id) ?? 0) + p.line.qty);
 		const pendingChecks = new Set(this.pending.filter((p) => p.kind === 'check').map((p) => p.itemId));
@@ -509,7 +507,25 @@ class Shopping {
 		const got = this.boughtIn(t);
 		const total = got.reduce((s, i) => s + (i.price_paid ?? (i.product_id && i.qty ? (pantry.costOf(i.product_id, i.qty, i.store_id) ?? 0) : 0)), 0);
 		await this.patchTrip(t, { finished_at: new Date().toISOString(), items: got.length, total: Math.round(total * 100) / 100 });
+		const st = pantry.store(t.store_id);
+		if (st?.shoppers?.length) await this.setShoppers(st, []);
 		return got.length;
+	}
+	/** Wie de volgende boodschappen bij deze winkel haalt. */
+	async setShoppers(st: Store, shoppers: string[]) {
+		await pantry.saveStore({ id: st.id, name: st.name, shoppers });
+	}
+	/** Wie de afgelopen 30 dagen het minst boodschappen deed, geteld met wat al is afgesproken. */
+	async fairShopper(): Promise<string | null> {
+		this.hh();
+		const since = new Date(Date.now() - 30 * 86400000).toISOString();
+		const { data, error } = await supabase!.from('shopping_trips').select('shoppers, items').gte('started_at', since).not('finished_at', 'is', null);
+		if (error) throw error;
+		const n = new Map(kitchen.helpers.map((m) => [m.id, 0]));
+		const count = (ids: string[]) => ids.forEach((id) => n.has(id) && n.set(id, n.get(id)! + 1));
+		for (const t of (data ?? []) as Pick<Trip, 'shoppers' | 'items'>[]) if (t.items > 0) count(t.shoppers);
+		for (const s of pantry.stores) count(s.shoppers ?? []);
+		return [...n.entries()].sort((a, b) => a[1] - b[1])[0]?.[0] ?? null;
 	}
 	/** Tijdens een ronde: is deze regel er later bijgekomen, of is er meer nodig? */
 	changeOf(l: Line): 'nieuw' | 'meer' | 'minder' | null {
@@ -603,6 +619,17 @@ class Shopping {
 	}
 
 	/** Betaalde prijs vastleggen: voor de uitgaven, en als actuele prijs bij die winkel. */
+	/** Prijs per verpakking na het afvinken; een aanbieding telt alleen tot de einddatum. */
+	async paid(item: ShoppingItem, price: number, offer: boolean, until: string | null) {
+		this.hh();
+		const p = item.product_id ? pantry.product(item.product_id) : undefined;
+		if (!p) return;
+		const total = Math.round(price * ((item.qty ?? p.pack) / p.pack) * 100) / 100;
+		const { error } = await supabase!.from('shopping_items').update({ price_paid: total }).eq('id', item.id);
+		if (error) throw error;
+		this.items = this.items.map((x) => (x.id === item.id ? { ...x, price_paid: total } : x));
+		await pantry.addPrice(p.id, item.store_id ?? p.store_id, price, offer, until);
+	}
 	async setPaid(item: ShoppingItem, total: number) {
 		this.hh();
 		const { error } = await supabase!.from('shopping_items').update({ price_paid: total }).eq('id', item.id);

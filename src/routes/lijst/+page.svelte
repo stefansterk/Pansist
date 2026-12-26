@@ -3,6 +3,8 @@
 	import { page } from '$app/state';
 	import DeliveryAlerts from '#lib/components/DeliveryAlerts.svelte';
 	import FillOrder from '#lib/components/FillOrder.svelte';
+	import AskPrice from '#lib/components/AskPrice.svelte';
+	import Avatar from '#lib/components/Avatar.svelte';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import BoughtOther from '#lib/components/BoughtOther.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -190,8 +192,22 @@
 		const d = deliveryOf(l);
 		if (d && !tooLate(l)) return run(l.key, () => shopping.order(l, l.store_id!, d.date));
 		routes.record(l.store_id, l.category as Category);
-		return run(l.key, () => shopping.check(l));
+		const known = new Set(shopping.done.map((x) => x.item.id));
+		await run(l.key, () => shopping.check(l));
+		askPrice(l, known);
 	}
+	/** Alleen als het huishouden dat wil, en als er internet is. */
+	let priceItem = $state<ShoppingItem | null>(null);
+	let priceOpen = $state(false);
+	function askPrice(l: Line, known: Set<string>) {
+		if (!kitchen.prefs.price_on_check || !shopping.online || !l.product_id) return;
+		const it = shopping.done.find((x) => !x.pending && x.item.product_id === l.product_id && !known.has(x.item.id))?.item;
+		if (!it) return;
+		priceItem = it;
+		priceOpen = true;
+	}
+	const toggleShopper = (id: string) => { const st = activeStore; if (st) return run('who', () => shopping.setShoppers(st, st.shoppers?.includes(id) ? st.shoppers.filter((x) => x !== id) : [...(st.shoppers ?? []), id])); };
+	const fairShopper = () => { const st = activeStore; if (st) return run('who', async () => { const id = await shopping.fairShopper(); if (id) await shopping.setShoppers(st, [id]); }); };
 
 	let menuFor = $state<string>('');
 	// Aantal verpakkingen in het menu van een regel
@@ -328,7 +344,7 @@
 				<button role="tab" aria-selected={store === 'alle'} class={{ on: store === 'alle' }} onclick={() => (store = 'alle')}>Alle ({now.length})</button>
 				{#each storeTabs as t (t.id)}
 					<button role="tab" aria-selected={store === t.id} class={{ on: store === t.id }} onclick={() => (store = t.id)}>
-						{#if t.color}<StoreDot color={t.color} color2={t.color2} />{/if}{t.name} ({t.n})
+						{#if t.color}<StoreDot color={t.color} color2={t.color2} />{/if}{t.name} ({t.n}){#each pantry.store(t.id)?.shoppers ?? [] as id (id)}{#if kitchen.member(id)}<Avatar {id} size={20} />{/if}{/each}
 					</button>
 				{/each}
 			</div>
@@ -368,6 +384,14 @@
 			</div>
 		{:else if activeStore?.kind === 'winkel' && groups.length}
 			<button class="btn" onclick={() => run('trip', () => shopping.startTrip(activeStore.id))} disabled={busy === 'trip'}>Ik ga winkelen bij {activeStore.name}</button>
+		{/if}
+
+		{#if activeStore?.kind === 'winkel' && groups.length && !trip && kitchen.members.length > 1}
+			<div class="whoget" role="group" aria-label="Wie haalt dit?">
+				<span>Wie haalt dit?</span>
+				{#each kitchen.members as m (m.id)}<button class={{ on: activeStore.shoppers?.includes(m.id) }} aria-pressed={!!activeStore.shoppers?.includes(m.id)} onclick={() => toggleShopper(m.id)} disabled={busy === 'who'}><Avatar id={m.id} size={22} />{m.name}</button>{/each}
+				{#if !activeStore.shoppers?.length && kitchen.helpers.length > 1}<button class="fair" onclick={fairShopper} disabled={busy === 'who'}>Eerlijk kiezen</button>{/if}
+			</div>
 		{/if}
 
 		{#if dueN.vandaag || dueN.morgen}
@@ -571,6 +595,10 @@
 	</div>
 </Sheet>
 
+<Sheet bind:open={priceOpen} title={priceItem ? `Afgevinkt: ${doneName(priceItem)}` : 'Prijs'}>
+	{#if priceItem}{#key priceItem.id}<AskPrice item={priceItem} onDone={() => (priceOpen = false)} />{/key}{/if}
+</Sheet>
+
 <Sheet bind:open={dayOpen} title="Bezorgdag kiezen">
 	{#if activeStore}
 		<div class="picks" role="radiogroup" aria-label="Bezorgdag">
@@ -634,6 +662,11 @@
 </Sheet>
 
 <style>
+	.whoget { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+	.whoget > span:first-child { font-weight: 600; }
+	.whoget button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+	.whoget button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
+	.whoget .fair { padding: 0 13px; border-style: dashed; }
 	.offline { background: var(--yellow); color: #13251d; border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; }
 	.addrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 	.sugg { display: flex; flex-wrap: wrap; gap: 8px; }

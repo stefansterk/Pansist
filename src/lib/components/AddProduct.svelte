@@ -30,8 +30,8 @@
 		marks = marks.includes(m) ? marks.filter((x) => x !== m) : [...marks, m];
 		onInput();
 	}
-	/** Eigen producten: wat er zelf bij is ingevuld. Gluten en lactose zijn daar niet bekend. */
-	const ownFits = (p: Product) => marks.every((m) => (m === 'bio' ? pantry.isBio(p) : m === 'vegan' ? p.diet === 'vegan' : m === 'vega' ? p.diet === 'vegan' || p.diet === 'vega' : m === 'nutri' ? p.nutriscore === 'a' || p.nutriscore === 'b' : norm(p.name).includes(m)));
+	/** Eigen producten: wat er zelf bij is ingevuld. */
+	const ownFits = (p: Product) => marks.every((m) => (m === 'bio' ? pantry.isBio(p) : m === 'vegan' ? p.diet === 'vegan' : m === 'vega' ? p.diet === 'vegan' || p.diet === 'vega' : m === 'nutri' ? p.nutriscore === 'a' || p.nutriscore === 'b' : norm(p.name).includes(m) || (!!p.allergens && !p.allergens.includes(m === 'glutenvrij' ? 'gluten' : 'lactose'))));
 	const filterStore = $derived(pantry.stores.find((s) => s.id === storeFilter));
 	let ctrl: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +67,7 @@
 		if (existing) return onOpen(existing);
 		offUnknown = false;
 		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
-		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic };
+		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic, allergens: o.allergens };
 		notice = '';
 		mode = 'form';
 	}

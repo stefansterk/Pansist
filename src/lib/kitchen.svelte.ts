@@ -10,6 +10,7 @@ import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
 import { addDaysISO, daysUntil } from './format';
+import { allergyHits } from './allergens';
 
 export type Need = { product_id: string; qty: number };
 export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[] };
@@ -19,7 +20,7 @@ export type DayCheck = { date: string; missing: { product_id: string; short: num
 export const MEALS: Meal[] = ['ontbijt', 'lunch', 'diner', 'bakken'];
 export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', bakken: 'Bakken' };
 
-const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b3261e', '#0f6e56', '#7d5f12', '#54606b'];
+export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b3261e', '#0f6e56', '#7d5f12', '#54606b'];
 
 /** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
@@ -46,7 +47,7 @@ class Kitchen {
 			supabase.from('recipes').select('*').order('name'),
 			supabase.from('recipe_ingredients').select('*').order('sort'),
 			supabase.from('meal_plans').select('*').gte('date', from).order('date'),
-			supabase.from('members').select('id, name, role').eq('household_id', hh).order('created_at'),
+			supabase.from('members').select('id, name, role, user_id').eq('household_id', hh).order('created_at'),
 			supabase.from('household_settings').select('*').maybeSingle(),
 			supabase.from('leftovers').select('*').order('until')
 		]);
@@ -137,14 +138,16 @@ class Kitchen {
 		return out.filter((s) => s.options.length > 1);
 	}
 	/** Allergieën en dingen die het huishouden niet eet in een naam. */
-	private hits(names: string[]) {
+	private hits(names: string[], ings: Ingredient[] = []) {
 		const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 		const ns = names.map(norm);
 		const hit = (w: string) => !!w.trim() && ns.some((n) => n.includes(norm(w.trim())));
-		return { allergy: this.prefs.allergies.filter(hit), avoid: this.prefs.avoid.filter(hit) };
+		// Ook wat er bij de gekoppelde producten aan allergenen bekend is.
+		const known = ings.flatMap((i) => allergyHits(this.prefs.allergies, i.product_id ? pantry.product(i.product_id)?.allergens : null));
+		return { allergy: this.prefs.allergies.filter((a) => hit(a) || known.includes(a)), avoid: this.prefs.avoid.filter(hit) };
 	}
 	optionHits(i: Ingredient) {
-		return this.hits([i.name]);
+		return this.hits([i.name], [i]);
 	}
 	/** Volledige keuze: wat gekozen is, en anders de eerste optie zonder allergie. */
 	resolve(rid: string, choices?: Choices | null): Choices {
@@ -401,12 +404,13 @@ class Kitchen {
 	// ---------- slim plannen ----------
 
 	get prefs() {
-		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, ...(this.settings ?? {}) };
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, horizon_days: 7, price_on_check: false, auto_cook: true, ...(this.settings ?? {}) };
 	}
 
 	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
 	conflicts(rid: string, choices?: Choices | null): { allergy: string[]; avoid: string[] } {
-		return this.hits([this.recipe(rid)?.name ?? '', ...this.ingredientsFor(rid, choices).map((i) => i.name)]);
+		const ings = this.ingredientsFor(rid, choices);
+		return this.hits([this.recipe(rid)?.name ?? '', ...ings.map((i) => i.name)], ings);
 	}
 
 	/** Producten die binnen twee dagen over datum gaan en nog niet in een planning zitten. */
@@ -532,6 +536,11 @@ class Kitchen {
 	}
 
 	/** Lege dagen eerlijk verdelen: telkens wie het minst kookt, geteld met wat al gepland staat. */
+	/** Wie de app zelf mag aanwijzen. Een lid zonder account kan een kind zijn, dus dat kies je zelf. */
+	get helpers() {
+		const own = this.members.filter((m) => m.user_id !== null);
+		return own.length ? own : this.members;
+	}
 	fairCooks(dates: string[]): Map<string, string> {
 		const c = this.cookCounts();
 		const today = todayISO();
@@ -542,8 +551,8 @@ class Kitchen {
 			const p = this.plan(d);
 			if (!p || p.cooks.length) { prev = p?.cooks[0] ?? ''; continue; }
 			// Liefst iemand die zelf mee-eet, en bij gelijke stand niet twee dagen achter elkaar dezelfde.
-			const eat = this.members.filter((m) => this.eatersOf(p).includes(m.id));
-			const pick = [...(eat.length ? eat : this.members)].sort((a, b) => (c.get(a.id) ?? 0) - (c.get(b.id) ?? 0) || Number(a.id === prev) - Number(b.id === prev))[0];
+			const eat = this.helpers.filter((m) => this.eatersOf(p).includes(m.id));
+			const pick = [...(eat.length ? eat : this.helpers)].sort((a, b) => (c.get(a.id) ?? 0) - (c.get(b.id) ?? 0) || Number(a.id === prev) - Number(b.id === prev))[0];
 			if (!pick) continue;
 			c.set(pick.id, (c.get(pick.id) ?? 0) + 1);
 			out.set(d, pick.id);

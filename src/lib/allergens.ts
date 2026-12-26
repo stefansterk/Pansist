@@ -1,0 +1,47 @@
+/** De allergenen die Pansist per product bijhoudt. */
+export type Allergen = 'gluten' | 'lactose' | 'noten' | 'pinda' | 'ei' | 'soja' | 'vis' | 'schaaldieren' | 'sesam' | 'selderij' | 'mosterd';
+export const ALLERGENS: { id: Allergen; name: string }[] = [
+	{ id: 'gluten', name: 'gluten' },
+	{ id: 'lactose', name: 'melk en lactose' },
+	{ id: 'noten', name: 'noten' },
+	{ id: 'pinda', name: 'pinda' },
+	{ id: 'ei', name: 'ei' },
+	{ id: 'soja', name: 'soja' },
+	{ id: 'vis', name: 'vis' },
+	{ id: 'schaaldieren', name: 'schaaldieren' },
+	{ id: 'sesam', name: 'sesam' },
+	{ id: 'selderij', name: 'selderij' },
+	{ id: 'mosterd', name: 'mosterd' }
+];
+
+const OFF: Record<string, Allergen> = {
+	'en:gluten': 'gluten', 'en:milk': 'lactose', 'en:nuts': 'noten', 'en:peanuts': 'pinda', 'en:eggs': 'ei', 'en:soybeans': 'soja',
+	'en:fish': 'vis', 'en:crustaceans': 'schaaldieren', 'en:molluscs': 'schaaldieren', 'en:sesame-seeds': 'sesam', 'en:celery': 'selderij', 'en:mustard': 'mosterd'
+};
+/** Allergenen volgens Open Food Facts; null als er niets is ingevuld (dat is iets anders dan "bevat niets"). */
+export function allergensFromOff(tags: string[]): Allergen[] | null {
+	const out = [...new Set(tags.map((t) => OFF[t]).filter(Boolean))];
+	return out.length ? out : null;
+}
+
+const WORDS: [Allergen, RegExp][] = [
+	['gluten', /gluten|tarwe|coeliakie/],
+	['lactose', /lactose|melk|zuivel/],
+	['pinda', /pinda/],
+	['noten', /\bnoot|\bnoten|notenallergie/],
+	['ei', /^ei$|eieren|kippenei/],
+	['soja', /soja/],
+	['vis', /^vis|visallergie/],
+	['schaaldieren', /schaal|schelp|garna/],
+	['sesam', /sesam/],
+	['selderij', /selderij/],
+	['mosterd', /mosterd/]
+];
+/** Welk allergeen hoort bij een ingevulde allergie, zoals "melk" of "glutenvrij"? */
+export function allergenOf(word: string): Allergen | null {
+	const w = word.trim().toLowerCase();
+	return WORDS.find(([, re]) => re.test(w))?.[0] ?? null;
+}
+/** De ingevulde allergieën die volgens de productgegevens in een product zitten. */
+export const allergyHits = (allergies: string[], has: string[] | null | undefined): string[] =>
+	has?.length ? allergies.filter((a) => { const k = allergenOf(a); return !!k && has.includes(k); }) : [];

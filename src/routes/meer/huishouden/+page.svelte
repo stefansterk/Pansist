@@ -5,11 +5,11 @@
 	import { supabase, isConfigured } from '#lib/supabase.js';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
-	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { kitchen, MEMBER_COLORS } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { clearSnapshots } from '#lib/snapshot.js';
 
-	type Row = Pick<Member, 'id' | 'name' | 'role'>;
+	type Row = Pick<Member, 'id' | 'name' | 'role'> & { user_id: string | null };
 	let members = $state<Row[]>([]);
 	let inviteLink = $state('');
 	let copied = $state(false);
@@ -18,10 +18,27 @@
 	let notice = $state('');
 
 	const isAdmin = $derived(auth.member?.role === 'beheerder');
-	const others = $derived(members.filter((m) => m.id !== auth.member?.id));
+	// Alleen wie een account heeft, kan het huishouden overnemen.
+	const others = $derived(members.filter((m) => m.id !== auth.member?.id && m.user_id));
+	let adding = $state(false);
+	let newName = $state('');
+	let inviteFor = $state<Row | null>(null);
+	async function addMember(e: SubmitEvent) {
+		e.preventDefault();
+		const name = newName.trim();
+		if (!supabase || !name) return;
+		await run(async () => {
+			const { error: err } = await supabase!.rpc('add_member', { p_name: name });
+			if (err) throw err;
+			await loadMembers();
+			await kitchen.load(true);
+			adding = false;
+			newName = '';
+		}, `${name} hoort nu bij jullie huishouden.`).catch(() => {});
+	}
 
 	// Bewerken van namen
-	let editing = $state<'' | 'me' | 'household'>('');
+	let editing = $state<string>(''); // 'me', 'household' of het id van een lid zonder account
 	let draft = $state('');
 
 	// Bevestigingen
@@ -32,7 +49,7 @@
 		if (!supabase || !auth.member) return;
 		const { data } = await supabase
 			.from('members')
-			.select('id, name, role')
+			.select('id, name, role, user_id')
 			.eq('household_id', auth.member.household_id)
 			.order('created_at');
 		members = (data as Row[] | null) ?? [];
@@ -45,6 +62,7 @@
 	function rpcError(e: unknown) {
 		const m = friendlyError(e);
 		if (/not_admin/.test(m)) return 'Alleen de beheerder kan dit doen.';
+		if (/too_many_members/.test(m)) return 'Een huishouden kan hooguit 20 leden hebben.';
 		if (/member_not_found/.test(m)) return 'Dit lid bestaat niet meer. Ververs de pagina.';
 		return m;
 	}
@@ -64,9 +82,9 @@
 		}
 	}
 
-	function startEdit(what: 'me' | 'household') {
+	function startEdit(what: string) {
 		editing = what;
-		draft = what === 'me' ? (auth.member?.name ?? '') : (auth.household?.name ?? '');
+		draft = what === 'me' ? (auth.member?.name ?? '') : what === 'household' ? (auth.household?.name ?? '') : (members.find((m) => m.id === what)?.name ?? '');
 	}
 
 	async function saveEdit(e: SubmitEvent) {
@@ -76,24 +94,26 @@
 		const what = editing;
 		await run(async () => {
 			const q =
-				what === 'me'
-					? supabase!.from('members').update({ name }).eq('id', auth.member!.id)
+				what !== 'household'
+					? supabase!.from('members').update({ name }).eq('id', what === 'me' ? auth.member!.id : what)
 					: supabase!.from('households').update({ name }).eq('id', auth.member!.household_id);
 			const { error: err } = await q;
 			if (err) throw err;
 			await auth.loadMembership();
 			await loadMembers();
+			await kitchen.load(true);
 			editing = '';
 		}).catch(() => {});
 	}
 
-	async function makeInvite() {
+	async function makeInvite(m: Row | null = null) {
 		if (!supabase) return;
 		await run(async () => {
-			const { data, error: err } = await supabase!.rpc('create_member_invite');
+			const { data, error: err } = m ? await supabase!.rpc('create_member_invite_for', { p_member: m.id }) : await supabase!.rpc('create_member_invite');
 			if (err) throw err;
 			inviteLink = `${location.origin}${resolve('/doe-mee')}?code=${encodeURIComponent(data as string)}`;
 			copied = false;
+			inviteFor = m;
 		}).catch(() => {});
 	}
 
@@ -134,6 +154,7 @@
 		const alone = others.length === 0;
 		switch (confirm.kind) {
 			case 'remove':
+				if (!confirm.member?.user_id) return { title: `${n} verwijderen?`, text: `${n} telt dan niet meer mee bij het koken en eten.`, label: 'Verwijderen', danger: true, word: '' };
 				return { title: `${n} verwijderen?`, text: `${n} kan daarna niet meer bij ${auth.household?.name}. Met een nieuwe uitnodiging kan ${n} later weer meedoen.`, label: 'Verwijderen', danger: true, word: '' };
 			case 'admin':
 				return { title: `${n} beheerder maken?`, text: `${n} wordt beheerder en jij wordt een gewoon lid. Er is altijd één beheerder.`, label: 'Beheerder maken', danger: false, word: '' };
@@ -152,7 +173,7 @@
 		if (!supabase) return;
 		const k = confirm.kind;
 		const m = confirm.member;
-		if (k === 'remove' && m) await run(async () => { const { error: e } = await supabase!.rpc('remove_member', { p_member: m.id }); if (e) throw e; await loadMembers(); }, `${m.name} is verwijderd.`);
+		if (k === 'remove' && m) await run(async () => { const { error: e } = await supabase!.rpc('remove_member', { p_member: m.id }); if (e) throw e; await loadMembers(); await kitchen.load(true); }, `${m.name} is verwijderd.`);
 		if (k === 'admin' && m) await run(async () => { const { error: e } = await supabase!.rpc('make_admin', { p_member: m.id }); if (e) throw e; await auth.loadMembership(); await loadMembers(); }, `${m.name} is nu beheerder.`);
 		if (k === 'leave') await run(async () => { const { error: e } = await supabase!.rpc('leave_household'); if (e) throw e; pantry.reset();
 		kitchen.reset();
@@ -208,15 +229,21 @@
 
 		{#if isConfigured}
 			<ul class="list" aria-label="Leden">
-				{#each members as m (m.id)}
-					<li>
-						<span class="avatar" aria-hidden="true">{m.name.slice(0, 1).toUpperCase()}</span>
+				{#each members as m, i (m.id)}
+					<li class={{ wrap: !m.user_id }}>
+						<span class="avatar" style="background: {MEMBER_COLORS[i % MEMBER_COLORS.length]}" aria-hidden="true">{m.name.slice(0, 1).toUpperCase()}</span>
 						<div class="who">
 							<span>{m.name}{m.id === auth.member?.id ? ' (jij)' : ''}</span>
-							<span class="role">{m.role}</span>
+							<span class="role">{m.user_id ? m.role : 'zonder account'}</span>
 						</div>
 						{#if m.id === auth.member?.id}
 							{#if editing !== 'me'}<button class="btn link" onclick={() => startEdit('me')}>Wijzig</button>{/if}
+						{:else if !m.user_id}
+							<div class="acts">
+							<button class="btn link" onclick={() => startEdit(m.id)} disabled={busy}>Wijzig</button>
+							<button class="btn link" onclick={() => makeInvite(m)} disabled={busy}>Koppelen</button>
+							{#if isAdmin}<button class="btn link warn" onclick={() => ask('remove', m)} disabled={busy} aria-label={`${m.name} verwijderen`}>Verwijder</button>{/if}
+							</div>
 						{:else if isAdmin}
 							<button class="btn link" onclick={() => ask('admin', m)} disabled={busy}>Beheerder</button>
 							<button class="btn link warn" onclick={() => ask('remove', m)} disabled={busy}>Verwijder</button>
@@ -224,21 +251,33 @@
 					</li>
 				{/each}
 			</ul>
-			{#if editing === 'me'}
+			{#if editing && editing !== 'household'}
 				<form class="edit" onsubmit={saveEdit}>
-					<input class="input" bind:value={draft} maxlength="40" aria-label="Jouw naam" />
+					<input class="input" bind:value={draft} maxlength="40" aria-label={editing === 'me' ? 'Jouw naam' : 'Naam van het lid'} />
 					<button class="btn primary" disabled={busy || !draft.trim()}>Opslaan</button>
 					<button type="button" class="btn" onclick={() => (editing = '')}>Annuleren</button>
 				</form>
 			{/if}
 			{#if inviteLink}
 				<div class="note stack" style="gap: 8px">
-					<span>Deze link werkt één keer en is 7 dagen geldig. Stuur hem naar degene die je wilt uitnodigen.</span>
+					<span>{inviteFor ? `Stuur deze link naar ${inviteFor.name}. Na het inloggen hoort het account bij ${inviteFor.name}, met alles wat er al stond.` : 'Stuur deze link naar degene die je wilt uitnodigen.'} Hij werkt één keer en is 7 dagen geldig.</span>
 					<input class="input" readonly value={inviteLink} aria-label="Uitnodigingslink" onfocus={(e) => e.currentTarget.select()} />
 					<button class="btn primary" onclick={share}>{copied ? 'Gekopieerd' : 'Delen of kopiëren'}</button>
 				</div>
 			{:else if auth.member}
-				<button class="btn" onclick={makeInvite} disabled={busy}>+ Iemand uitnodigen</button>
+				<button class="btn" onclick={() => makeInvite()} disabled={busy}>+ Iemand uitnodigen</button>
+			{/if}
+			{#if auth.member}
+				{#if adding}
+					<form class="edit" onsubmit={addMember}>
+						<input class="input" bind:value={newName} maxlength="40" placeholder="Naam" aria-label="Naam van het nieuwe lid" />
+						<button class="btn primary" disabled={busy || !newName.trim()}>Toevoegen</button>
+						<button type="button" class="btn" onclick={() => (adding = false)}>Annuleren</button>
+					</form>
+				{:else}
+					<button class="btn" onclick={() => (adding = true)} disabled={busy}>+ Lid zonder account</button>
+				{/if}
+				<p class="sub" style="margin: 0">Een lid zonder account eet en kookt mee, bijvoorbeeld een kind. Met Koppelen kan diegene later alsnog zelf inloggen.</p>
 			{/if}
 		{/if}
 	</section>
@@ -276,7 +315,9 @@
 	.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 	.list li { display: flex; align-items: center; gap: 10px; }
 	.who { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-	.avatar { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; background: var(--green-soft); color: var(--green-ink); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+	.avatar { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+	.list li.wrap { flex-wrap: wrap; row-gap: 0; }
+	.acts { flex-basis: 100%; display: flex; justify-content: flex-end; gap: 18px; }
 	.role { font-size: 12px; color: var(--muted); }
 	.edit { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
 	.warn { color: var(--danger) !important; }

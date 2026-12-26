@@ -4,7 +4,7 @@ export type Category =
 	| 'groente' | 'brood' | 'vlees' | 'zuivel' | 'droog' | 'conserven'
 	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'overig';
 
-export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null };
+export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number> };
 
 export type Product = {
 	id: string;

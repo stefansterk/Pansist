@@ -1,0 +1,85 @@
+import { CATEGORIES, type Category } from './types';
+import { pantry } from './pantry.svelte';
+
+/**
+ * Looproute leren. Tijdens het winkelen onthoudt de app in welke volgorde de afdelingen worden
+ * afgevinkt. Na drie afdelingen schuift de geleerde volgorde van die winkel een stukje op naar wat
+ * je deze keer deed; één afwijkende keer verandert de lijst dus niet meteen helemaal.
+ * Een nieuwe ronde begint als er 45 minuten niets is afgevinkt bij die winkel.
+ */
+type Trip = { start: number; last: number; seq: Category[]; base: Record<string, number> };
+
+const GAP = 45 * 60 * 1000;
+const WEIGHT = 0.4;
+const KEY = 'pansist:routes';
+const defaultPos = (c: Category) => CATEGORIES.findIndex((x) => x.id === c) / Math.max(1, CATEGORIES.length - 1);
+
+function load(): Record<string, Trip> {
+	try {
+		return JSON.parse(localStorage.getItem(KEY) ?? '{}');
+	} catch {
+		return {};
+	}
+}
+
+/** Nieuwe posities: de afdelingen van deze ronde gelijk verdeeld over de ruimte die ze eerder innamen. */
+export function blend(base: Record<string, number>, seq: Category[]): Record<string, number> {
+	const known = seq.map((c) => base[c]).filter((v) => typeof v === 'number');
+	const lo = known.length >= 2 ? Math.min(...known) : 0;
+	const hi = known.length >= 2 ? Math.max(...known) : 1;
+	const out = { ...base };
+	seq.forEach((c, i) => {
+		const target = lo + ((hi - lo) * i) / Math.max(1, seq.length - 1);
+		const old = base[c];
+		out[c] = Math.round((typeof old === 'number' ? old * (1 - WEIGHT) + target * WEIGHT : target) * 1000) / 1000;
+	});
+	return out;
+}
+
+class Routes {
+	private trips: Record<string, Trip> = typeof localStorage === 'undefined' ? {} : load();
+	private timers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+	/** Positie van een afdeling in een winkel: geleerd, of anders de standaardvolgorde. */
+	pos(storeId: string | null | undefined, c: Category): number {
+		const r = storeId ? pantry.store(storeId)?.route : undefined;
+		return r && typeof r[c] === 'number' ? r[c] : defaultPos(c);
+	}
+
+	learned(storeId: string | null | undefined): boolean {
+		const r = storeId ? pantry.store(storeId)?.route : undefined;
+		return !!r && Object.keys(r).length >= 3;
+	}
+
+	record(storeId: string | null | undefined, c: Category) {
+		const st = storeId ? pantry.store(storeId) : undefined;
+		if (!st || st.kind !== 'winkel') return;
+		const now = Date.now();
+		let t = this.trips[st.id];
+		if (!t || now - t.last > GAP) t = { start: now, last: now, seq: [], base: { ...(st.route ?? {}) } };
+		t.last = now;
+		if (!t.seq.includes(c)) t.seq.push(c);
+		this.trips[st.id] = t;
+		try {
+			localStorage.setItem(KEY, JSON.stringify(this.trips));
+		} catch {
+			/* privé-venster: dan alleen in het geheugen */
+		}
+		if (t.seq.length < 3) return;
+		const route = blend(t.base, t.seq);
+		clearTimeout(this.timers[st.id]);
+		this.timers[st.id] = setTimeout(() => {
+			const cur = pantry.store(st.id);
+			if (cur) pantry.saveStore({ ...cur, route }).catch(() => {});
+		}, 2500);
+	}
+
+	async reset(storeId: string) {
+		const st = pantry.store(storeId);
+		if (!st) return;
+		delete this.trips[storeId];
+		await pantry.saveStore({ ...st, route: {} });
+	}
+}
+
+export const routes = new Routes();

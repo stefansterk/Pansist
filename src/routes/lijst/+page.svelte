@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { routes } from '#lib/route.svelte.js';
+	import type { Category } from '#lib/types.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -38,9 +41,18 @@
 	].filter((t) => t.id !== 'geen' || t.n > 0 || t.id === store));
 
 	const inStore = (l: Line) => store === 'alle' || (store === 'geen' ? !l.store_id || !pantry.store(l.store_id) : l.store_id === store);
+	const activeStore = $derived(store !== 'alle' && store !== 'geen' ? pantry.store(store) : undefined);
 	const groups = $derived(
-		CATEGORIES.map((c) => ({ ...c, items: now.filter((l) => l.category === c.id && inStore(l)).sort((a, b) => a.name.localeCompare(b.name, 'nl')) })).filter((g) => g.items.length)
+		CATEGORIES.map((c) => ({ ...c, items: now.filter((l) => l.category === c.id && inStore(l)).sort((a, b) => a.name.localeCompare(b.name, 'nl')) }))
+			.filter((g) => g.items.length)
+			.sort((a, b) => (activeStore ? routes.pos(activeStore.id, a.id) - routes.pos(activeStore.id, b.id) : 0))
 	);
+	const routeLearned = $derived(activeStore?.kind === 'winkel' && routes.learned(activeStore.id));
+	async function resetRoute() {
+		if (!activeStore) return;
+		await run('route', () => routes.reset(activeStore!.id));
+		toast.show('Volgorde gewist; de app leert hem opnieuw');
+	}
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const suggestions = $derived(text.trim().length < 2 ? [] : pantry.products.filter((p) => norm(p.name).includes(norm(text.trim()))).slice(0, 5));
@@ -95,7 +107,6 @@
 	const deliveryOf = (l: Line) => (l.store_id && pantry.store(l.store_id)?.kind === 'bezorg' ? shopping.nextDelivery(l.store_id) : null);
 	const tooLate = (l: Line) => { const d = deliveryOf(l); return d ? l.needBy < d.date : false; };
 	const fmtDeadline = (d: Date) => d.toLocaleDateString('nl-NL', { weekday: 'short' }) + ' ' + d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
-	const activeStore = $derived(store !== 'alle' && store !== 'geen' ? pantry.store(store) : undefined);
 	const activeDelivery = $derived(activeStore?.kind === 'bezorg' ? shopping.nextDelivery(activeStore.id) : null);
 	const orderTotal = (sid: string, date: string) =>
 		shopping.orders.filter((o) => o.store_id === sid && o.date === date).flatMap((o) => o.items).reduce((s, i) => s + (i.product_id && i.qty ? (pantry.costOf(i.product_id, i.qty, sid) ?? 0) : 0), 0);
@@ -107,6 +118,7 @@
 	async function tap(l: Line) {
 		const d = deliveryOf(l);
 		if (d && !tooLate(l)) return run(l.key, () => shopping.order(l, l.store_id!, d.date));
+		routes.record(l.store_id, l.category as Category);
 		return run(l.key, () => shopping.check(l));
 	}
 
@@ -193,6 +205,16 @@
 				<h2>Niets nodig{store !== 'alle' ? ' bij deze winkel' : ''}</h2>
 				<p class="sub" style="margin: 0">Wat je weekmenu nodig heeft en wat onder het minimum komt, verschijnt hier vanzelf.</p>
 			</div>
+		{/if}
+
+		{#if activeStore?.kind === 'winkel' && groups.length > 1}
+			<p class="route sub">
+				{#if routeLearned}
+					Op volgorde van jullie looproute bij {activeStore.name}. <button class="linkish" onclick={resetRoute} disabled={busy === 'route'}>Opnieuw leren</button>
+				{:else}
+					Vink af in de volgorde waarin je door de winkel loopt; de lijst leert die volgorde.
+				{/if}
+			</p>
 		{/if}
 
 		{#each groups as g (g.id)}
@@ -359,4 +381,6 @@
 	.olist { list-style: none; margin: 0; padding: 0; }
 	.olist li { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); min-height: 42px; font-size: 15px; }
 	.donelist .name { text-decoration: line-through; color: var(--muted); font-weight: 500; }
+	.route { margin: 0; font-size: 13px; }
+	.linkish { border: none; background: none; padding: 0; font: inherit; color: var(--green); text-decoration: underline; cursor: pointer; }
 </style>

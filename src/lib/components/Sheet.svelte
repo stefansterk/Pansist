@@ -14,7 +14,7 @@
 	<div class={["inner", bare && "bare"]}>
 		{#if !bare}<div class="bar">
 			<h2>{title}</h2>
-			<button class="close" onclick={() => (open = false)} aria-label="Sluiten">
+			<button type="button" class="close" onclick={() => (open = false)} aria-label="Sluiten">
 				<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
 			</button>
 		</div>{/if}

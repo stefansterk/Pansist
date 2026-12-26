@@ -3,6 +3,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtQty, fmtAmount, piecesIn } from '#lib/format.js';
 	import type { Product } from '#lib/types.js';
+	import Choice from './Choice.svelte';
 
 	/** Snel aangeven hoeveel er nog is: hele verpakkingen plus een deel (breuk of losse stuks), of precies geteld. */
 	let { product, saveLabel = 'Opslaan', onSaved }: { product: Product; saveLabel?: string; onSaved?: () => void } = $props();
@@ -87,7 +88,7 @@
 	<div class="exact">
 		<input class="input" inputmode="decimal" placeholder={byPack ? 'Of precies geteld' : 'Precies geteld'} bind:value={exact} aria-label="Precieze hoeveelheid" />
 		{#if pieces && product.unit !== 'st'}
-			<select class="input" bind:value={exactIn} aria-label="Eenheid van precies geteld"><option value="stuks">stuks</option><option value="eenheid">{product.unit}</option></select>
+			<Choice label="Eenheid" bind:value={exactIn} options={[{ id: 'stuks', name: 'stuks' }, { id: 'eenheid', name: product.unit === 'g' ? 'gram' : 'milliliter' }]} />
 		{:else}
 			<span class="u">{product.unit === 'st' ? 'stuks' : product.unit}</span>
 		{/if}

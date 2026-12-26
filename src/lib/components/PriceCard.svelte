@@ -3,6 +3,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtEuro, fmtDate, addDaysISO, todayISO } from '#lib/format.js';
 	import type { Price, Product } from '#lib/types.js';
+	import Choice from './Choice.svelte';
 
 	let { product }: { product: Product } = $props();
 
@@ -77,10 +78,7 @@
 	{#if adding}
 		<form class="stack" onsubmit={save}>
 			<div class="two">
-				<select class="input" bind:value={store} aria-label="Winkel">
-					<option value={null}>Geen winkel</option>
-					{#each pantry.stores as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-				</select>
+				<Choice label="Winkel" bind:value={store} options={[{ id: null, name: 'Geen winkel' }, ...pantry.stores.map((s) => ({ ...s, dot: true }))]} />
 				<input class="input" inputmode="decimal" placeholder="€ 0,00" bind:value={price} aria-label="Prijs" />
 			</div>
 			<label class="chk"><input type="checkbox" bind:checked={organic} /> Biologisch</label>

@@ -5,6 +5,7 @@
 	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName } from '#lib/ingredients.js';
 	import { DIETS, type Diet, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
+	import Choice from './Choice.svelte';
 	import { BASES, PROTEINS, baseOf, proteinOf, type Base, type Protein } from '#lib/variety.js';
 
 	type Row = { key: number; text: string; product_id: string | null; touched: boolean; choice: string | null };
@@ -55,6 +56,7 @@
 		rows.splice(i + 1, 0, { key: key++, text: '', product_id: null, touched: false, choice: rows[i].choice });
 	}
 
+	const productOptions = $derived([{ id: null, name: 'Niet gekoppeld' }, ...[...pantry.products].sort((a, b) => a.name.localeCompare(b.name, 'nl')).map((p) => ({ id: p.id, name: p.name, hint: [p.brand, pantry.isBio(p) && 'biologisch'].filter(Boolean).join(', ') }))]);
 	const names = $derived(rows.map((r) => parseIngredient(r.text).name));
 	const autoBase = $derived(BASES.find((b) => b.id === baseOf(name, names))?.name);
 	const autoProtein = $derived(PROTEINS.find((b) => b.id === proteinOf(names, name))?.name);
@@ -107,16 +109,11 @@
 		</div>
 		<div class="field">
 			<label for="rf-type">Soort</label>
-			<select id="rf-type" class="input" bind:value={mealType}>
-				{#each MEAL_TYPES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-			</select>
+			<Choice id="rf-type" label="Soort" bind:value={mealType} options={MEAL_TYPES} />
 		</div>
 		<div class="field">
 			<label for="rf-diet">Dieet</label>
-			<select id="rf-diet" class="input" bind:value={diet}>
-				<option value="">Automatisch</option>
-				{#each DIETS as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
-			</select>
+			<Choice id="rf-diet" label="Dieet" bind:value={diet} options={[{ id: '' as const, name: 'Automatisch' }, ...DIETS]} />
 		</div>
 	</div>
 
@@ -127,10 +124,7 @@
 			<div class={['ing', or && 'alt', !last && 'open']}>
 				{#if or}<span class="or">of</span>{/if}
 				<input class="input" bind:value={r.text} oninput={() => onRowInput(r)} placeholder="Hoeveelheid en ingrediënt" aria-label={`Ingrediënt ${i + 1}`} />
-				<select class="input small" bind:value={r.product_id} onchange={() => (r.touched = true)} aria-label={`Product voor ingrediënt ${i + 1}`}>
-					<option value={null}>Niet gekoppeld</option>
-					{#each pantry.products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-				</select>
+				<div class="prod"><Choice small label={`Product voor ingrediënt ${i + 1}`} bind:value={r.product_id} onchange={() => (r.touched = true)} options={productOptions} /></div>
 				<button type="button" class="del" onclick={() => (rows = rows.filter((x) => x.key !== r.key))} aria-label={`Ingrediënt ${i + 1} weghalen`}>×</button>
 				{#if last && r.text.trim()}<button type="button" class="more" onclick={() => addAlternative(r)}>+ of iets anders</button>{/if}
 			</div>
@@ -142,17 +136,11 @@
 	<div class="three">
 		<div class="field">
 			<label for="rf-base">Basis</label>
-			<select id="rf-base" class="input" bind:value={base}>
-				<option value="">{autoBase ? `${autoBase} (auto)` : 'Automatisch'}</option>
-				{#each BASES as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
-			</select>
+			<Choice id="rf-base" label="Basis" bind:value={base} options={[{ id: '' as const, name: autoBase ? `${autoBase} (auto)` : 'Automatisch' }, ...BASES]} />
 		</div>
 		<div class="field">
 			<label for="rf-prot">Eiwit</label>
-			<select id="rf-prot" class="input" bind:value={protein}>
-				<option value="">{autoProtein ? `${autoProtein} (auto)` : 'Automatisch'}</option>
-				{#each PROTEINS as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
-			</select>
+			<Choice id="rf-prot" label="Eiwit" bind:value={protein} options={[{ id: '' as const, name: autoProtein ? `${autoProtein} (auto)` : 'Automatisch' }, ...PROTEINS]} />
 		</div>
 	</div>
 	<p class="hint">Voor afwisseling: Pansist stelt liever niet twee dagen achter elkaar dezelfde basis of hetzelfde eiwit voor.</p>
@@ -186,10 +174,9 @@
 	.or { grid-area: or; font-size: 13px; font-weight: 700; color: var(--green-ink); }
 	.more { grid-area: more; justify-self: start; border: none; background: none; color: var(--green-ink); font-size: 14px; font-weight: 600; min-height: 36px; padding: 0 2px; cursor: pointer; }
 	.ing input { grid-area: txt; }
-	.ing .small { grid-area: prod; min-height: 40px; font-size: 14px; color: var(--muted); }
+	.ing .prod { grid-area: prod; min-width: 0; }
 	.del { grid-area: del; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 	.area { min-height: 120px; padding: 12px 14px; resize: vertical; line-height: 1.5; }
 	.check { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 44px; }
 	.check input { width: 22px; height: 22px; accent-color: var(--green); }
-	select.input { padding-right: 10px; }
 </style>

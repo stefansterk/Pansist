@@ -5,6 +5,7 @@
 	import { addDaysISO, fmtDate, fmtEuro, fmtQty, todayISO } from '#lib/format.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import StoreDot from '#lib/components/StoreDot.svelte';
+	import Choice from '#lib/components/Choice.svelte';
 
 	$effect(() => {
 		if (auth.member) pantry.load();
@@ -70,8 +71,8 @@
 
 		<form class="card stack" onsubmit={save}>
 			<h2>Aanbieding toevoegen</h2>
-			<div class="field"><label for="of-p">Product</label><select id="of-p" class="input" bind:value={pid} onchange={() => (sid = pantry.product(pid)?.store_id ?? sid)}><option value="">Kies een product</option>{#each products as p (p.id)}<option value={p.id}>{p.name}{p.brand ? ` · ${p.brand}` : ''}</option>{/each}</select></div>
-			<div class="field"><label for="of-s">Winkel</label><select id="of-s" class="input" bind:value={sid}><option value="">Kies een winkel</option>{#each pantry.stores as s (s.id)}<option value={s.id}>{s.name}</option>{/each}</select></div>
+			<div class="field"><label for="of-p">Product</label><Choice id="of-p" label="Product" placeholder="Kies een product" bind:value={pid} onchange={(v) => (sid = pantry.product(v)?.store_id ?? sid)} options={products.map((p) => ({ id: p.id, name: p.name, hint: [p.brand, pantry.isBio(p) && 'biologisch'].filter(Boolean).join(', ') }))} /></div>
+			<div class="field"><label for="of-s">Winkel</label><Choice id="of-s" label="Winkel" placeholder="Kies een winkel" bind:value={sid} options={pantry.stores.map((s) => ({ ...s, dot: true }))} /></div>
 			<div class="two">
 				<div class="field"><label for="of-e">Actieprijs{chosen ? ` per ${fmtQty(chosen.unit, chosen.pack)}` : ''}</label><input id="of-e" class="input" inputmode="decimal" placeholder="€" bind:value={price} /></div>
 				<div class="field"><label for="of-u">Geldig t/m</label><input id="of-u" class="input" type="date" bind:value={until} min={todayISO()} /></div>
@@ -92,5 +93,4 @@
 	.p { display: flex; flex-direction: column; align-items: flex-end; }
 	s { font-size: 13px; color: var(--muted); }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
-	select.input { padding-right: 10px; }
 </style>

@@ -1,6 +1,8 @@
 <script lang="ts" module>
 	/** Schermen van het productvenster; 'hoofd' is het eerste. */
-	export type View = 'hoofd' | 'datum' | 'prijs' | 'vervanger' | 'wijzigen';
+	export type View = 'hoofd' | 'datum' | 'prijs' | 'vervanger' | 'zoeken' | 'wijzigen';
+	/** Waar de terugknop naartoe gaat; null = venster sluiten. */
+	export const backOf = (v: View): View | null => (v === 'hoofd' ? null : v === 'zoeken' ? 'vervanger' : 'hoofd');
 </script>
 
 <script lang="ts">
@@ -17,7 +19,7 @@
 
 	let { productId, view = $bindable('hoofd'), onClose }: { productId: string; view?: View; onClose: () => void } = $props();
 
-	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Vervanger', wijzigen: 'Wijzigen' };
+	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Vervanger', zoeken: 'Vervanger kiezen', wijzigen: 'Wijzigen' };
 	const FRACTIONS: { label: string; f: number; say: string; text: string }[] = [
 		{ label: 'Leeg', f: 0, say: 'leeg', text: '' },
 		{ label: 'Bodempje', f: 1 / 8, say: 'een bodempje', text: 'bodempje' },
@@ -43,6 +45,7 @@
 	const fractions = $derived(!!p && !chips && !isLoose(p) && !(p.unit === 'st' && p.pack > 1));
 	const exact = $derived(!!p && !(p.unit === 'st' && chips));
 
+	let q = $state('');
 	let openPack = $state(false);
 	let openMin = $state(false);
 	let why = $state(false);
@@ -317,7 +320,7 @@
 	</div>
 {:else}
 	<div class="head sub-head">
-		<button class="back" onclick={() => go('hoofd')} aria-label="Terug"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
+		<button class="back" onclick={() => go(backOf(view) ?? 'hoofd')} aria-label="Terug"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
 		<div class="who"><h2>{TITLES[view]}</h2><div class="meta">{p.name}{view === 'prijs' ? `, ${fmtPack(p)}` : ''}</div></div>
 	</div>
 	<div class="body">
@@ -345,13 +348,19 @@
 		{:else if view === 'prijs'}
 			<PriceCard product={p} />
 		{:else if view === 'vervanger'}
-			<SubsCard product={p} />
+			<SubsCard product={p} onSearch={() => { q = ''; go('zoeken'); }} />
+		{:else if view === 'zoeken'}
+			<div class="tall"><SubsCard product={p} search {q} onLinked={() => go('vervanger')} /></div>
 		{:else}
 			<ProductForm initial={p} isNew={false} onSaved={() => go('hoofd')} onCancel={() => go('hoofd')} />
 		{/if}
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 	</div>
-	{#if view !== 'wijzigen'}
+	{#if view === 'zoeken'}
+		<div class="dock plain">
+			<label class="find"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-4-4" /></svg><input type="search" bind:value={q} placeholder="Zoek in al je producten" aria-label="Zoek in al je producten" enterkeyhint="search" /></label>
+		</div>
+	{:else if view !== 'wijzigen'}
 		<div class="dock plain">
 			{@render melding()}
 			<button class="done" onclick={() => go('hoofd')}>Klaar</button>
@@ -448,6 +457,10 @@
 	.round { width: 64px; height: 64px; flex-shrink: 0; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--card); touch-action: manipulation; }
 	.round.add { border-color: var(--green); background: var(--green); color: #fff; }
 	.round:disabled { opacity: 0.4; }
+	.tall { min-height: 40dvh; }
+	.find { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; color: var(--muted); }
+	.find:focus-within { border-color: var(--green); }
+	.find input { flex: 1; min-width: 0; height: 50px; border: none; outline: none; background: none; font-size: 16px; color: var(--ink); }
 	.done { width: 100%; min-height: 56px; border: none; border-radius: 16px; background: var(--green); color: #fff; font-size: 17px; font-weight: 600; }
 
 	.note-bar { position: absolute; left: 20px; right: 20px; bottom: calc(100% + 12px); display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 6px 8px 16px; border-radius: 16px; background: #13251d; color: #f6f5f0; font-size: 15px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2); }

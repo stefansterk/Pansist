@@ -5,6 +5,7 @@
 	import { fmtQty } from '#lib/format.js';
 	import { categoryFromName, guessDiet, organicFromName } from '#lib/categorize.js';
 	import { canContribute } from '#lib/off.js';
+	import Choice from './Choice.svelte';
 
 	type Draft = Partial<Product> & { name: string };
 	let { initial, isNew, askStock = true, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; askStock?: boolean; offUnknown?: boolean; onSaved: (p: Product, share?: boolean) => void; onCancel: () => void } = $props();
@@ -71,9 +72,7 @@
 	<div class="two">
 		<div class="field">
 			<label for="pf-unit">Eenheid</label>
-			<select id="pf-unit" class="input" bind:value={f.unit}>
-				{#each UNITS as u (u.id)}<option value={u.id}>{u.name}</option>{/each}
-			</select>
+			<Choice id="pf-unit" label="Eenheid" value={f.unit ?? 'st'} onchange={(v) => (f.unit = v)} options={UNITS} />
 		</div>
 		<div class="field">
 			<label for="pf-pack">Verpakking ({f.unit})</label>
@@ -90,9 +89,7 @@
 
 	<div class="field">
 		<label for="pf-cat">Soort</label>
-		<select id="pf-cat" class="input" bind:value={f.category} onchange={() => (catTouched = true)}>
-			{#each CATEGORIES as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-		</select>
+		<Choice id="pf-cat" label="Soort" value={f.category ?? 'overig'} onchange={(v) => { catTouched = true; f.category = v; }} options={CATEGORIES} />
 	</div>
 
 	{#if isNew && askStock}
@@ -127,17 +124,12 @@
 			</div>
 			<div class="field">
 				<label for="pf-diet">Dieet</label>
-				<select id="pf-diet" class="input" bind:value={f.diet} onchange={() => (dietTouched = true)}>
-					{#each DIETS as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
-				</select>
+				<Choice id="pf-diet" label="Dieet" value={f.diet ?? 'vegan'} onchange={(v) => { dietTouched = true; f.diet = v; }} options={DIETS} />
 			</div>
 		</div>
 		<div class="field">
 			<label for="pf-store">Winkel</label>
-			<select id="pf-store" class="input" bind:value={f.store_id}>
-				<option value={null}>Geen vaste winkel</option>
-				{#each pantry.stores as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-			</select>
+			<Choice id="pf-store" label="Winkel" value={f.store_id ?? null} onchange={(v) => (f.store_id = v)} options={[{ id: null, name: 'Geen vaste winkel' }, ...pantry.stores.map((s) => ({ ...s, dot: true }))]} />
 			{#if pantry.stores.length === 0}<span class="hint">Winkels voeg je toe onder Meer → Winkels.</span>{/if}
 		</div>
 		<div class="two">
@@ -168,7 +160,6 @@
 
 <style>
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-	select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; padding-right: 34px; }
 	.stepper { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; align-items: center; }
 	.stepper .btn { font-size: 22px; padding: 0; }
 	.stepper output { text-align: center; font-weight: 600; }

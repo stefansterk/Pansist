@@ -13,7 +13,7 @@
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
-	import ProductDetail, { type View } from '#lib/components/ProductDetail.svelte';
+	import ProductDetail, { backOf, type View } from '#lib/components/ProductDetail.svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -199,7 +199,7 @@
 	{#if checkOpen}<StockCheck onClose={() => (checkOpen = false)} />{/if}
 </Sheet>
 
-<Sheet bind:open={detailOpen} bare title={pantry.product(detailId)?.name ?? 'Product'} onBack={() => { if (detailView === 'hoofd') return false; detailView = 'hoofd'; return true; }}>
+<Sheet bind:open={detailOpen} bare title={pantry.product(detailId)?.name ?? 'Product'} onBack={() => { const to = backOf(detailView); if (to) detailView = to; return !!to; }}>
 	<ProductDetail productId={detailId} bind:view={detailView} onClose={() => (detailOpen = false)} />
 </Sheet>
 

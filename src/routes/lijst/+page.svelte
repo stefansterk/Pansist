@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { flushSync } from 'svelte';
+	import AddButton from '#lib/components/AddButton.svelte';
 	import BoughtOther from '#lib/components/BoughtOther.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import StoreDot from '#lib/components/StoreDot.svelte';
@@ -83,8 +85,27 @@
 		const name = text.trim();
 		if (!name && !productId) return;
 		const match = productId ?? pantry.products.find((p) => norm(p.name) === norm(name))?.id ?? null;
+		error = '';
 		await run('add', () => shopping.addManual(name, match, null, store !== 'alle' && store !== 'geen' ? store : null));
+		// Na het toevoegen meteen verder kunnen typen; bij een fout blijft de tekst staan.
+		if (!error) {
+			added = [pantry.product(match ?? '')?.name ?? name, ...added];
+			text = '';
+		}
+		addInput?.focus();
+	}
+
+	let addOpen = $state(false);
+	let addInput = $state<HTMLInputElement>();
+	let added = $state<string[]>([]);
+	function openAdd() {
+		added = [];
 		text = '';
+		error = '';
+		addOpen = true;
+		// Meteen tekenen en focussen binnen de tik, anders opent het toetsenbord op de telefoon niet.
+		flushSync();
+		addInput?.focus();
 	}
 
 	// Kosten: per regel de prijs bij de winkel van die regel, anders de goedkoopste bekende
@@ -183,18 +204,6 @@
 	{:else if !ready}
 		<p class="sub">Laden…</p>
 	{:else}
-		<form class="addrow" onsubmit={add}>
-			<input class="input" placeholder={activeStore ? `Toevoegen aan ${activeStore.name}` : 'Iets toevoegen'} bind:value={text} aria-label="Iets toevoegen aan de lijst" autocomplete="off" />
-			<button class="btn primary" disabled={busy === 'add' || !text.trim()}>Voeg toe</button>
-		</form>
-		{#if suggestions.length}
-			<div class="sugg">
-				{#each suggestions as p (p.id)}
-					<button onclick={() => add(undefined, p.id)}>+ {p.name}</button>
-				{/each}
-			</div>
-		{/if}
-
 		{#if pantry.stores.length}
 			<div class="chips" role="tablist" aria-label="Winkel">
 				<button role="tab" aria-selected={store === 'alle'} class={{ on: store === 'alle' }} onclick={() => (store = 'alle')}>Alle ({now.length})</button>
@@ -354,9 +363,28 @@
 			{/if}
 		{/if}
 	{/if}
+	{#if ready}<AddButton label="Iets toevoegen" onclick={openAdd} />{/if}
 </main>
 
 <Confirm bind:open={deliverOpen} title="Bestelling bezorgd?" text={`Alles van ${deliverLabel} gaat nu in je voorraad. Ontbrak er iets? Haal dat dan eerst uit het mandje.`} confirmLabel="Ja, in voorraad zetten" onConfirm={() => shopping.delivered(deliverItems)} />
+
+<Sheet bind:open={addOpen} title={activeStore ? `Toevoegen aan ${activeStore.name}` : 'Toevoegen aan je lijst'}>
+	<div class="stack">
+		{#if added.length}<p class="sub" style="margin: 0" role="status">Toegevoegd: {added.join(', ')}</p>{/if}
+		{#if error}<div class="error" role="alert">{error}</div>{/if}
+		{#if suggestions.length}
+			<div class="sugg">
+				{#each suggestions as p (p.id)}
+					<button onclick={() => add(undefined, p.id)} disabled={busy === 'add'}>+ {p.name}</button>
+				{/each}
+			</div>
+		{/if}
+		<form class="addrow" onsubmit={add}>
+			<input class="input" placeholder="Bijv. koffie" bind:value={text} bind:this={addInput} aria-label="Iets toevoegen aan de lijst" autocomplete="off" enterkeyhint="done" />
+			<button class="btn primary" disabled={busy === 'add' || !text.trim()}>Voeg toe</button>
+		</form>
+	</div>
+</Sheet>
 
 <Sheet bind:open={otherOpen} title="Iets anders gekocht">
 	{#if otherOpen && otherLine}
@@ -367,8 +395,8 @@
 <style>
 	.offline { background: var(--yellow); color: #13251d; border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; }
 	.addrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-	.sugg { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -4px; }
-	.sugg button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+	.sugg { display: flex; flex-wrap: wrap; gap: 8px; }
+	.sugg button { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }

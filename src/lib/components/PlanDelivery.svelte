@@ -15,6 +15,7 @@
 	const start = shopping.nextDelivery(store.id)?.date ?? '';
 	let date = $state(start);
 	let allDays = $state(false);
+	let slot = $state(plan?.slot ?? '');
 	const options = $derived(shopping.deliveryOptions(store));
 	const deadline = $derived(options.find((o) => o.date === date)?.deadline);
 	const can = $derived(date ? shopping.candidates(store, date) : []);
@@ -50,7 +51,7 @@
 		error = '';
 		try {
 			const picks = picked.map((l) => l.product_id!);
-			const moved = await shopping.planDelivery(store, date, picks, can.filter((l) => !on(l)).map((l) => l.product_id!));
+			const moved = await shopping.planDelivery(store, date, picks, can.filter((l) => !on(l)).map((l) => l.product_id!), slot.trim());
 			onDone(`${store.name} bezorgt ${fmtDate(date)}${picks.length ? `, ${products(picks.length)} mee` : ''}${moved ? `. Je mandje verhuist mee; pas de bezorgdag ook aan bij ${store.name}` : ''}`, moved ? 8000 : 4000);
 		} catch (e) {
 			error = friendlyError(e);
@@ -68,6 +69,7 @@
 		{#if !allDays && options.length > 7}<button onclick={() => (allDays = true)}>Later…</button>{/if}
 	</div>
 	{#if deadline}<p class="sub" style="margin: 0">Bestellen vóór <strong>{fmtDeadline(deadline)}</strong></p>{/if}
+	<input class="input" bind:value={slot} maxlength="30" placeholder="Tijdvak (optioneel), bijv. 18:00 tot 20:00" aria-label="Tijdvak" />
 	{#if basket.length && date !== start}<div class="note">{products(basket.length)} in je mandje {basket.length === 1 ? 'verhuist' : 'verhuizen'} mee naar deze dag. Pas de bezorgdag ook aan bij {store.name}.</div>{/if}
 
 	{#if can.length}

@@ -5,7 +5,7 @@
 	import type { Choices } from '#lib/types.js';
 
 	/** Tijdens het koken: ingrediënten klaarzetten en stappen afvinken. Het scherm blijft aan. */
-	let { rid, portions, choices, onBack, onCooked }: { rid: string; portions: number; choices: Choices; onBack: () => void; onCooked: () => void } = $props();
+	let { rid, portions, choices, onBack, onCooked, onStop }: { rid: string; portions: number; choices: Choices; onBack: () => void; onCooked: () => void; onStop: () => void } = $props();
 
 	const recipe = $derived(kitchen.recipe(rid));
 	const factor = $derived(portions / (recipe?.servings || 1));
@@ -64,6 +64,7 @@
 		<button class="btn" onclick={onBack}>Terug</button>
 		<button class="btn primary" onclick={onCooked}>Gekookt</button>
 	</div>
+	<button class="btn link" onclick={onStop}>Toch niet koken</button>
 </div>
 
 <style>

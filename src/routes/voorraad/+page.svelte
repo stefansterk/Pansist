@@ -70,9 +70,10 @@
 			.map((p) => ({ p, st: pantry.statusOf(p), stock: pantry.stockOf(p.id), exp: pantry.nextExpiry(p.id), alt: pantry.stockOf(p.id) > 0 ? '' : pantry.subsFor(p).filter((x) => pantry.usableOf(x.id) > 0).map((x) => nameNextTo(x, p)).join(', ') })) })).filter((g) => g.items.length)
 	);
 
-	function open(p: Product) {
+	const checkedLast = $derived(pantry.products.map((p) => p.checked_at?.slice(0, 10) ?? '').sort().at(-1) ?? '');
+	function open(p: Product, view: View = 'hoofd') {
 		detailId = p.id;
-		detailView = 'hoofd';
+		detailView = view;
 		addOpen = false;
 		detailOpen = true;
 	}
@@ -118,8 +119,8 @@
 	{:else}
 		{#if expired.length || soonList.length}
 			<div class="card expcard">
-				{#if expired.length}<div><strong class="exp">Over datum:</strong> {expired.map((p) => p.name.toLowerCase()).join(', ')}</div>{/if}
-				{#if soonList.length}<div><strong class="soon">Bijna over datum:</strong> {soonList.map((p) => `${p.name.toLowerCase()} (${fmtDate(pantry.nextExpiry(p.id)!)})`).join(', ')}</div>{/if}
+				{#if expired.length}<div><strong class="exp">Over datum:</strong> {#each expired as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum')}>{p.name.toLowerCase()}</button>{/each}</div>{/if}
+				{#if soonList.length}<div><strong class="soon">Bijna over datum:</strong> {#each soonList as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum')}>{p.name.toLowerCase()}</button> ({fmtDate(pantry.nextExpiry(p.id)!)}){/each}</div>{/if}
 				<p class="sub" style="margin: 0">Voorstellen zetten gerechten die dit opmaken bovenaan. Over datum telt niet mee als voorraad.</p>
 				{#if expired.length}
 					<div class="two">
@@ -145,7 +146,7 @@
 			</ul>
 		{/if}
 
-		{#if counts.inhuis > 0}<button class="btn" onclick={() => (checkOpen = true)}>{pantry.doubts.length ? `Snelle voorraadcheck · ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'twijfelgeval' : 'twijfelgevallen'}` : 'Voorraad nalopen'}</button>{/if}
+		{#if counts.inhuis > 0}<button class="btn" onclick={() => (checkOpen = true)}>{pantry.doubts.length ? `Snelle voorraadcheck · ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'twijfelgeval' : 'twijfelgevallen'}` : 'Voorraad nalopen'}{checkedLast ? ` · laatst ${fmtDate(checkedLast)}` : ''}</button>{/if}
 		<input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" />
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
@@ -192,7 +193,7 @@
 </main>
 
 <Sheet bind:open={addOpen} title="Product toevoegen">
-	<AddProduct onOpen={open} onDone={(p) => open(p)} />
+	<AddProduct onOpen={(p) => open(p)} onDone={(p) => open(p)} />
 </Sheet>
 
 <Sheet bind:open={checkOpen} title="Voorraad nalopen">
@@ -204,6 +205,7 @@
 </Sheet>
 
 <style>
+	.pl { border: none; background: none; padding: 4px 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 	.empty { text-align: left; }
 	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }

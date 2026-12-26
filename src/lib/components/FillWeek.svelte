@@ -6,9 +6,14 @@
 	let { dates, onDone }: { dates: string[]; onDone: () => void } = $props();
 
 	// svelte-ignore state_referenced_locally
-	let proposals = $state(kitchen.fillWeek(dates).map((p) => ({ ...p, keep: true })));
+	const rest = kitchen.fillLeftovers(dates);
 	// svelte-ignore state_referenced_locally
-	const skipped = dates.filter((d) => d >= new Date().toISOString().slice(0, 10) && !kitchen.plan(d)).length - proposals.length;
+	let restKeep = $state(rest.map(() => true));
+	// svelte-ignore state_referenced_locally
+	let proposals = $state(kitchen.fillWeek(dates.filter((d) => !rest.some((x) => x.date === d))).map((p) => ({ ...p, keep: true })));
+	const total = $derived(proposals.filter((p) => p.keep).length + restKeep.filter(Boolean).length);
+	// svelte-ignore state_referenced_locally
+	const skipped = dates.filter((d) => d >= new Date().toISOString().slice(0, 10) && !kitchen.plan(d)).length - proposals.length - rest.length;
 	let busy = $state(false);
 	let error = $state('');
 
@@ -27,6 +32,7 @@
 		busy = true;
 		error = '';
 		try {
+			for (const { date, l } of rest.filter((_, i) => restKeep[i])) await kitchen.savePlan({ date, kind: 'restjes', recipe_id: null, leftover_id: l.id, note: l.name, cooks: [], eaters: null, guests: 0 });
 			for (const p of proposals.filter((x) => x.keep)) await kitchen.savePlan({ date: p.date, kind: 'recept', recipe_id: p.recipe_id, choices: kitchen.slotsOf(p.recipe_id).length ? p.choices : null, cooks: [], eaters: null, guests: 0 });
 			if (kitchen.prefs.auto_cook && kitchen.members.length > 1 && kitchen.helpers.length) {
 				const days = proposals.filter((x) => x.keep).map((x) => x.date);
@@ -45,13 +51,19 @@
 </script>
 
 <div class="stack">
-	{#if proposals.length === 0}
+	{#if proposals.length + rest.length === 0}
 		<p style="margin: 0">{kitchen.recipes.length < 2 ? 'Voeg eerst een paar gerechten toe, dan kan Pansist voorstellen doen.' : 'Alle dagen zijn al gepland.'}</p>
 		<button class="btn" onclick={onDone}>Sluiten</button>
 	{:else}
 		<p class="sub" style="margin: 0">Voorstellen voor de lege dagen. Pansist let op wat je lang niet hebt gegeten, wat over datum gaat, wat in huis is en je vega-doel ({kitchen.prefs.veg_target} per week). Al geplande dagen blijven zoals ze zijn.</p>
 		{#if skipped > 0}<div class="note">Voor {skipped === 1 ? 'één dag' : `${skipped} dagen`} is er geen gerecht dat je niet al binnen {kitchen.prefs.no_repeat_days} dagen eet. Voeg meer gerechten toe of plan die zelf.</div>{/if}
 		<ul class="list">
+			{#each rest as { date, l }, i (l.id)}
+				<li class={{ off: !restKeep[i] }}>
+					<label class="keep"><input type="checkbox" bind:checked={restKeep[i]} aria-label={`${label(date)} meenemen`} /></label>
+					<div class="txt"><span class="day">{label(date)}</span><span class="name">Restjes: {l.name}</span><span class="why">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · geen boodschappen nodig</span></div>
+				</li>
+			{/each}
 			{#each proposals as p, i (p.date)}
 				<li class={{ off: !p.keep }}>
 					<label class="keep"><input type="checkbox" bind:checked={p.keep} aria-label={`${label(p.date)} meenemen`} /></label>
@@ -67,7 +79,7 @@
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<div class="two">
 			<button class="btn" onclick={onDone} disabled={busy}>Annuleren</button>
-			<button class="btn primary" onclick={save} disabled={busy || !proposals.some((p) => p.keep)}>{busy ? 'Opslaan…' : `${proposals.filter((p) => p.keep).length} dagen plannen`}</button>
+			<button class="btn primary" onclick={save} disabled={busy || !total}>{busy ? 'Opslaan…' : `${total} ${total === 1 ? 'dag' : 'dagen'} plannen`}</button>
 		</div>
 	{/if}
 </div>

@@ -38,6 +38,8 @@
 	let preset = $state<string | null>(null);
 	let dayMeal = $state<Meal>('diner');
 	let dayCook = $state(false);
+	let dayStart = $state(false);
+	let dayPlan = $state<string | null>(null);
 	let fillOpen = $state(false);
 	let cooksOpen = $state(false);
 	let aiOpen = $state(false);
@@ -141,14 +143,13 @@
 	const toggleBio = (p: MealPlan, on: boolean) => act(`b-${p.date}`, () => kitchen.savePlan({ ...p, bio: !on }), on ? 'Zonder biologisch' : 'Biologisch voor dit gerecht');
 	const soonDay = (d: string) => d >= todayISO() && d <= addDaysISO(todayISO(), 1);
 	const away = $derived(plansInView.filter((p) => p.kind === 'uit' || p.kind === 'geen').length);
-	const extrasOn = (d: string) => (['ontbijt', 'lunch', 'bakken'] as Meal[]).map((m) => kitchen.plan(d, m)).filter((p): p is MealPlan => !!p);
 
 	// ---------- nog niet duidelijk of het gekookt is ----------
 	const ask = $derived(ready && offset === 0 ? kitchen.toConfirm[0] : undefined);
 	const askName = $derived(ask ? (ask.kind === 'restjes' ? `Restjes${ask.note ? `: ${ask.note}` : ''}` : (kitchen.recipe(ask.recipe_id)?.name ?? 'Gerecht')) : '');
 	function confirmYes(p: MealPlan) {
 		if (p.kind === 'restjes') return act('ask', () => kitchen.eatLeftover(p));
-		openDay(p.date, p.meal, true);
+		openDay(p.date, p.meal, true, p.id);
 	}
 
 	// ---------- slepen ----------
@@ -187,7 +188,9 @@
 			toast.show(late ? `Let op: de restjes op ${weekday(late.date)} zijn dan over datum` : msg, late ? 'warn' : 'ok', 7000, { label: 'Ongedaan', run: () => act('move', () => kitchen.move(back)) });
 		});
 
-	function openDay(d: string, m: Meal = 'diner', cook = false) {
+	function openDay(d: string, m: Meal = 'diner', cook = false, id: string | null = null, start = false) {
+		dayPlan = id;
+		dayStart = start;
 		// Een lunch of taart uit Gerechten komt bij de lunch of het bakken van die dag.
 		dayMeal = planRecipe ? (kitchen.recipe(planRecipe)?.meal_type ?? 'diner') : m;
 		dayCook = cook;
@@ -296,7 +299,8 @@
 			<button class="btn" onclick={() => (fillOpen = true)} disabled={emptyDays === 0 || kitchen.recipes.length < 2}>Week vullen</button>
 			<a class="btn primary" href={resolve('/lijst')}>Boodschappenlijst{listCount ? ` · ${listCount}` : ''}</a>
 		</div>
-		<p class="sub help">Tik op een dag om een gerecht, wie kookt of wie mee-eet te kiezen. Voorstellen houden rekening met je voorraad, wat over datum gaat, favorieten en hoe lang geleden je iets at. De boodschappenlijst werkt zichzelf bij voor de komende {kitchen.prefs.horizon_days === 1 ? 'dag' : `${kitchen.prefs.horizon_days} dagen`}.</p>
+		<p class="sub help">Sleep met de stippen een gerecht naar een andere dag om te wisselen, of tussen twee dagen om in te voegen. Tik op een dag om een gerecht, wie kookt of wie mee-eet te kiezen. Voorstellen houden rekening met je voorraad, wat over datum gaat, favorieten en hoe lang geleden je iets at. De boodschappenlijst werkt zichzelf bij voor de komende {kitchen.prefs.horizon_days === 1 ? 'dag' : `${kitchen.prefs.horizon_days} dagen`}.</p>
+		{#if weekCost > 0}<p class="sub help"><b>bio +€ 1,20</b>: met biologisch kost het zoveel meer. <b>bio −€ 1,20</b>: het is al biologisch, zonder is het zoveel goedkoper.</p>{/if}
 		{#if kitchen.recipes.length === 0}
 			<div class="card stack">
 				<p style="margin: 0">Je hebt nog geen gerechten. Voeg er een paar toe, dan kun je ze hier inplannen.</p>
@@ -350,6 +354,8 @@
 						<span class="tag ok">✓ Gekookt</span>
 					{:else if p.skipped}
 						<span class="tag">Niet gekookt</span>
+					{:else if p.cooking_at && d === todayISO()}
+						<span class="tag ok">Bezig met koken</span>
 					{:else if c && c.missing.length && !soonDay(d)}
 						<span class="tag warn">🛒 Nog {c.missing.length} halen: {c.missing.map((m: { product_id: string }) => pantry.product(m.product_id)?.name.toLowerCase()).filter(Boolean).join(', ')}</span>
 					{:else if c && !c.missing.length && r && kitchen.ingredientsOf(r.id).some((i) => i.product_id)}
@@ -357,7 +363,7 @@
 					{/if}
 				{:else}
 					<span class="name">{p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? 'Uit eten of bestellen' : 'Geen avondeten thuis'}</span>
-					{#if p.kind !== 'geen'}<span class="meta"><span>{kitchen.portions(p)} pers.</span></span>{/if}
+					{#if p.kind !== 'geen'}<span class="meta"><span>{kitchen.portions(p)} pers.</span>{#if p.kind === 'restjes'}<span>± 10 min opwarmen</span><span>geen boodschappen</span>{/if}</span>{/if}
 				{/if}
 				{#if p?.note && p.kind !== 'restjes'}<span class="meta">{p.note}</span>{/if}
 			</span>
@@ -377,17 +383,26 @@
 					<button class="who" onclick={() => (cooksOpen = true)}><Avatar size={24} /> Wie kookt?</button>
 				{/if}
 				<span class="acts">
-					{#if auth.member}<button class={['btn', 'small', p.cooks.includes(auth.member.id) && 'on']} onclick={() => iCook(p)} disabled={busy === `c-${d}`}>{p.cooks.includes(auth.member.id) ? 'Ik kook ✓' : 'Ik ga koken'}</button>{/if}
+					{#if auth.member && !p.cooking_at}<button class={['btn', 'small', p.cooks.includes(auth.member.id) && 'on']} onclick={() => iCook(p)} disabled={busy === `c-${d}`}>{p.cooks.includes(auth.member.id) ? 'Ik kook ✓' : 'Ik ga koken'}</button>{/if}
+					{#if p.cooking_at && d === todayISO()}<button class="btn small" onclick={() => openDay(d, 'diner', false, null, true)}>Verder koken</button>{/if}
 					{#if d <= todayISO() && p.kind === 'recept' && r}<button class="btn small primary" onclick={() => openDay(d, 'diner', true)}>Gekookt</button>{/if}
 				</span>
 			</div>
 		{/if}
 
-		{#if extrasOn(d).length}
+		{#if kitchen.extras(d).length}
 			<div class="extras">
-				{#each extrasOn(d) as x (x.id)}
-					<button onclick={() => openDay(d, x.meal)}><span class="sub" style="margin: 0">{MEAL_NAMES[x.meal]}</span> {kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}{x.cooked_at ? ' ✓' : x.skipped ? ' · niet gemaakt' : ''}</button>
+				{#each kitchen.extras(d) as x (x.id)}
+					<div class="xrow">
+						<button class="x" onclick={() => openDay(d, x.meal, false, x.id)}>
+							<span class="xk">{MEAL_NAMES[x.meal]}</span>
+							<span class="xn">{kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}</span>
+							<span class="meta">{[kitchen.recipe(x.recipe_id)?.prep_minutes ? `⏱ ${kitchen.recipe(x.recipe_id)!.prep_minutes} min` : '', kitchen.amountOf(x), priceOf(x) ? fmtEuro(priceOf(x)!.now) : '', x.cooked_at ? '✓ gemaakt' : x.skipped ? 'niet gemaakt' : ''].filter(Boolean).join(' · ')}</span>
+						</button>
+						{#if d <= todayISO() && !x.cooked_at && !x.skipped && x.recipe_id && !planRecipe}<button class="btn small primary" onclick={() => openDay(d, x.meal, true, x.id)}>Gemaakt</button>{/if}
+					</div>
 				{/each}
+				{#if c?.missing.length && soonDay(d) && !(p?.kind === 'recept' && !p.cooked_at && !p.skipped)}<button class="get" onclick={() => { shopDate = d; shopOpen = true; }}><span><strong>Nog {c.missing.length} halen</strong> · {c.missing.map((m) => pantry.product(m.product_id)?.name.toLowerCase()).filter(Boolean).join(', ')}</span><span aria-hidden="true">›</span></button>{/if}
 			</div>
 		{/if}
 
@@ -409,6 +424,7 @@
 				<button class="other" onclick={() => openDay(d)}>Iets anders kiezen…</button>
 			</div>
 		{/if}
+		{#if d >= todayISO() && !planRecipe}<button class="addx" onclick={() => openDay(d, 'lunch')}>+ Lunch, ontbijt of bakken</button>{/if}
 	</div>
 {/snippet}
 
@@ -419,8 +435,8 @@
 {#if drag}<div class="ghost" style={`left: ${drag.x}px; top: ${drag.y}px`}>{drag.name}</div>{/if}
 
 <Sheet bind:open={dayOpen} title={dayDate ? (dayMeal !== 'diner' ? `${MEAL_NAMES[dayMeal]} · ` : '') + new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}>
-	{#key dayDate + dayMeal + (preset ?? '')}
-		<DaySheet date={dayDate} meal={dayMeal} cook={dayCook} presetRecipe={preset && (kitchen.recipe(preset)?.meal_type ?? 'diner') === dayMeal ? preset : null} onDone={done} onMeal={(m) => { dayMeal = m; dayCook = false; }} />
+	{#key dayDate + dayMeal + (dayPlan ?? '') + (preset ?? '')}
+		<DaySheet date={dayDate} meal={dayMeal} planId={dayPlan} start={dayStart} cook={dayCook} presetRecipe={preset && (kitchen.recipe(preset)?.meal_type ?? 'diner') === dayMeal ? preset : null} onDone={done} onMeal={(m, id) => { dayMeal = m; dayPlan = id ?? null; dayCook = false; dayStart = false; }} />
 	{/key}
 </Sheet>
 
@@ -489,7 +505,12 @@
 	.ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-85%, -120%); max-width: 240px; background: var(--green); color: #fff; font-weight: 700; padding: 10px 14px; border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	@media (prefers-color-scheme: dark) { .ghost { color: #0d1f16; } }
 	.extras { display: flex; flex-direction: column; gap: 6px; padding: 0 14px 14px 72px; }
-	.extras button { text-align: left; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 10px; min-height: 40px; padding: 6px 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+	.extras .get { flex: none; }
+	.xrow { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--bg); border-radius: 12px; padding: 4px 8px 4px 0; }
+	.x { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; border: none; background: none; color: var(--ink); min-height: 44px; padding: 6px 12px; cursor: pointer; font: inherit; }
+	.xk { font-size: 12px; font-weight: 600; color: var(--green-ink); }
+	.xn { font-size: 15px; font-weight: 600; }
+	.addx { align-self: flex-start; margin: 0 14px 10px 72px; min-height: 44px; border: none; background: none; color: var(--green); font: inherit; font-size: 14px; font-weight: 600; padding: 0 2px; cursor: pointer; }
 	.deal { font-weight: 700; color: #b06a00; }
 	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
 	.variant { font-weight: 500; color: var(--muted); }

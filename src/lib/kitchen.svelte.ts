@@ -17,8 +17,10 @@ export type DayCheck = { date: string; missing: { product_id: string; short: num
 
 /** Gerechten, ingrediënten, planning en leden van het huishouden, live bijgewerkt. */
 /** Volgorde op een dag. */
-export const MEALS: Meal[] = ['ontbijt', 'lunch', 'diner', 'bakken'];
-export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', bakken: 'Bakken' };
+export const MEALS: Meal[] = ['ontbijt', 'lunch', 'diner', 'bakken', 'overig'];
+export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', bakken: 'Bakken', overig: 'Overig' };
+/** Alles naast het avondeten; daarvan kunnen er meer op een dag. */
+export const EXTRAS: Meal[] = ['ontbijt', 'lunch', 'bakken', 'overig'];
 
 export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b3261e', '#0f6e56', '#7d5f12', '#54606b'];
 
@@ -264,6 +266,27 @@ class Kitchen {
 	plan(date: string, meal: MealPlan['meal'] = 'diner') {
 		return this.plans.find((p) => p.date === date && p.meal === meal);
 	}
+	/** Ontbijt, lunch, gebak en overig op een dag. */
+	extras(date: string): MealPlan[] {
+		return this.plans.filter((p) => p.date === date && p.meal !== 'diner').sort((a, b) => MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal) || a.id.localeCompare(b.id));
+	}
+	/** Wat een recept per keer oplevert: "taart", "12 koekjes" of gewoon "keer". */
+	unitOf(r: Recipe | undefined): string {
+		return r?.yield_label?.trim().replace(/^1\s+/, '') || 'keer';
+	}
+	/** Hoeveel er van gemaakt wordt: "4 pers." of "2× taart". */
+	amountOf(p: MealPlan): string {
+		const r = this.recipe(p.recipe_id);
+		if (p.meal !== 'bakken' || !r) return `${this.portions(p)} pers.`;
+		const n = Math.max(1, Math.round((p.servings ?? r.servings) / (r.servings || 1)));
+		return `${n}×${r.yield_label ? ` ${this.unitOf(r)}` : ''}`;
+	}
+	/** Allergenen volgens de gekoppelde producten, en bij hoeveel ingrediënten dat niet bekend is. */
+	allergensOf(rid: string, choices?: Choices | null): { has: string[]; unknown: number } {
+		const ings = this.ingredientsFor(rid, choices);
+		const list = ings.map((i) => (i.product_id ? pantry.product(i.product_id)?.allergens : null));
+		return { has: [...new Set(list.flatMap((x) => x ?? []))], unknown: list.filter((x) => !x).length };
+	}
 	member(id: string) {
 		return this.members.find((m) => m.id === id);
 	}
@@ -375,6 +398,16 @@ class Kitchen {
 	isWholegrain(rid: string, choices?: Choices | null) {
 		return wholegrain(this.ingredientsFor(rid, choices).map((i) => `${i.name} ${i.product_id ? (pantry.product(i.product_id)?.name ?? '') : ''}`));
 	}
+	/** Niet volkoren, maar met een andere variant of een gekoppelde vervanger wel. */
+	canWholegrain(rid: string): boolean {
+		if (this.isWholegrain(rid) !== false) return false;
+		let combos: Choices[] = [{}];
+		for (const s of this.slotsOf(rid)) combos = combos.flatMap((c) => s.options.map((o) => ({ ...c, [s.id]: o.name }))).slice(0, 36);
+		return combos.some((c) => wholegrain(this.ingredientsFor(rid, c).map((i) => {
+			const p = i.product_id ? pantry.product(i.product_id) : undefined;
+			return (p && pantry.subsFor(p).find((x) => wholegrain([x.name]))?.name) ?? `${i.name} ${p?.name ?? ''}`;
+		})) === true);
+	}
 	/** Indicatie van de Nutri-Score van een gerecht: gemiddelde van de gekoppelde producten, gewogen naar hoeveelheid. */
 	nutriOf(rid: string, choices?: Choices | null): { grade: Grade; approx: boolean } | null {
 		const r = this.recipe(rid);
@@ -398,13 +431,13 @@ class Kitchen {
 	}
 
 	lastCooked(rid: string) {
-		return this.live.filter((p) => p.recipe_id === rid && p.date <= todayISO()).map((p) => p.date).sort().pop() ?? null;
+		return this.live.filter((p) => p.recipe_id === rid && (p.date < todayISO() || !!p.cooked_at)).map((p) => p.date).sort().pop() ?? null;
 	}
 
 	// ---------- slim plannen ----------
 
 	get prefs() {
-		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, horizon_days: 7, price_on_check: false, auto_cook: true, ...(this.settings ?? {}) };
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', dinner_minutes: 60, quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, horizon_days: 7, price_on_check: false, auto_cook: true, ...(this.settings ?? {}) };
 	}
 
 	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
@@ -508,6 +541,15 @@ class Kitchen {
 			.slice(0, limit);
 	}
 
+	/** Restjes uit de koelkast op lege dagen, voordat ze over datum gaan. */
+	fillLeftovers(dates: string[]): { date: string; l: Leftover }[] {
+		const out: { date: string; l: Leftover }[] = [];
+		for (const l of this.freeLeftovers().filter((x) => x.location === 'koelkast').sort((a, b) => a.until.localeCompare(b.until))) {
+			const d = dates.find((x) => x >= todayISO() && x <= l.until && !this.plan(x) && !out.some((o) => o.date === x));
+			if (d) out.push({ date: d, l });
+		}
+		return out;
+	}
 	/** Voorstellen voor alle lege dagen, zonder dubbele gerechten. */
 	fillWeek(dates: string[]) {
 		const extra: Planned[] = [];
@@ -532,7 +574,7 @@ class Kitchen {
 	fairCook(): HouseholdMember | null {
 		if (this.members.length < 2) return null;
 		const c = this.cookCounts();
-		return [...this.members].sort((a, b) => (c.get(a.id) ?? 0) - (c.get(b.id) ?? 0))[0] ?? null;
+		return [...this.helpers].sort((a, b) => (c.get(a.id) ?? 0) - (c.get(b.id) ?? 0))[0] ?? null;
 	}
 
 	/** Lege dagen eerlijk verdelen: telkens wie het minst kookt, geteld met wat al gepland staat. */
@@ -630,11 +672,18 @@ class Kitchen {
 
 	async savePlan(p: Partial<MealPlan> & { date: string }) {
 		const household_id = this.hh();
-		const row = { meal: 'diner', ...p, household_id };
-		const { data, error } = await supabase!.from('meal_plans').upsert(row, { onConflict: 'household_id,date,meal' }).select().single();
-		if (error) throw error;
-		const mp = data as MealPlan;
-		this.plans = this.plans.some((x) => x.id === mp.id) ? this.plans.map((x) => (x.id === mp.id ? mp : x)) : [...this.plans.filter((x) => !(x.date === mp.date && x.meal === mp.meal)), mp];
+		const row = { meal: 'diner' as Meal, ...p, household_id };
+		const { id: given, ...fields } = row;
+		const table = () => supabase!.from('meal_plans');
+		// Avondeten is er één per dag; van de rest kunnen er meer zijn.
+		const id = given ?? (row.meal === 'diner' ? this.plan(p.date)?.id : undefined);
+		let res = id ? await table().update(fields).eq('id', id).select().maybeSingle() : null;
+		if (!res || (!res.error && !res.data)) res = await table().insert(fields).select().single();
+		// Een huisgenoot plande intussen deze avond: dan geldt de laatste keuze.
+		if (res.error?.code === '23505') res = await table().update(fields).eq('household_id', household_id).eq('date', p.date).eq('meal', 'diner').select().single();
+		if (res.error) throw res.error;
+		const mp = res.data as MealPlan;
+		this.plans = this.plans.some((x) => x.id === mp.id) ? this.plans.map((x) => (x.id === mp.id ? mp : x)) : [...this.plans.filter((x) => !(mp.meal === 'diner' && x.date === mp.date && x.meal === mp.meal)), mp];
 		return mp;
 	}
 
@@ -661,7 +710,7 @@ class Kitchen {
 		const used: Used[] = [];
 		for (const n of this.deduction(deduct))
 			for (const u of n.uses) used.push(...(await pantry.use(u.product_id, Math.min(u.qty, pantry.stockOf(u.product_id)))));
-		await this.savePlan({ ...p, cooked_at: new Date().toISOString(), skipped: false, used: used.length ? used : null });
+		await this.savePlan({ ...p, cooked_at: new Date().toISOString(), cooking_at: null, skipped: false, used: used.length ? used : null });
 	}
 
 	/** Toch niet gekookt: de ingrediënten gaan terug in de voorraad, met hun oude houdbaarheidsdatum. */

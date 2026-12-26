@@ -18,19 +18,19 @@ const TOOLS = [
   },
   {
     name: "week_bekijken",
-    description: "Het geplande avondeten per dag.",
+    description: "Het geplande avondeten per dag. Onder 'ook' staan ontbijt, lunch, bakken en overig van die dag.",
     inputSchema: { type: "object", properties: { van: str("Eerste dag, JJJJ-MM-DD (standaard vandaag)"), dagen: { type: "integer", minimum: 1, maximum: 31, description: "Aantal dagen (standaard 7)" } } },
     annotations: { readOnlyHint: true },
   },
   {
     name: "gerechten_zoeken",
-    description: "Gerechten van het huishouden, met favorieten, sterren, wanneer ze laatst gegeten zijn en de ingrediënten. Zonder zoekterm krijg je alles.",
-    inputSchema: { type: "object", properties: { zoek: str("Deel van de naam of een ingrediënt"), soort: { type: "string", enum: ["diner", "lunch", "ontbijt", "bakken"] } } },
+    description: "Gerechten van het huishouden, met favorieten, sterren, wanneer ze laatst gegeten zijn en de ingrediënten. 'past_niet_bij' noemt de allergieën en 'eten we niet' die erin zitten; leeg betekent niets gevonden, geen garantie. Stel geen gerecht voor met een allergie in 'past_niet_bij'. Zonder zoekterm krijg je alles.",
+    inputSchema: { type: "object", properties: { zoek: str("Deel van de naam of een ingrediënt"), soort: { type: "string", enum: ["diner", "lunch", "ontbijt", "bakken", "overig"] } } },
     annotations: { readOnlyHint: true },
   },
   {
     name: "gerecht_bekijken",
-    description: "Eén gerecht met hoeveelheden, bereiding en wat er al in voorraad is. Ingrediënten met dezelfde keuzegroep zijn alternatieven: per keer kook je met één daarvan.",
+    description: "Eén gerecht met hoeveelheden, bereiding, wat er al in voorraad is en welke allergenen de producten bevatten (null = niet nagekeken). Ingrediënten met dezelfde keuzegroep zijn alternatieven: per keer kook je met één daarvan.",
     inputSchema: { type: "object", properties: { id: str("Id uit gerechten_zoeken") }, required: ["id"] },
     annotations: { readOnlyHint: true },
   },
@@ -43,7 +43,7 @@ const TOOLS = [
         naam: str("Naam van het gerecht"),
         personen: { type: "integer", minimum: 1, maximum: 50 },
         minuten: { type: "integer", minimum: 1, maximum: 1440, description: "Bereidingstijd" },
-        soort: { type: "string", enum: ["diner", "lunch", "ontbijt", "bakken"] },
+        soort: { type: "string", enum: ["diner", "lunch", "ontbijt", "bakken", "overig"] },
         stappen: str("Bereiding, één stap per regel"),
         bron: str("Link naar het originele recept"),
         ingredienten: {
@@ -57,12 +57,13 @@ const TOOLS = [
   },
   {
     name: "week_plannen",
-    description: "Avondeten op een dag zetten. Vraag de gebruiker eerst of het voorstel goed is. Een dag die al gepland is wordt alleen vervangen met overschrijven=true.",
+    description: "Eten op een dag zetten: standaard het avondeten, met 'maaltijd' ook ontbijt, lunch, bakken of overig (die komen erbij en vervangen niets). Vraag de gebruiker eerst of het voorstel goed is. Een dag die al gepland is wordt alleen vervangen met overschrijven=true.",
     inputSchema: {
       type: "object",
       properties: {
         datum: str("JJJJ-MM-DD"),
         gerecht_id: str("Id uit gerechten_zoeken (bij soort recept)"),
+        maaltijd: { type: "string", enum: ["diner", "ontbijt", "lunch", "bakken", "overig"], description: "Standaard diner" },
         soort: { type: "string", enum: ["recept", "restjes", "uit", "geen"], description: "Standaard recept" },
         varianten: { type: "object", additionalProperties: { type: "string" }, description: "Bij gerechten met alternatieven: per keuzegroep de naam van het gekozen ingrediënt, bijv. {\"eiwit\": \"tofu\"}. Zie gerecht_bekijken" },
         notitie: str("Optioneel"),
@@ -73,7 +74,7 @@ const TOOLS = [
   },
   {
     name: "voorraad_bekijken",
-    description: "Wat er in huis is, met minimum, eerste houdbaarheidsdatum en Nutri-Score.",
+    description: "Wat er in huis is, met minimum, eerste houdbaarheidsdatum, Nutri-Score en allergenen ('bevat'; null = niet nagekeken, dus onbekend).",
     inputSchema: { type: "object", properties: { alleen_in_huis: { type: "boolean", description: "Alleen producten die er nu zijn" } } },
     annotations: { readOnlyHint: true },
   },

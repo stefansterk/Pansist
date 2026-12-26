@@ -384,7 +384,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'organic'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'out_counts' | 'organic'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;

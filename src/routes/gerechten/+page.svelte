@@ -3,7 +3,8 @@
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { auth } from '#lib/auth.svelte.js';
+	import { auth, friendlyError } from '#lib/auth.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
@@ -26,7 +27,17 @@
 	let q = $state('');
 	let diet = $state<Diet | 'alle'>('alle');
 	let type = $state<MealType | 'alle'>('alle');
-	const typesUsed = $derived(MEAL_TYPES.filter((t) => kitchen.recipes.some((r) => (r.meal_type ?? 'diner') === t.id)));
+	const nOf = (t: MealType) => kitchen.recipes.filter((r) => (r.meal_type ?? 'diner') === t).length;
+	const typeName = $derived(MEAL_TYPES.find((t) => t.id === type)?.name.toLowerCase() ?? '');
+	/** Nieuw gerecht; staat er een soort aan, dan is die alvast ingevuld. */
+	const blank = () => ({ name: '', ...(type === 'alle' ? {} : { meal_type: type }) });
+	async function quickly(fn: () => Promise<unknown>) {
+		try {
+			await fn();
+		} catch (e) {
+			toast.show(friendlyError(e), 'warn');
+		}
+	}
 	let addOpen = $state(false);
 	let addMode = $state<'kies' | 'link' | 'form' | 'ai'>('kies');
 	let draft = $state<Partial<Recipe> & { name: string; lines?: string[] }>({ name: '' });
@@ -64,7 +75,7 @@
 		importing = true;
 		try {
 			const d = await kitchen.importFromUrl(url.trim());
-			draft = { name: d.name, servings: d.servings ?? 4, prep_minutes: d.prep_minutes, steps: d.steps.join('\n'), source_url: d.source_url, image_url: d.image, lines: d.ingredients };
+			draft = { name: d.name, servings: d.servings ?? 4, prep_minutes: d.prep_minutes, steps: d.steps.join('\n'), source_url: d.source_url, image_url: d.image, lines: d.ingredients, ...(type === 'alle' ? {} : { meal_type: type }) };
 			addMode = 'form';
 		} catch (err) {
 			importError = (err as Error).message;
@@ -102,12 +113,10 @@
 		</div>
 	{:else}
 		<input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" />
-		{#if typesUsed.length > 1}
-			<div class="seg" role="group" aria-label="Soort">
-				<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alles</button>
-				{#each typesUsed as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name}</button>{/each}
-			</div>
-		{/if}
+		<div class="chips" role="group" aria-label="Voor welke maaltijd">
+			<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alle soorten</button>
+			{#each MEAL_TYPES as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name}{nOf(t.id) ? ` (${nOf(t.id)})` : ''}</button>{/each}
+		</div>
 		<div class="chips" role="group" aria-label="Dieet">
 			{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
 				<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{label}</button>
@@ -117,24 +126,29 @@
 			{#each list as { r, ds, av, cost, ns, last } (r.id)}
 				<li>
 					<button class="main" onclick={() => open(r.id)}>
-						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
+						<span class="name">{r.name}</span>
 						<span class="meta">
 							{#if ns}<Nutri grade={ns.grade} approx={ns.approx} />{/if}
-							{#if r.rating}<span class="rate" aria-label={`${r.rating} van 5 sterren`}>{'★'.repeat(r.rating)}</span>{/if}
 							{#if (r.meal_type ?? 'diner') !== 'diner'}<span>{MEAL_TYPES.find((t) => t.id === r.meal_type)?.name}</span>{/if}
 							{#each ds as d (d)}<span class={['diet', d]}>{dietName(d)}</span>{/each}
 							{#if cost && cost.save >= 0.05}<span class="deal">aanbieding</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
-							{#if cost}<span>{cost.complete ? '' : '± '}{fmtEuro(cost.cost)} p.p.</span>{/if}
-							{#if last}<span>laatst {fmtDate(last)}</span>{/if}
+							{#if cost}<span>{cost.complete ? '' : '± '}{r.meal_type === 'bakken' ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}</span>{/if}
+							{#if kitchen.isWholegrain(r.id)}<span>volkoren</span>{:else if kitchen.canWholegrain(r.id)}<span>kan volkoren</span>{/if}
+							<span>{last ? `laatst ${fmtDate(last)}` : 'nog nooit'}</span>
 						</span>
 					</button>
+					<div class="act">
+						<span class="stars" role="group" aria-label={`Waardering ${r.name}`}>{#each [1, 2, 3, 4, 5] as n (n)}<button class={{ on: (r.rating ?? 0) >= n }} aria-label={`${r.name}: ${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={r.rating === n} onclick={() => quickly(() => kitchen.setRating(r, n))}>★</button>{/each}</span>
+						<button class={['fav', r.favorite && 'on']} aria-label={`${r.name} ${r.favorite ? 'geen favoriet meer' : 'favoriet maken'}`} aria-pressed={r.favorite} onclick={() => quickly(() => kitchen.toggleFavorite(r))}>{r.favorite ? '♥' : '♡'}</button>
+					</div>
 				</li>
 			{:else}
-				<li class="sub" style="padding: 14px 0">Niets gevonden.</li>
+				<li class="sub" style="padding: 14px 0">{type !== 'alle' && !nOf(type) ? `Nog geen recepten voor ${typeName}.` : 'Niets gevonden.'}</li>
 			{/each}
 		</ul>
+		{#if type !== 'alle'}<button class="btn" onclick={() => { draft = blank(); addMode = 'form'; addOpen = true; }}>+ Nieuw recept voor {typeName}</button>{/if}
 	{/if}
 	{#if auth.member}<AddButton label="Gerecht toevoegen" onclick={openAdd} />{/if}
 </main>
@@ -143,7 +157,7 @@
 	{#if addMode === 'kies'}
 		<div class="stack">
 			<button class="btn primary block" onclick={() => (addMode = 'link')}>Importeren van een link</button>
-			<button class="btn block" onclick={() => { draft = { name: '' }; addMode = 'form'; }}>Zelf invullen</button>
+			<button class="btn block" onclick={() => { draft = blank(); addMode = 'form'; }}>Zelf invullen</button>
 			{#if ai.button}<button class="btn block" onclick={() => (addMode = 'ai')}>Vraag je AI om een gerecht</button>{/if}
 		</div>
 	{:else if addMode === 'ai'}
@@ -189,8 +203,9 @@
 	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
 	.diet { font-weight: 600; }
 	.diet.vegan, .diet.vega { color: var(--green); }
-	.rate { color: #e0a100; letter-spacing: -1px; }
-	.seg { display: flex; background: var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
-	.seg button { flex: 1; min-height: 36px; border: none; border-radius: 9px; background: none; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
-	.seg button.on { background: var(--surface, #fff); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+	.act { display: flex; justify-content: space-between; align-items: center; margin: -6px 0 4px -8px; }
+	.stars button { width: 34px; height: 40px; padding: 0; border: none; background: none; color: var(--line); font-size: 20px; cursor: pointer; }
+	.stars button.on { color: #e0a100; }
+	.fav { width: 44px; height: 44px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
+	.fav.on { color: var(--green); }
 </style>

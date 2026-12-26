@@ -8,7 +8,7 @@ export type Category =
 
 export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null; /** Wie de volgende boodschappen bij deze winkel haalt. */ shoppers?: string[]; /** Afdelingen die een bezorgwinkel levert; leeg = alles. */ delivers?: Category[] | null; delivery_plan?: DeliveryPlan | null };
 /** Geplande bezorging: welke producten van andere winkels mee mogen, en welke je liever zelf haalt. */
-export type DeliveryPlan = { date: string; picks: string[]; skips: string[] };
+export type DeliveryPlan = { date: string; picks: string[]; skips: string[]; /** Tijdvak, vrij in te vullen. */ slot?: string };
 
 export type Product = {
 	id: string;
@@ -41,6 +41,8 @@ export type Product = {
 	use_up?: boolean;
 	/** Allergenen; null = niet bekend. */
 	allergens?: Allergen[] | null;
+	/** Hoe vaak dit op was, per winkel. */
+	out_counts?: Record<string, number>;
 	updated_at: string;
 };
 
@@ -96,12 +98,13 @@ export type Recipe = {
 	yield_label?: string | null;
 };
 
-export type MealType = 'diner' | 'lunch' | 'ontbijt' | 'bakken';
+export type MealType = 'diner' | 'lunch' | 'ontbijt' | 'bakken' | 'overig';
 export const MEAL_TYPES: { id: MealType; name: string }[] = [
 	{ id: 'diner', name: 'Avondeten' },
 	{ id: 'lunch', name: 'Lunch' },
 	{ id: 'ontbijt', name: 'Ontbijt' },
-	{ id: 'bakken', name: 'Bakken' }
+	{ id: 'bakken', name: 'Bakken' },
+	{ id: 'overig', name: 'Overig' }
 ];
 
 export type Ingredient = {
@@ -120,7 +123,7 @@ export type Ingredient = {
 /** Gekozen variant: keuzegroep → naam van het ingrediënt. */
 export type Choices = Record<string, string>;
 
-export type Meal = 'ontbijt' | 'lunch' | 'diner' | 'bakken';
+export type Meal = 'ontbijt' | 'lunch' | 'diner' | 'bakken' | 'overig';
 /** Wat er bij het koken van de voorraad af ging, om het terug te kunnen zetten. */
 export type Used = { product_id: string; qty: number; expires_on: string | null };
 export type MealKind = 'recept' | 'restjes' | 'uit' | 'geen';
@@ -147,6 +150,8 @@ export type MealPlan = {
 	/** Biologisch voor dit gerecht; leeg = zoals het huishouden heeft ingesteld. */
 	bio?: boolean | null;
 	used?: Used[] | null;
+	/** Bezig met koken sinds. */
+	cooking_at?: string | null;
 };
 
 export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid'; /** Leeg bij een lid zonder account. */ user_id?: string | null; /** Mag de app dit lid zelf aanwijzen? */ auto_pick?: boolean };
@@ -160,6 +165,8 @@ export type HouseholdSettings = {
 	veg_target: number;
 	no_repeat_days: number;
 	dinner_time: string;
+	/** Hoe lang het eten duurt, voor de agenda. */
+	dinner_minutes: number;
 	quick_weekdays: boolean;
 	allergies: string[];
 	avoid: string[];

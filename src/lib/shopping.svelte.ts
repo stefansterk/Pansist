@@ -345,12 +345,12 @@ class Shopping {
 		return this.items.filter((i) => i.store_id === storeId && i.ordered_at && !i.checked_at && i.delivery_date === date);
 	}
 	/** Bezorging vastleggen. Geeft terug hoeveel er in het mandje meeverhuist naar een andere dag. */
-	async planDelivery(st: Store, date: string, picks: string[], skips: string[]): Promise<number> {
+	async planDelivery(st: Store, date: string, picks: string[], skips: string[], slot = ''): Promise<number> {
 		const old = this.planOf(st);
 		const moved = await this.chooseDelivery(st, date);
 		// Eerdere keuzes voor producten die nu even niet nodig zijn, blijven gelden.
 		const rest = (ids: string[] | undefined) => (ids ?? []).filter((x) => !picks.includes(x) && !skips.includes(x) && pantry.product(x));
-		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: date, delivery_plan: { date, picks: [...picks, ...rest(old?.picks)], skips: [...skips, ...rest(old?.skips)] } });
+		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: date, delivery_plan: { date, picks: [...picks, ...rest(old?.picks)], skips: [...skips, ...rest(old?.skips)], ...(slot ? { slot } : {}) } });
 		return moved;
 	}
 	/** Eén product toch zelf halen. */

@@ -4,13 +4,13 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { addDaysISO, fmtEuro, fmtPack, todayISO } from '#lib/format.js';
 
-	/** Na het afvinken: wat kostte het? */
-	let { item, onDone }: { item: ShoppingItem; onDone: () => void } = $props();
+	/** Wat kost het? Na het afvinken (item), of los voor een product op de lijst. */
+	let { item, product, storeId = null, onDone }: { item?: ShoppingItem; product?: string | null; storeId?: string | null; onDone: () => void } = $props();
 
 	// svelte-ignore state_referenced_locally
-	const p = pantry.product(item.product_id ?? '');
+	const p = pantry.product(item?.product_id ?? product ?? '');
 	// svelte-ignore state_referenced_locally
-	const sid = item.store_id ?? p?.store_id ?? null;
+	const sid = item?.store_id ?? storeId ?? p?.store_id ?? null;
 	const last = p ? pantry.priceAt(p.id, sid) : null;
 	const elsewhere = p ? pantry.pricesOf(p.id).find((x) => x.store_id !== sid && (!last || x.price < last.price - 0.005)) : undefined;
 	let price = $state(last ? last.price.toFixed(2).replace('.', ',') : '');
@@ -26,7 +26,8 @@
 		busy = true;
 		error = '';
 		try {
-			await shopping.paid(item, n, offer, offer ? until : null);
+			if (item) await shopping.paid(item, n, offer, offer ? until : null);
+			else if (p) await pantry.addPrice(p.id, sid, n, offer, offer ? until : null);
 			onDone();
 		} catch (err) {
 			error = friendlyError(err);
@@ -46,7 +47,7 @@
 		{#if elsewhere}<p class="note" style="margin: 0">Goedkoper bij {pantry.store(elsewhere.store_id)?.name ?? 'een andere winkel'}: {fmtEuro(elsewhere.price)}</p>{/if}
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<div class="two">
-			<button type="button" class="btn" onclick={onDone}>Overslaan</button>
+			<button type="button" class="btn" onclick={onDone}>{item ? 'Overslaan' : 'Annuleren'}</button>
 			<button class="btn primary" disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
 		</div>
 	</form>

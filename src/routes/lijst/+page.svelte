@@ -216,6 +216,20 @@
 		const known = new Set(shopping.done.map((x) => x.item.id));
 		await run(l.key, () => shopping.check(l));
 		askPrice(l, known);
+		// In een winkel aan het afvinken zonder ronde? Bied hem één keer per winkel aan.
+		if (!error && !priceOpen && l.store_id && !offered.has(l.store_id) && pantry.store(l.store_id)?.kind === 'winkel' && !shopping.tripAt(l.store_id) && shopping.online && now.some((x) => x.store_id === l.store_id)) {
+			offered.add(l.store_id);
+			const sid = l.store_id;
+			toast.show(`Ben je aan het winkelen bij ${pantry.store(sid)?.name}?`, 'ok', 7000, { label: 'Start ronde', run: () => { store = sid; run('trip', () => shopping.startTrip(sid)); } });
+		}
+	}
+	const offered = new Set<string>();
+	// Prijs invullen zonder af te vinken
+	let priceLine = $state<Line | null>(null);
+	let priceLineOpen = $state(false);
+	async function allInBasket() {
+		const lines = [...orderLines];
+		await run('basket', async () => { for (const l of lines) await shopping.order(l, l.store_id!, deliveryOf(l)!.date); });
 	}
 	/** Alleen als het huishouden dat wil, en als er internet is. */
 	let priceItem = $state<ShoppingItem | null>(null);
@@ -272,7 +286,15 @@
 		const l = outLine;
 		outOpen = false;
 		await run(l.key, () => shopping.elsewhere(l, outStore, outProduct || null));
-		if (!error) toast.show(`${pantry.product(outProduct)?.name ?? l.name} staat nu op de lijst van ${pantry.store(outStore)?.name}`);
+		if (error) return;
+		const from = l.store_id;
+		const to = outStore;
+		const p = l.product_id ? pantry.product(l.product_id) : undefined;
+		const n = p && from ? (p.out_counts?.[from] ?? 0) + 1 : 0;
+		if (p && from) await run(l.key, () => pantry.patchProduct(p.id, { out_counts: { ...(p.out_counts ?? {}), [from]: n } }));
+		// Vaker op bij de vaste winkel: stel voor om te wisselen.
+		if (p && n >= 2 && p.store_id === from) toast.show(`${p.name} was al ${n}× op bij ${pantry.store(from)?.name}`, 'ok', 10000, { label: `Voortaan ${pantry.store(to)?.name}`, run: () => run(l.key, () => pantry.patchProduct(p.id, { store_id: to })) });
+		else toast.show(`${pantry.product(outProduct)?.name ?? l.name} staat nu op de lijst van ${pantry.store(to)?.name}`);
 	}
 	const outHere = $derived(activeStore ? shopping.outAt(activeStore.id) : []);
 
@@ -393,7 +415,7 @@
 		{#if activeStore?.kind === 'bezorg'}
 			<div class="card delivery">
 				{#if activeDelivery}
-					<div><strong>{activeStore.name}</strong> bezorgt <strong>{fmtDate(activeDelivery.date)}</strong> · bestellen vóór {fmtDeadline(activeDelivery.deadline)}</div>
+					<div><strong>{activeStore.name}</strong> bezorgt <strong>{fmtDate(activeDelivery.date)}</strong>{activePlan?.slot ? `, ${activePlan.slot}` : ''} · bestellen vóór {fmtDeadline(activeDelivery.deadline)}</div>
 					{#if activeStore.min_order}
 						<div class="sub" style="margin: 0">In je mandje {fmtEuro(basketSum)}, met de rest van de lijst ± {fmtEuro(orderSum)}. Minimum {fmtEuro(activeStore.min_order)}{orderShort > 0 ? `: nog ${fmtEuro(orderShort)}` : ' ✓'}</div>
 						<progress max={activeStore.min_order} value={Math.min(orderSum, activeStore.min_order)} aria-label="Tot het minimum"></progress>
@@ -402,6 +424,7 @@
 					{#if !activePlan}<button class="btn primary" onclick={() => (planOpen = true)}>Bezorging plannen</button>{/if}
 					<div class="dbtns">
 						{#if activePlan}<button onclick={() => (planOpen = true)}>Planning aanpassen</button>{/if}
+						{#if orderLines.length > 1}<button onclick={allInBasket} disabled={busy === 'basket'}>Alles in mandje</button>{/if}
 						{#if orderLines.length}<button onclick={copyList}>Lijst kopiëren</button>{/if}
 						{#if activeStore.min_order}<button onclick={() => (fillOpen = true)}>Aanvullen</button>{/if}
 						{#if activePlan || chosenDay || activeBasket.length}<button class="rm" onclick={() => (cancelOpen = true)}>Annuleren</button>{/if}
@@ -527,6 +550,7 @@
 									<button class={{ on: !l.store_id }} onclick={() => moveStore(l, null)}>Geen</button>
 								{/if}
 								{#if l.manual?.alt_for_store}<button onclick={() => { menuFor = ''; run(l.key, () => shopping.backToStore(l.manual!)); }}>Toch bij {pantry.store(l.manual.alt_for_store)?.name}</button>{:else if l.manual}<button class="rm" onclick={() => remove(l)}>Van de lijst halen</button>{/if}
+								{#if l.product_id}<button onclick={() => { menuFor = ''; priceLine = l; priceLineOpen = true; }}>Prijs invullen</button>{/if}
 								{#if l.store_id && pantry.stores.some((s) => s.kind === 'winkel' && s.id !== l.store_id)}<button onclick={() => openOut(l)}>Niet op voorraad</button>{/if}
 								<button onclick={() => { menuFor = ''; otherLine = l; otherOpen = true; }}>Iets anders gekocht</button>
 								{#if bioPossible(l)}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet bio' : 'Bio'}</button>{/if}
@@ -585,6 +609,7 @@
 								<span class="name">{l.name}</span>
 								<span class="meta">{qtyText(l)} · koop vanaf {fmtDate(l.later!)} · {l.reasons.join(' · ')}</span>
 							</div>
+							<button class="btn link" onclick={() => run(l.key, () => shopping.addManual(l.name, l.product_id, l.qty, l.store_id))} disabled={busy === l.key} aria-label={`${l.name} nu al op de lijst`}>Nu al</button>
 						</li>
 					{/each}
 				</ul>
@@ -641,6 +666,10 @@
 
 <Sheet bind:open={priceOpen} title={priceItem ? `Afgevinkt: ${doneName(priceItem)}` : 'Prijs'}>
 	{#if priceItem}{#key priceItem.id}<AskPrice item={priceItem} onDone={() => (priceOpen = false)} />{/key}{/if}
+</Sheet>
+
+<Sheet bind:open={priceLineOpen} title={priceLine ? `Prijs van ${priceLine.name}` : 'Prijs'}>
+	{#if priceLine}{#key priceLine.key}<AskPrice product={priceLine.product_id} storeId={priceLine.store_id} onDone={() => (priceLineOpen = false)} />{/key}{/if}
 </Sheet>
 
 <Sheet bind:open={planOpen} title={activeStore ? `Bezorging ${activeStore.name}` : 'Bezorging'}>

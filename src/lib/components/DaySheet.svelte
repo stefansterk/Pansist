@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
+	import { kitchen, EXTRAS, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
+	import RecipeForm from './RecipeForm.svelte';
 	import Avatar from './Avatar.svelte';
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -8,10 +9,10 @@
 	import { addDaysISO, fmtDate, fmtEuro, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
 	import { dietName, type Choices, type Meal, type MealKind, type MealPlan, type Recipe } from '#lib/types.js';
 
-	let { date, meal = 'diner', presetRecipe = null, cook = false, onDone, onMeal }: { date: string; meal?: Meal; presetRecipe?: string | null; cook?: boolean; onDone: () => void; onMeal?: (m: Meal) => void } = $props();
+	let { date, meal = 'diner', planId = null, presetRecipe = null, cook = false, start = false, onDone, onMeal }: { date: string; meal?: Meal; planId?: string | null; presetRecipe?: string | null; cook?: boolean; start?: boolean; onDone: () => void; onMeal?: (m: Meal, id?: string) => void } = $props();
 
 	// svelte-ignore state_referenced_locally
-	const existing = kitchen.plan(date, meal);
+	const existing = meal === 'diner' ? kitchen.plan(date) : kitchen.plans.find((p) => p.id === planId);
 	// svelte-ignore state_referenced_locally
 	const dinner = meal === 'diner';
 	// svelte-ignore state_referenced_locally
@@ -28,7 +29,9 @@
 	let error = $state('');
 	// svelte-ignore state_referenced_locally
 	let cookStep = $state(cook && !!existing?.recipe_id && !existing.cooked_at);
-	let cooking = $state(false);
+	// svelte-ignore state_referenced_locally
+	let cooking = $state(start && !cook && !!existing?.recipe_id && !existing.cooked_at);
+	let making = $state(false);
 	let moving = $state(false);
 	let extra = $state(existing?.extra_portions ?? 0);
 	let bio = $state<boolean | null>(existing?.bio ?? null);
@@ -37,6 +40,7 @@
 	// svelte-ignore state_referenced_locally
 	let leftoverId = $state<string | null>(existing?.leftover_id ?? null);
 	let leftPortions = $state(0);
+	let leftIn = $state<'koelkast' | 'vriezer'>('koelkast');
 	const freeLeftovers = $derived(kitchen.freeLeftovers(date).concat(kitchen.leftovers.filter((l) => l.id === existing?.leftover_id)));
 	$effect(() => {
 		if (cookStep) leftPortions = extra;
@@ -54,7 +58,7 @@
 	const suggested = $derived(q.trim() || !dinner ? [] : kitchen.suggestions(date, [], want ? 60 : 3).filter((x) => x.score > -10 && fits(x.r)).slice(0, 3).map((x) => ({ ...x, choices: want ? kitchen.choicesFor(x.r.id, date, want) : x.choices })));
 	/** Staat dit gerecht binnenkort al op een andere dag? */
 	const alreadyOn = (rid: string) => kitchen.live.find((p) => p.recipe_id === rid && p.meal === meal && p.date !== date && p.date >= todayISO())?.date;
-	const priceOf = (rid: string, c?: Choices) => { const x = kitchen.costPerPortion(rid, c, bio); return x ? `${x.complete ? '' : '± '}${fmtEuro(x.cost * portionsNow)}` : null; };
+	const priceOf = (rid: string, c?: Choices) => { const x = kitchen.costPerPortion(rid, c, bio); const r = kitchen.recipe(rid); return x ? `${x.complete ? '' : '± '}${fmtEuro(x.cost * (meal === 'bakken' ? (r?.servings ?? 1) : portionsNow))}${meal === 'bakken' ? ` per ${kitchen.unitOf(r)}` : ''}` : null; };
 	const portionsNow = $derived(Math.max(1, eaters.length + guests));
 	function choose(rid: string) {
 		recipeId = rid;
@@ -109,13 +113,26 @@
 				leftover_id: kind === 'restjes' ? leftoverId : null,
 				cooked_at: same ? existing.cooked_at : null,
 				used: same ? (existing.used ?? null) : null,
-				skipped: same ? (existing.skipped ?? false) : false
+				skipped: same ? (existing.skipped ?? false) : false,
+				cooking_at: same ? (existing.cooking_at ?? null) : null
 		};
 	};
 	const before = JSON.stringify(row());
 
+	/** Begonnen met koken: je huisgenoten zien het in de week. */
+	async function startCooking() {
+		cooking = true;
+		if (!cooks.length && auth.member) cooks = [auth.member.id];
+		try {
+			await kitchen.savePlan({ ...row(), cooking_at: existing?.cooking_at ?? new Date().toISOString() });
+		} catch (e) {
+			error = friendlyError(e);
+		}
+	}
+	const stopCooking = () => act(() => { const p = dinner ? kitchen.plan(date) : existing; return p ? kitchen.savePlan({ ...p, cooking_at: null }) : Promise.resolve(); });
+
 	/** Naar ontbijt, lunch of bakken op dezelfde dag; wat je hier al koos blijft bewaard. */
-	async function toMeal(m: Meal) {
+	async function toMeal(m: Meal, id?: string) {
 		error = '';
 		if (dinner && (kind !== 'recept' || recipeId) && JSON.stringify(row()) !== before) {
 			busy = true;
@@ -128,7 +145,7 @@
 				busy = false;
 			}
 		}
-		onMeal?.(m);
+		onMeal?.(m, id);
 	}
 
 	// Verplaatsen: wisselen met een andere dag
@@ -166,7 +183,7 @@
 			busy = false;
 		}
 	}
-	const extras = $derived((['ontbijt', 'lunch', 'bakken'] as Meal[]).map((m) => ({ m, p: kitchen.plan(date, m) })));
+	const extras = $derived(kitchen.extras(date));
 
 	async function save() {
 		error = '';
@@ -204,7 +221,7 @@
 		try {
 			const plan = await kitchen.savePlan({ ...row(), cooks: cooks.length || !cooking || !auth.member ? cooks : [auth.member.id] });
 			await kitchen.markCooked(plan as MealPlan, use);
-			if (leftPortions > 0 && recipe) await kitchen.addLeftover(left, recipe.id, leftPortions);
+			if (leftPortions > 0 && recipe) await kitchen.addLeftover(left, recipe.id, leftPortions, leftIn);
 			onDone();
 		} catch (e) {
 			error = friendlyError(e);
@@ -226,7 +243,7 @@
 		<button class="btn" onclick={() => (moving = false)}>Terug</button>
 	</div>
 {:else if cooking && !cookStep && recipe}
-	<CookMode rid={recipe.id} portions={cookN} {choices} onBack={() => (cooking = false)} onCooked={() => (cookStep = true)} />
+	<CookMode rid={recipe.id} portions={cookN} {choices} onStop={stopCooking} onBack={() => (cooking = false)} onCooked={() => (cookStep = true)} />
 {:else if cookStep && recipe}
 	<div class="stack">
 		<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{cookN} {cookN === 1 ? 'portie' : 'porties'}</strong>:</p>
@@ -249,16 +266,29 @@
 				<button class="btn" onclick={() => (leftPortions = Math.min(20, leftPortions + 1))} aria-label="Eén portie meer">+</button>
 			</div>
 		</div>
+		{#if leftPortions > 0}
+			<div class="seg half" role="radiogroup" aria-label="Waar bewaar je de restjes?">
+				{#each ['koelkast', 'vriezer'] as const as k (k)}<button role="radio" aria-checked={leftIn === k} class={{ on: leftIn === k }} onclick={() => (leftIn = k)}>{k === 'koelkast' ? 'Koelkast' : 'Vriezer'}</button>{/each}
+			</div>
+			<p class="sub" style="margin: 0">Goed t/m {fmtDate(addDaysISO(todayISO(), leftIn === 'vriezer' ? 90 : kitchen.prefs.fridge_days))}</p>
+		{/if}
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<div class="two">
 			<button class="btn" onclick={() => (cookStep = false)} disabled={busy}>Terug</button>
 			<button class="btn primary" onclick={cooked} disabled={busy}>{busy ? 'Bezig…' : 'Klopt, afboeken'}</button>
 		</div>
 	</div>
+{:else if making}
+	<RecipeForm initial={{ name: q.trim(), meal_type: meal }} onSaved={(r) => { making = false; choose(r.id); }} onCancel={() => (making = false)} />
 {:else}
 	<div class="stack">
+		{#if !dinner && !existing}
+			<div class="seg" role="radiogroup" aria-label="Soort">
+				{#each EXTRAS as m (m)}<button role="radio" aria-checked={meal === m} class={{ on: meal === m }} onclick={() => m !== meal && onMeal?.(m)}>{MEAL_NAMES[m]}</button>{/each}
+			</div>
+		{/if}
 		{#if existing?.skipped}
-			<div class="note warnnote askrow"><span>Stond gepland, maar is niet gekookt.</span><button class="btn link" onclick={() => act(() => kitchen.savePlan({ ...existing, skipped: false }))} disabled={busy}>Toch wel</button></div>
+			<div class="note warnnote askrow"><span>Stond gepland, maar is niet {dinner ? 'gekookt' : 'gemaakt'}.</span><button class="btn link" onclick={() => act(() => kitchen.savePlan({ ...existing, skipped: false }))} disabled={busy}>Toch wel</button></div>
 		{/if}
 		{#if dinner}
 		<div class="seg" role="radiogroup" aria-label="Wat eten jullie?">
@@ -291,12 +321,13 @@
 					{#each options as r (r.id)}
 						<li><button onclick={() => choose(r.id)}>
 							<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
-							<span class="sub" style="margin: 0">{[kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), r.prep_minutes ? `${r.prep_minutes} min` : null, dinner ? priceOf(r.id) : null, alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : kitchen.lastCooked(r.id) ? `laatst ${fmtDate(kitchen.lastCooked(r.id)!)}` : null].filter(Boolean).join(' · ')}</span>
+							<span class="sub" style="margin: 0">{[kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), r.prep_minutes ? `${r.prep_minutes} min` : null, priceOf(r.id), alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : kitchen.lastCooked(r.id) ? `laatst ${fmtDate(kitchen.lastCooked(r.id)!)}` : null].filter(Boolean).join(' · ')}</span>
 						</button></li>
 					{:else}
-						<li class="sub">{kitchen.recipes.length ? 'Niets gevonden.' : 'Nog geen gerechten. Voeg ze toe onder Gerechten.'}{!dinner && !q.trim() && kitchen.recipes.length ? ` Zet bij een gerecht de soort op ${MEAL_NAMES[meal]}, of zoek op naam.` : ''}</li>
+						<li class="sub">{q.trim() ? 'Niets gevonden.' : dinner ? 'Nog geen gerechten.' : `Nog geen recepten voor ${MEAL_NAMES[meal].toLowerCase()}. Maak er een, of zoek een ander gerecht op naam.`}</li>
 					{/each}
 				</ul>
+				<button class="btn" onclick={() => (making = true)}>+ Nieuw recept voor {MEAL_NAMES[meal].toLowerCase()}</button>
 			{:else}
 				<div class="chosen card">
 					<div>
@@ -406,11 +437,11 @@
 		{/if}
 		{#if kind === 'recept' && recipe && isPast}
 			{#if existing?.cooked_at}
-				<button class="btn" onclick={() => act(() => kitchen.undoCooked(existing!))} disabled={busy}>Gekookt ✓ · ongedaan maken</button>
+				<button class="btn" onclick={() => act(() => kitchen.undoCooked(existing!))} disabled={busy}>{dinner ? 'Gekookt' : 'Gemaakt'} ✓ · ongedaan maken</button>
 				<p class="sub" style="margin: 0">{existing.used?.length ? 'De ingrediënten gaan dan terug in je voorraad. Bewaarde restjes blijven staan.' : 'Er was niets afgeboekt, dus je voorraad verandert niet.'}</p>
 			{:else}
-				{#if date === todayISO()}<button class="btn" onclick={() => (cooking = true)} disabled={busy}>Start koken</button>{/if}
-				<button class="btn" onclick={() => (cookStep = true)} disabled={busy}>Gekookt: ingrediënten afboeken</button>
+				{#if date === todayISO()}<button class="btn" onclick={startCooking} disabled={busy}>{existing?.cooking_at ? 'Verder koken' : 'Start koken'}</button>{/if}
+				<button class="btn" onclick={() => (cookStep = true)} disabled={busy}>{dinner ? 'Gekookt' : 'Gemaakt'}: ingrediënten afboeken</button>
 			{/if}
 		{/if}
 		{#if canMove}<button class="btn" onclick={() => (moving = true)} disabled={busy}>Verplaatsen naar een andere dag</button>{/if}
@@ -418,9 +449,8 @@
 			<fieldset class="also">
 				<legend>Ook op deze dag</legend>
 				<div class="people">
-					{#each extras as { m, p } (m)}
-						<button class={{ on: !!p }} onclick={() => toMeal(m)} disabled={busy}>{p ? `${MEAL_NAMES[m]}: ${kitchen.recipe(p.recipe_id)?.name ?? 'gepland'}` : `+ ${MEAL_NAMES[m]}`}</button>
-					{/each}
+					{#each extras as p (p.id)}<button class="on" onclick={() => toMeal(p.meal, p.id)} disabled={busy}>{MEAL_NAMES[p.meal]}: {kitchen.recipe(p.recipe_id)?.name ?? 'gepland'}</button>{/each}
+					{#if !extras.length || date >= todayISO()}{#each EXTRAS as m (m)}<button onclick={() => toMeal(m)} disabled={busy}>+ {MEAL_NAMES[m]}</button>{/each}{/if}
 				</div>
 			</fieldset>
 		{/if}
@@ -435,6 +465,7 @@
 	.also { border-top: 1px solid var(--line); padding-top: 12px; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
+	.seg.half { grid-template-columns: 1fr 1fr; }
 	.seg button { min-height: 40px; border: none; border-radius: 9px; background: none; color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; }
 	.seg button.on { background: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .seg button.on { color: #0d1f16; } }

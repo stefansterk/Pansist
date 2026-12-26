@@ -101,7 +101,7 @@
 	</div>
 	<div class="three">
 		<div class="field">
-			<label for="rf-serv">Personen</label>
+			<label for="rf-serv">{mealType === 'bakken' ? 'Porties' : 'Personen'}</label>
 			<input id="rf-serv" class="input" type="number" inputmode="numeric" min="1" max="50" bind:value={servings} />
 		</div>
 		<div class="field">
@@ -141,6 +141,7 @@
 		{#if hasVariants}<p class="hint">Bij het plannen kies je welke variant het wordt. Of een gerecht vlees, vis of vegetarisch is, volgt dan uit die keuze.</p>{/if}
 	</fieldset>
 
+	{#if mealType === 'diner'}
 	<div class="three">
 		<div class="field">
 			<label for="rf-base">Basis</label>
@@ -152,6 +153,7 @@
 		</div>
 	</div>
 	<p class="hint">Voor afwisseling: Pansist stelt liever niet twee dagen achter elkaar dezelfde basis of hetzelfde eiwit voor.</p>
+	{/if}
 
 	<div class="field">
 		<label for="rf-steps">Bereiding</label>
@@ -172,7 +174,7 @@
 
 <style>
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-	.three { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	.three { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 	.ings { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 	legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 4px; }
 	.hint { font-size: 13px; color: var(--muted); margin: 0; }

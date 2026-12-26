@@ -4,7 +4,8 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
 	import { fmtDate, fmtEuro } from '#lib/format.js';
-	import { dietName } from '#lib/types.js';
+	import { dietName, MEAL_TYPES } from '#lib/types.js';
+	import { ALLERGENS } from '#lib/allergens.js';
 	import RecipeForm from './RecipeForm.svelte';
 	import Confirm from './Confirm.svelte';
 
@@ -25,6 +26,10 @@
 	// Voor hoeveel personen: standaard het hele huishouden, bij bakken het recept zelf.
 	// svelte-ignore state_referenced_locally
 	let persons = $state((kitchen.recipe(recipeId)?.meal_type ?? 'diner') === 'bakken' ? (kitchen.recipe(recipeId)?.servings ?? 1) : Math.max(1, kitchen.members.length));
+	const baking = $derived(r?.meal_type === 'bakken');
+	// Bakken gaat per keer: het hele recept.
+	const step = $derived(baking ? r?.servings || 1 : 1);
+	const contains = $derived(kitchen.allergensOf(recipeId));
 	const factor = $derived(persons / (r?.servings || 1));
 	const cost = $derived(kitchen.costPerPortion(recipeId));
 	const offerOf = (pid: string | null) => { const pr = pid ? pantry.pick(pid) : null; return pr?.is_offer ? (pantry.store(pr.store_id)?.name ?? 'winkel') : null; };
@@ -51,15 +56,16 @@
 {:else}
 	<div class="stack">
 		<div class="sub" style="margin: 0">
-			{[r.yield_label ? `levert ${r.yield_label}` : `${r.servings} ${r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), kitchen.costPerPortion(r.id) ? `${kitchen.costPerPortion(r.id)!.complete ? '' : '± '}${fmtEuro(kitchen.costPerPortion(r.id)!.cost)} p.p.` : null, kitchen.isWholegrain(r.id) ? 'volkoren' : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
+			{[r.yield_label ? `levert ${r.yield_label}` : `${r.servings} ${baking ? (r.servings === 1 ? 'portie' : 'porties') : r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), cost ? `${cost.complete ? '' : '± '}${baking ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}` : null, kitchen.isWholegrain(r.id) ? 'volkoren' : kitchen.canWholegrain(r.id) ? 'kan volkoren' : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
 		</div>
 		<div class="row3">
-			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}
+			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen{r.meal_type && r.meal_type !== 'diner' ? ` bij ${MEAL_TYPES.find((t) => t.id === r.meal_type)!.name.toLowerCase()}` : ''}</button>{/if}
 			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}>{r.favorite ? '★ Favoriet' : '☆ Favoriet'}</button>
 		</div>
 		{#if bad && (bad.allergy.length || bad.avoid.length)}
 			<p class="warn" role="note">{bad.allergy.length ? `Let op: bevat ${bad.allergy.join(', ')} (allergie)` : `Bevat ${bad.avoid.join(', ')}, dat eten jullie liever niet`}</p>
 		{/if}
+		{#if ings.length}<p class="sub" style="margin: 0">{contains.has.length ? `Bevat ${contains.has.map((a) => ALLERGENS.find((x) => x.id === a)?.name ?? a).join(', ')}${slots.length ? ' (standaardvariant)' : ''}.` : 'Geen allergenen bekend.'}{contains.unknown ? ` Bij ${contains.unknown} van de ${kitchen.ingredientsFor(r.id).length} ingrediënten is dit niet ingevuld.` : ''}</p>{/if}
 		{#if ns}
 			<div class="ns"><Nutri grade={ns.grade} approx={ns.approx} size="md" /><span class="sub" style="margin: 0">{ns.approx ? 'Schatting op basis van de ingrediënten met een Nutri-Score' : 'Gemiddelde Nutri-Score van de ingrediënten'}</span></div>
 		{/if}
@@ -74,12 +80,12 @@
 			<div class="inghead">
 				<h3>Ingrediënten</h3>
 				<div class="step">
-					<button onclick={() => (persons = Math.max(1, persons - 1))} disabled={persons <= 1} aria-label="Eén persoon minder">−</button>
-					<output>{persons} {(r.meal_type ?? 'diner') === 'bakken' ? (persons === 1 ? 'portie' : 'porties') : 'pers.'}</output>
-					<button onclick={() => (persons = Math.min(50, persons + 1))} aria-label="Eén persoon meer">+</button>
+					<button onclick={() => (persons = Math.max(step, persons - step))} disabled={persons <= step} aria-label={baking ? 'Eén keer minder' : 'Eén persoon minder'}>−</button>
+					<output>{baking ? `${Math.round(persons / step)}×` : `${persons} pers.`}</output>
+					<button onclick={() => (persons = Math.min(baking ? step * 10 : 50, persons + step))} aria-label={baking ? 'Eén keer meer' : 'Eén persoon meer'}>+</button>
 				</div>
 			</div>
-			{#if cost}<p class="sub" style="margin: 0 0 8px">{cost.complete ? '' : '± '}{fmtEuro(cost.cost * persons)} voor {persons} {persons === 1 ? 'persoon' : 'personen'}{cost.save * persons >= 0.1 ? `, met ${fmtEuro(cost.save * persons)} voordeel door aanbiedingen` : ''}</p>{/if}
+			{#if cost}<p class="sub" style="margin: 0 0 8px">{cost.complete ? '' : '± '}{fmtEuro(cost.cost * persons)} voor {baking ? `${Math.round(persons / step)}× ${kitchen.unitOf(r)}`.replace('× keer', '×') : `${persons} ${persons === 1 ? 'persoon' : 'personen'}`}{cost.save * persons >= 0.1 ? `, met ${fmtEuro(cost.save * persons)} voordeel door aanbiedingen` : ''}</p>{/if}
 			{#if ings.length === 0}<p class="sub">Nog geen ingrediënten.</p>{/if}
 			<ul class="ings">
 				{#each rows as { i, or, ok, hits } (i.id)}

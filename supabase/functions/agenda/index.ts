@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
     // Kookblok voor de kok: eindigt als het eten op tafel staat.
     const cooking = r.kind === "koken";
     const from = cooking ? dinner - (r.minutes ?? 30) : dinner;
-    const to = cooking ? dinner : dinner + 60;
+    const to = cooking ? dinner : dinner + (r.minutes ?? 60);
     const desc = [r.cooks ? `Kookt: ${r.cooks}` : "", r.guests ? `Gasten: ${r.guests}` : "", r.note ?? "", "Gepland in Pansist"].filter(Boolean).join("\n");
     lines.push(
       "BEGIN:VEVENT",

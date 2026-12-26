@@ -85,6 +85,14 @@
 		<div><div class="lbl">Etenstijd</div><div class="sub" style="margin: 0">Voor de agenda</div></div>
 		<input type="time" class="input time" value={p.dinner_time.slice(0, 5)} onchange={(e) => e.currentTarget.value && set({ dinner_time: e.currentTarget.value })} disabled={busy} />
 	</label>
+	<div class="row">
+		<div><div class="lbl">Eten duurt</div><div class="sub" style="margin: 0">Zo lang staat het in de agenda</div></div>
+		<div class="step">
+			<button class="btn" onclick={() => set({ dinner_minutes: Math.max(15, p.dinner_minutes - 15) })} disabled={busy} aria-label="Een kwartier korter eten">−</button>
+			<output>{p.dinner_minutes} min</output>
+			<button class="btn" onclick={() => set({ dinner_minutes: Math.min(300, p.dinner_minutes + 15) })} disabled={busy} aria-label="Een kwartier langer eten">+</button>
+		</div>
+	</div>
 </section>
 
 <section class="card stack" aria-labelledby="allergie">
@@ -122,7 +130,7 @@
 	.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 	.row:first-of-type { border-top: none; padding-top: 0; }
 	.lbl { font-weight: 600; }
-	.step { display: grid; grid-template-columns: 40px 44px 40px; align-items: center; gap: 4px; flex-shrink: 0; }
+	.step { display: grid; grid-template-columns: 40px minmax(44px, auto) 40px; align-items: center; gap: 4px; flex-shrink: 0; }
 	.step .btn { min-height: 38px; padding: 0; font-size: 18px; }
 	.step output { text-align: center; font-weight: 600; }
 	.wk { flex-wrap: wrap; }

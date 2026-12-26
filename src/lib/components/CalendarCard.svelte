@@ -10,11 +10,14 @@
 		if (auth.member) kitchen.load();
 	});
 	/** Wat er de komende week in mijn agenda komt: avondeten waar ik bij ben, en een kookblok als ik kook. */
-	const preview = $derived.by(() => {
+	const preview = $derived(events(7));
+	function events(days: number) {
 		const me = auth.member?.id ?? '';
 		const time = kitchen.prefs.dinner_time.slice(0, 5);
-		const out: { key: string; day: string; time: string; title: string; note: string }[] = [];
-		for (let i = 0; i < 7; i++) {
+		const out: { key: string; day: string; time: string; title: string; note: string; date: string; from: number; to: number }[] = [];
+		const [dh, dm] = time.split(':').map(Number);
+		const dinner = dh * 60 + dm;
+		for (let i = 0; i < days; i++) {
 			const d = addDaysISO(todayISO(), i);
 			const p = kitchen.plan(d);
 			if (!p || p.skipped || (p.kind !== 'recept' && p.kind !== 'restjes') || !kitchen.eatersOf(p).includes(me)) continue;
@@ -22,15 +25,29 @@
 			const name = r?.name ?? (p.note ? `Restjes: ${p.note}` : 'Restjes');
 			const day = new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric' });
 			if (cookBlock && r && p.cooks.includes(me)) {
-				const [h, m] = time.split(':').map(Number);
-				const t = h * 60 + m - (r.prep_minutes ?? 30);
-				out.push({ key: `${d}k`, day, time: `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, title: `Koken: ${name}`, note: '' });
+				const t = Math.max(0, dinner - (r.prep_minutes ?? 30));
+				out.push({ key: `${d}k`, day, time: `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, title: `Koken: ${name}`, note: '', date: d, from: t, to: dinner });
 			}
 			const cooks = p.cooks.map((id) => kitchen.member(id)?.name).filter(Boolean);
-			out.push({ key: d, day, time, title: `${MEAL_NAMES.diner}: ${name}`, note: cooks.length ? `${cooks.join(' en ')} ${cooks.length > 1 ? 'koken' : 'kookt'}` : '' });
+			out.push({ key: d, day, time, title: `${MEAL_NAMES.diner}: ${name}`, note: cooks.length ? `${cooks.join(' en ')} ${cooks.length > 1 ? 'koken' : 'kookt'}` : '', date: d, from: dinner, to: Math.min(1439, dinner + kitchen.prefs.dinner_minutes) });
 		}
 		return out;
-	});
+	}
+	/** Los bestand met de komende twee weken; dat werkt zichzelf niet bij. */
+	function saveFile() {
+		const list = events(14);
+		if (!list.length) return toast.show('De komende twee weken staat er niets gepland waar jij bij bent', 'warn');
+		const esc = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`);
+		const at = (d: string, m: number) => `${d.replace(/-/g, '')}T${String(Math.floor(m / 60)).padStart(2, '0')}${String(m % 60).padStart(2, '0')}00`;
+		const now = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+		// Tijden zonder tijdzone: de agenda leest ze als plaatselijke tijd.
+		const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pansist//Avondeten//NL', ...list.flatMap((e) => ['BEGIN:VEVENT', `UID:los-${e.key}@pansist`, `DTSTAMP:${now}`, `DTSTART:${at(e.date, e.from)}`, `DTEND:${at(e.date, e.to)}`, `SUMMARY:${esc(e.title)}`, ...(e.note ? [`DESCRIPTION:${esc(e.note)}`] : []), 'TRANSP:TRANSPARENT', 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+		a.download = 'pansist-avondeten.ics';
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+	}
 	import { toast } from '#lib/toast.svelte.js';
 
 	let token = $state<string | null>(null);
@@ -207,6 +224,8 @@
 			<p class="sub">Kopieer de link en voeg hem in je agenda-app toe als agenda via internet (abonneren via URL).</p>
 			<button class="btn" onclick={copy} disabled={busy}>{copied ? 'Link gekopieerd' : 'Link kopiëren'}</button>
 			<p class="sub">Agenda-apps verversen zo'n abonnement zelf, meestal een paar keer per dag. Google kan er tot een dag over doen.</p>
+			<button class="btn" onclick={saveFile}>Los bestand downloaden (.ics)</button>
+			<p class="sub">De komende twee weken, eenmalig. Verandert de planning, dan verandert je agenda niet mee.</p>
 		</details>
 		{#if token}
 			{#if cookBlock !== undefined}<label class="blk"><span><strong>Ook een kookblok</strong><br /><span class="sub">Kook jij? Dan komt ook de kooktijd in je agenda.</span></span><input type="checkbox" checked={cookBlock} disabled={busy} onchange={(e) => { const el = e.currentTarget; setCookBlock(el.checked).then(() => (el.checked = !!cookBlock)); }} /></label>{/if}

@@ -1,4 +1,5 @@
 import { lookupNutriScores } from './off';
+import { allocate, convert, whyNot } from './substitutes';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
@@ -133,8 +134,83 @@ class Pantry {
 	stockOf(pid: string) {
 		return this.batches.reduce((s, b) => (b.product_id === pid ? s + b.qty : s), 0);
 	}
+
+	// ---------- vervangers ----------
+
+	/** Voorraad die nog niet over datum is; dit telt voor de planning en de lijst. */
+	usableOf(pid: string) {
+		return this.batches.reduce((s, b) => (b.product_id === pid && (!b.expires_on || daysUntil(b.expires_on) >= 0) ? s + b.qty : s), 0);
+	}
+	/** Alle producten die aan dit product gekoppeld zijn. */
+	groupOf(p: Product): Product[] {
+		return p.group_id ? this.products.filter((x) => x.group_id === p.group_id && x.id !== p.id) : [];
+	}
+	/** Reden waarom een gekoppeld product niet vanzelf meetelt, of null. */
+	whyNot(want: Product, sub: Product) {
+		return whyNot(want, sub, kitchenPrefs.allergies);
+	}
+	/** Vervangers die vanzelf mee mogen tellen: passend dieet, geen allergie, en om te rekenen. */
+	subsFor(p: Product): Product[] {
+		return this.groupOf(p).filter((x) => !this.whyNot(p, x));
+	}
+	allocate(pid: string, qty: number, have: (id: string) => number = (id) => this.usableOf(id)) {
+		const p = this.product(pid);
+		if (!p) return { uses: [], short: qty };
+		return allocate(p, qty, this.subsFor(p), have, (id) => this.nextExpiry(id));
+	}
+	/** Of een hoeveelheid in huis is, eventueel met een vervanger. */
+	covered(pid: string, qty: number) {
+		return this.allocate(pid, qty).short === 0;
+	}
+	/** Voorraad van het product en zijn vervangers samen, in de eenheid van het product. */
+	totalOf(p: Product, have: (id: string) => number = (id) => this.usableOf(id)) {
+		return this.subsFor(p).reduce((s, x) => s + (convert(have(x.id), x, p) ?? 0), have(p.id));
+	}
+	bioVariant(p: Product) {
+		return this.products.find((x) => x.bio_of === p.id);
+	}
+	/** Welk product op de lijst komt: de bio-variant als het huishouden bio wil, anders het product zelf. */
+	buyChoice(p: Product): Product {
+		if (p.bio_of) return p.bio_pref === 'nee' ? (this.product(p.bio_of) ?? p) : p;
+		const bio = this.bioVariant(p);
+		return bio && this.wantsBio(p.id) && !this.whyNot(p, bio) ? bio : p;
+	}
+
+	/** Twee producten mogen elkaar vervangen. Zitten ze al in een groep, dan worden die groepen samengevoegd. */
+	async linkSubs(aId: string, bId: string, bio = false) {
+		this.hh();
+		const a = this.product(aId);
+		const b = this.product(bId);
+		if (!a || !b || a.id === b.id) return;
+		const gid = a.group_id ?? b.group_id ?? crypto.randomUUID();
+		const ids = [a, b, ...this.groupOf(a), ...this.groupOf(b)].filter((x) => x.group_id !== gid || !x.group_id).map((x) => x.id);
+		if (ids.length) {
+			const { error } = await supabase!.from('products').update({ group_id: gid }).in('id', ids);
+			if (error) throw error;
+			this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_id: gid } : x));
+		}
+		if (bio) await this.patchProduct(b.id, { bio_of: a.bio_of ?? a.id });
+	}
+	/** Haalt een product uit zijn groep; blijft er één over, dan vervalt de groep. */
+	async unlinkSub(id: string) {
+		this.hh();
+		const p = this.product(id);
+		if (!p) return;
+		const rest = this.groupOf(p);
+		const ids = rest.length <= 1 ? [id, ...rest.map((x) => x.id)] : [id];
+		const { error } = await supabase!.from('products').update({ group_id: null, bio_of: null }).in('id', ids);
+		if (error) throw error;
+		const kids = this.products.filter((x) => x.bio_of === id && !ids.includes(x.id)).map((x) => x.id);
+		if (kids.length) {
+			const { error: e2 } = await supabase!.from('products').update({ bio_of: null }).in('id', kids);
+			if (e2) throw e2;
+		}
+		this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_id: null, bio_of: null } : kids.includes(x.id) ? { ...x, bio_of: null } : x));
+	}
+
 	statusOf(p: Product): Status {
 		const q = this.stockOf(p.id);
+		if (p.min_qty > 0 && q < p.min_qty && this.subsFor(p).length && this.totalOf(p) + 1e-9 >= p.min_qty) return q > 0 ? 'ok' : 'leeg';
 		if (p.min_qty > 0 && q <= 0) return 'op';
 		if (p.min_qty > 0 && q < p.min_qty) return 'bijna';
 		return q > 0 ? 'ok' : 'leeg';
@@ -236,7 +312,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;
@@ -362,4 +438,4 @@ class Pantry {
 export const pantry = new Pantry();
 
 /** Huishoudkeuze voor biologisch; gezet door kitchen bij het laden van de instellingen (voorkomt een kringverwijzing). */
-export const kitchenPrefs: { bio_mode: 'niet' | 'vers' | 'altijd' } = $state({ bio_mode: 'niet' });
+export const kitchenPrefs: { bio_mode: 'niet' | 'vers' | 'altijd'; allergies: string[] } = $state({ bio_mode: 'niet', allergies: [] });

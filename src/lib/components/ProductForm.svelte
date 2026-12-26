@@ -7,7 +7,7 @@
 	import { canContribute } from '#lib/off.js';
 
 	type Draft = Partial<Product> & { name: string };
-	let { initial, isNew, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; offUnknown?: boolean; onSaved: (p: Product, share?: boolean) => void; onCancel: () => void } = $props();
+	let { initial, isNew, askStock = true, offUnknown = false, onSaved, onCancel }: { initial: Draft; isNew: boolean; askStock?: boolean; offUnknown?: boolean; onSaved: (p: Product, share?: boolean) => void; onCancel: () => void } = $props();
 	// svelte-ignore state_referenced_locally
 	let shareOff = $state(offUnknown);
 
@@ -89,7 +89,7 @@
 		</select>
 	</div>
 
-	{#if isNew}
+	{#if isNew && askStock}
 		<div class="field">
 			<label for="pf-start">Hoeveel heb je nu in huis?</label>
 			<div class="stepper">

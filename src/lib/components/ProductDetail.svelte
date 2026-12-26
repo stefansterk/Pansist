@@ -8,6 +8,7 @@
 	import ProductForm from './ProductForm.svelte';
 	import Confirm from './Confirm.svelte';
 	import StockPicker from './StockPicker.svelte';
+	import SubsCard from './SubsCard.svelte';
 	import PriceCard from './PriceCard.svelte';
 	import { toast } from '#lib/toast.svelte.js';
 
@@ -96,6 +97,8 @@
 				{/each}
 			</div>
 		{/if}
+
+		<SubsCard product={p} />
 
 		<PriceCard product={p} />
 

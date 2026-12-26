@@ -63,3 +63,7 @@ export function fmtDate(iso: string): string {
 }
 
 export const fmtEuro = (n: number) => n.toLocaleString('nl-NL', { style: 'currency', currency: 'EUR' });
+
+/** Naam om een product van een ander te onderscheiden: met merk als de namen gelijk zijn. */
+export const nameNextTo = (p: Pick<Product, 'name' | 'brand'>, other: Pick<Product, 'name'> | undefined) =>
+	other && p.brand && p.name.trim().toLowerCase() === other.name.trim().toLowerCase() ? `${p.name} (${p.brand})` : p.name;

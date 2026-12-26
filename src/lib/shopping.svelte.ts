@@ -1,6 +1,8 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
+import type { Product } from './types';
+import { convert } from './substitutes';
 import { pantry } from './pantry.svelte';
 import { kitchen } from './kitchen.svelte';
 import { addDaysISO, daysUntil, todayISO } from './format';
@@ -120,61 +122,76 @@ class Shopping {
 		// Besteld bij een bezorgwinkel maar nog niet bezorgd: telt mee vanaf de bezorgdag
 		const incoming = this.items.filter((i) => i.ordered_at && !i.checked_at && i.product_id);
 
-		// Behoefte per product per dag uit de planning
-		const perProduct = new Map<string, { date: string; qty: number; why: string }[]>();
+		// Wat er is of er al aankomt, per product. Vervangers tellen samen; zie pantry.allocate.
+		const avail = new Map<string, number>();
+		const have = (id: string) => avail.get(id) ?? 0;
+		const add = (id: string, q: number) => avail.set(id, have(id) + q);
+		for (const p of pantry.products) add(p.id, pantry.usableOf(p.id) + (pendingBuys.get(p.id) ?? 0));
+		for (const i of openManual) if (i.product_id) add(i.product_id, i.qty ?? pantry.product(i.product_id)?.pack ?? 0);
+		const arriving = incoming.map((i) => ({ id: i.product_id!, date: i.delivery_date ?? today, qty: i.qty ?? pantry.product(i.product_id!)?.pack ?? 0, used: false }));
+		const arrive = (upTo: string) => { for (const a of arriving) if (!a.used && a.date <= upTo) { add(a.id, a.qty); a.used = true; } };
+
+		// Behoefte per dag uit de planning, op volgorde van datum
+		const demand: { date: string; pid: string; qty: number; why: string }[] = [];
 		for (const plan of kitchen.plans) {
 			if (plan.meal !== 'diner' || plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.date < today || plan.date >= end) continue;
 			const r = kitchen.recipe(plan.recipe_id);
 			const wd = plan.date === today ? 'vandaag' : new Date(plan.date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
-			for (const n of kitchen.needs(plan.recipe_id, kitchen.portions(plan)).needs) {
-				const list = perProduct.get(n.product_id) ?? [];
-				list.push({ date: plan.date, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}` });
-				perProduct.set(n.product_id, list);
+			for (const n of kitchen.needs(plan.recipe_id, kitchen.portions(plan)).needs) demand.push({ date: plan.date, pid: n.product_id, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}` });
+		}
+		demand.sort((a, b) => a.date.localeCompare(b.date));
+
+		type Buy = { now: number; later: number; laterFrom: string | null; needBy: string | null; laterNeedBy: string | null; reasons: string[]; laterReasons: string[] };
+		const buys = new Map<string, Buy>();
+		const buy = (id: string) => {
+			if (!buys.has(id)) buys.set(id, { now: 0, later: 0, laterFrom: null, needBy: null, laterNeedBy: null, reasons: [], laterReasons: [] });
+			return buys.get(id)!;
+		};
+		for (const d of demand) {
+			const p = pantry.product(d.pid);
+			if (!p) continue;
+			arrive(d.date);
+			const { uses, short } = pantry.allocate(d.pid, d.qty, have);
+			for (const u of uses) add(u.product_id, -u.qty);
+			if (short <= 0) continue;
+			const c = pantry.buyChoice(p);
+			const qty = convert(short, p, c) ?? short;
+			const b = buy(c.id);
+			const shelf = pantry.shelfDays(c);
+			if (shelf && daysUntil(d.date) >= shelf) {
+				b.later += qty;
+				b.laterFrom ??= addDaysISO(d.date, -Math.min(2, shelf - 1));
+				b.laterNeedBy ??= d.date;
+				b.laterReasons.push(d.why);
+			} else {
+				b.now += qty;
+				b.needBy ??= d.date;
+				b.reasons.push(d.why);
 			}
+		}
+		arrive('9999-12-31');
+		// Minimale voorraad: een vervanger in huis telt ook, en twee gekoppelde producten vragen niet dubbel.
+		for (const p of pantry.products) {
+			if (!(p.min_qty > 0)) continue;
+			const total = pantry.totalOf(p, have);
+			if (total + 1e-9 >= p.min_qty) continue;
+			const c = pantry.buyChoice(p);
+			const qty = convert(p.min_qty - Math.max(0, total), p, c) ?? p.min_qty;
+			const b = buy(c.id);
+			b.now += qty;
+			b.needBy ??= today;
+			b.reasons.push(total <= 1e-9 ? 'op' : 'bijna op');
+			add(c.id, qty);
 		}
 
 		const out: Line[] = [];
 		for (const p of pantry.products) {
-			const manualQty = openManual.filter((i) => i.product_id === p.id).reduce((s, i) => s + (i.qty ?? p.pack), 0);
-			let running = pantry.stockOf(p.id) + manualQty + (pendingBuys.get(p.id) ?? 0);
-			const arriving = incoming.filter((i) => i.product_id === p.id).map((i) => ({ date: i.delivery_date ?? today, qty: i.qty ?? p.pack, used: false }));
-			const arrive = (upTo: string) => { for (const a of arriving) if (!a.used && a.date <= upTo) { running += a.qty; a.used = true; } };
-			let needBy: string | null = null;
-			let laterNeedBy: string | null = null;
-			const shelf = pantry.shelfDays(p);
-			let now = 0;
-			let later = 0;
-			let laterFrom: string | null = null;
-			const reasons: string[] = [];
-			const laterReasons: string[] = [];
-			for (const d of (perProduct.get(p.id) ?? []).sort((a, b) => a.date.localeCompare(b.date))) {
-				arrive(d.date);
-				if (running + 1e-9 >= d.qty) {
-					running -= d.qty;
-					continue;
-				}
-				const short = d.qty - Math.max(0, running);
-				running = 0;
-				if (shelf && daysUntil(d.date) >= shelf) {
-					later += short;
-					laterFrom = laterFrom ?? addDaysISO(d.date, -Math.min(2, shelf - 1));
-					laterNeedBy = laterNeedBy ?? d.date;
-					laterReasons.push(d.why);
-				} else {
-					now += short;
-					needBy = needBy ?? d.date;
-					reasons.push(d.why);
-				}
-			}
-			arrive('9999-12-31');
-			if (p.min_qty > 0 && running + 1e-9 < p.min_qty) {
-				now += p.min_qty - Math.max(0, running);
-				needBy = needBy ?? today;
-				reasons.push(running <= 0 ? 'op' : 'bijna op');
-			}
+			const b = buys.get(p.id);
+			if (!b) continue;
 			const round = (q: number) => Math.ceil(q / p.pack - 1e-9) * p.pack;
-			if (now > 1e-9) out.push({ key: `auto-${p.id}`, product_id: p.id, name: p.name, qty: round(now), unit: p.unit, store_id: p.store_id, category: p.category, reasons, later: null, needBy: needBy ?? today, manual: null });
-			if (later > 1e-9) out.push({ key: `later-${p.id}`, product_id: p.id, name: p.name, qty: round(later), unit: p.unit, store_id: p.store_id, category: p.category, reasons: laterReasons, later: laterFrom, needBy: laterNeedBy ?? today, manual: null });
+			const base = { product_id: p.id, name: p.name, unit: p.unit, store_id: p.store_id, category: p.category, manual: null };
+			if (b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}`, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? today });
+			if (b.later > 1e-9) out.push({ ...base, key: `later-${p.id}`, qty: round(b.later), reasons: b.laterReasons, later: b.laterFrom, needBy: b.laterNeedBy ?? today });
 		}
 		for (const i of openManual) {
 			const p = i.product_id ? pantry.product(i.product_id) : undefined;
@@ -320,6 +337,30 @@ class Shopping {
 		const l = { product_id: line.product_id!, qty, name: line.name, store_id: line.store_id };
 		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at });
 		return this.doBuy(l);
+	}
+
+	/**
+	 * Iets anders gekocht dan er op de lijst stond: koppelen als vervanger, in de voorraad zetten en afvinken.
+	 * Geeft terug waarom het niet meetelt voor het oorspronkelijke product, of null als het wel meetelt.
+	 */
+	async buyOther(line: Line, bought: Product, qty: number, bio: boolean): Promise<string | null> {
+		const household_id = this.hh();
+		if (!this.online) throw new Error('Hiervoor is internet nodig. Vink het product straks af als je weer verbinding hebt.');
+		const want = line.product_id ? pantry.product(line.product_id) : undefined;
+		if (want && want.id !== bought.id) await pantry.linkSubs(want.id, bought.id, bio);
+		if (line.manual) {
+			const id = line.manual.id;
+			const row = { product_id: bought.id, name: bought.name, qty, unit: bought.unit };
+			const { error } = await supabase!.from('shopping_items').update(row).eq('id', id).eq('household_id', household_id);
+			if (error) throw error;
+			this.items = this.items.map((x) => (x.id === id ? { ...x, ...row } : x));
+			await this.doCheckManual(id, bought.id, qty);
+		} else {
+			await this.doBuy({ product_id: bought.id, qty, name: bought.name, store_id: line.store_id });
+		}
+		const w = want && pantry.product(want.id);
+		const b = pantry.product(bought.id);
+		return w && b && w.id !== b.id ? pantry.whyNot(w, b) : null;
 	}
 
 	async uncheck(item: ShoppingItem, isPending: boolean) {

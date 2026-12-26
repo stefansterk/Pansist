@@ -80,7 +80,7 @@
 	const initial = (id: string) => (kitchen.member(id)?.name ?? '?').slice(0, 1).toUpperCase();
 	const fromStock = (r: Recipe) => {
 		const { needs } = kitchen.needs(r.id, r.servings);
-		return needs.filter((n) => pantry.stockOf(n.product_id) + 1e-9 >= n.qty).map((n) => pantry.product(n.product_id)?.name.toLowerCase()).filter(Boolean) as string[];
+		return needs.filter((n) => pantry.covered(n.product_id, n.qty)).map((n) => pantry.product(n.product_id)?.name.toLowerCase()).filter(Boolean) as string[];
 	};
 
 	function openDay(d: string) {

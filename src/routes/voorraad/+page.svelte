@@ -7,7 +7,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { CATEGORIES, type Product } from '#lib/types.js';
-	import { fmtStock, fmtQty, fmtDate, daysUntil } from '#lib/format.js';
+	import { fmtStock, fmtQty, fmtDate, daysUntil, nameNextTo } from '#lib/format.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
@@ -63,7 +63,7 @@
 		CATEGORIES.map((c) => ({ ...c, items: visible
 			.filter((p) => p.category === c.id)
 			.sort((a, b) => a.name.localeCompare(b.name, 'nl'))
-			.map((p) => ({ p, st: pantry.statusOf(p), stock: pantry.stockOf(p.id), exp: pantry.nextExpiry(p.id) })) })).filter((g) => g.items.length)
+			.map((p) => ({ p, st: pantry.statusOf(p), stock: pantry.stockOf(p.id), exp: pantry.nextExpiry(p.id), alt: pantry.stockOf(p.id) > 0 ? '' : pantry.subsFor(p).filter((x) => pantry.usableOf(x.id) > 0).map((x) => nameNextTo(x, p)).join(', ') })) })).filter((g) => g.items.length)
 	);
 
 	function open(p: Product) {
@@ -155,13 +155,15 @@
 			<section aria-labelledby={`g-${g.id}`}>
 				<h2 class="group" id={`g-${g.id}`}>{g.name}</h2>
 				<ul class="card list">
-					{#each g.items as { p, st, stock, exp } (p.id)}
+					{#each g.items as { p, st, stock, exp, alt } (p.id)}
 						<li>
 							<button class="main" onclick={() => open(p)}>
 								<span class="name">{p.name}</span>
 								<span class="meta">
 									<span class={['qty', st]}>{fmtStock(p, stock)}</span>
 									{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
+									{#if p.bio_of}<span class="badge bio">bio</span>{/if}
+									{#if alt}<span>wel {alt}</span>{/if}
 									{#if st === 'bijna'}<span class="badge bijna">bijna op</span>{/if}
 									{#if st === 'op'}<span class="badge op">op</span>{/if}
 									{#if exp && daysUntil(exp) <= 2}<span class={['badge', daysUntil(exp) < 0 ? 'op' : 'bijna']}>{daysUntil(exp) < 0 ? 'over datum' : `tot ${fmtDate(exp)}`}</span>{/if}
@@ -212,6 +214,7 @@
 	.qty.op, .qty.leeg { color: var(--muted); }
 	.badge { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
 	.badge.bijna { background: #fdf0d2; color: #8a5300; }
+	.badge.bio { background: #e3f1d8; color: #2f5c12; }
 	.badge.op { background: var(--danger-soft); color: var(--danger); }
 	@media (prefers-color-scheme: dark) { .badge.bijna { background: #3d3214; color: var(--yellow); } }
 	.quick { display: flex; gap: 6px; padding-right: 10px; }

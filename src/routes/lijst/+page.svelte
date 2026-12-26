@@ -1,4 +1,6 @@
 <script lang="ts">
+	import BoughtOther from '#lib/components/BoughtOther.svelte';
+	import Sheet from '#lib/components/Sheet.svelte';
 	import StoreDot from '#lib/components/StoreDot.svelte';
 	import { routes } from '#lib/route.svelte.js';
 	import type { Category } from '#lib/types.js';
@@ -124,14 +126,24 @@
 	}
 
 	let menuFor = $state<string>('');
-	const isBio = (l: Line) => !!l.product_id && pantry.wantsBio(l.product_id) && pantry.hasBioPrice(l.product_id);
+	// Bio kan een eigen product zijn (bio-variant) of alleen een bio-prijs bij hetzelfde product.
+	const isBio = (l: Line) => !!l.product_id && (!!pantry.product(l.product_id)?.bio_of || (pantry.wantsBio(l.product_id) && pantry.hasBioPrice(l.product_id)));
+	const bioPossible = (l: Line) => {
+		const p = l.product_id ? pantry.product(l.product_id) : undefined;
+		return !!p && !l.manual && (!!p.bio_of || !!pantry.bioVariant(p) || pantry.hasBioPrice(p.id));
+	};
+	let otherOpen = $state(false);
+	let otherLine = $state<Line | null>(null);
 	async function toggleBio(l: Line) {
 		menuFor = '';
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;
 		if (!p) return;
-		const want = !pantry.wantsBio(p.id);
-		await run(l.key, () => pantry.patchProduct(p.id, { bio_pref: want ? 'ja' : 'nee' }));
-		toast.show(want ? `${p.name} voortaan biologisch` : `${p.name} voortaan niet biologisch`);
+		const want = !isBio(l);
+		// Bij een bio-variant geldt de keuze voor het paar: het gewone product en de bio-variant.
+		const pair = [p, p.bio_of ? pantry.product(p.bio_of) : pantry.bioVariant(p)].filter((x) => !!x);
+		const name = (p.bio_of ? pantry.product(p.bio_of)?.name : p.name) ?? p.name;
+		await run(l.key, async () => { for (const x of pair) await pantry.patchProduct(x.id, { bio_pref: want ? 'ja' : 'nee' }); });
+		toast.show(want ? `${name} voortaan biologisch` : `${name} voortaan niet biologisch`);
 	}
 	async function moveStore(l: Line, sid: string | null) {
 		menuFor = '';
@@ -263,7 +275,8 @@
 								{/each}
 								<button class={{ on: !l.store_id }} onclick={() => moveStore(l, null)}>Geen</button>
 								{#if l.manual}<button class="rm" onclick={() => { menuFor = ''; run(l.key, () => shopping.removeManual(l.manual!.id)); }}>Van de lijst halen</button>{/if}
-								{#if l.product_id && pantry.hasBioPrice(l.product_id)}<button onclick={() => toggleBio(l)}>{pantry.wantsBio(l.product_id) ? 'Niet bio' : 'Bio'}</button>{/if}
+								<button onclick={() => { menuFor = ''; otherLine = l; otherOpen = true; }}>Iets anders gekocht</button>
+								{#if bioPossible(l)}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet bio' : 'Bio'}</button>{/if}
 								{#if !l.manual && l.product_id}<a class="rm" href={resolve('/voorraad')}>Minimum aanpassen bij Voorraad</a>{/if}
 							</li>
 						{/if}
@@ -344,6 +357,12 @@
 </main>
 
 <Confirm bind:open={deliverOpen} title="Bestelling bezorgd?" text={`Alles van ${deliverLabel} gaat nu in je voorraad. Ontbrak er iets? Haal dat dan eerst uit het mandje.`} confirmLabel="Ja, in voorraad zetten" onConfirm={() => shopping.delivered(deliverItems)} />
+
+<Sheet bind:open={otherOpen} title="Iets anders gekocht">
+	{#if otherOpen && otherLine}
+		{#key otherLine.key}<BoughtOther line={otherLine} onDone={(m, warn) => { otherOpen = false; toast.show(m, warn ? 'warn' : 'ok', warn ? 8000 : 4000); }} />{/key}
+	{/if}
+</Sheet>
 
 <style>
 	.offline { background: var(--yellow); color: #13251d; border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; }

@@ -1,3 +1,4 @@
+import { convert } from './substitutes';
 import { average, gradeOf, type Grade } from './nutri';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
@@ -57,6 +58,7 @@ class Kitchen {
 		this.members = m.data as HouseholdMember[];
 		this.settings = (st.data as HouseholdSettings | null) ?? null;
 		kitchenPrefs.bio_mode = this.settings?.bio_mode ?? 'niet';
+		kitchenPrefs.allergies = this.settings?.allergies ?? [];
 		this.leftovers = (lo.data as Leftover[] | null) ?? [];
 		this.loaded = true;
 		this.snapshot();
@@ -160,7 +162,7 @@ class Kitchen {
 	checkDays(dates: string[]): Map<string, DayCheck> {
 		const today = todayISO();
 		const left = new Map<string, number>();
-		const stock = (pid: string) => (left.has(pid) ? left.get(pid)! : pantry.stockOf(pid));
+		const stock = (pid: string) => (left.has(pid) ? left.get(pid)! : pantry.usableOf(pid));
 		const out = new Map<string, DayCheck>();
 		const all = this.plans
 			.filter((p) => p.meal === 'diner' && p.kind === 'recept' && p.recipe_id && !p.cooked_at && p.date >= today)
@@ -169,9 +171,9 @@ class Kitchen {
 			const { needs, unknown } = this.needs(p.recipe_id!, this.portions(p));
 			const missing: DayCheck['missing'] = [];
 			for (const n of needs) {
-				const have = stock(n.product_id);
-				if (have + 1e-9 < n.qty) missing.push({ product_id: n.product_id, short: n.qty - Math.max(0, have) });
-				left.set(n.product_id, have - n.qty);
+				const { uses, short } = pantry.allocate(n.product_id, n.qty, stock);
+				for (const u of uses) left.set(u.product_id, stock(u.product_id) - u.qty);
+				if (short > 0) missing.push({ product_id: n.product_id, short });
 			}
 			if (dates.includes(p.date)) out.set(p.date, { date: p.date, missing, unknown });
 		}
@@ -182,7 +184,7 @@ class Kitchen {
 		const r = this.recipe(rid);
 		if (!r) return { have: 0, total: 0 };
 		const { needs } = this.needs(rid, r.servings);
-		return { have: needs.filter((n) => pantry.stockOf(n.product_id) + 1e-9 >= n.qty).length, total: needs.length };
+		return { have: needs.filter((n) => pantry.covered(n.product_id, n.qty)).length, total: needs.length };
 	}
 	/** Geschatte kosten per portie op basis van bekende prijzen. */
 	costPerPortion(rid: string): { cost: number; complete: boolean } | null {
@@ -192,7 +194,10 @@ class Kitchen {
 		let cost = 0;
 		let known = 0;
 		for (const n of needs) {
-			const c = pantry.costOf(n.product_id, n.qty);
+			// Rekenen met wat er op de lijst zou komen: de bio-variant als het huishouden bio wil.
+			const p = pantry.product(n.product_id);
+			const b = p ? pantry.buyChoice(p) : undefined;
+			const c = (p && b && b.id !== p.id ? pantry.costOf(b.id, convert(n.qty, p, b) ?? 0) : null) ?? pantry.costOf(n.product_id, n.qty);
 			if (c !== null) { cost += c; known++; }
 		}
 		if (known === 0) return null;
@@ -245,7 +250,10 @@ class Kitchen {
 		const today = todayISO();
 		for (const p of this.plans) {
 			if (p.kind !== 'recept' || !p.recipe_id || p.cooked_at || p.date < today || p.date > addDaysISO(today, 2)) continue;
-			for (const n of this.needs(p.recipe_id, this.portions(p)).needs) planned.add(n.product_id);
+			for (const n of this.needs(p.recipe_id, this.portions(p)).needs) {
+				planned.add(n.product_id);
+				for (const u of pantry.allocate(n.product_id, n.qty).uses) planned.add(u.product_id);
+			}
 		}
 		const out: { product_id: string; expires: string }[] = [];
 		for (const prod of pantry.products) {
@@ -274,13 +282,16 @@ class Kitchen {
 		// Wat er in huis is
 		const { needs } = this.needs(r.id, r.servings);
 		if (needs.length) {
-			const have = needs.filter((n) => pantry.stockOf(n.product_id) + 1e-9 >= n.qty).length;
+			const have = needs.filter((n) => pantry.covered(n.product_id, n.qty)).length;
 			s += (have / needs.length) * 4;
 			if (have === needs.length) reasons.push('alles in huis');
 		}
 		// Eerst opmaken wat over datum gaat
 		const expiring = this.useFirst().map((x) => x.product_id);
-		const uses = needs.filter((n) => expiring.includes(n.product_id)).map((n) => pantry.product(n.product_id)?.name).filter(Boolean);
+		const uses = needs
+			.map((n) => pantry.product(n.product_id))
+			.map((p) => p && [p, ...pantry.subsFor(p)].find((x) => expiring.includes(x.id))?.name)
+			.filter(Boolean);
 		if (uses.length) { s += 6 * uses.length; reasons.push(`gebruikt ${uses.join(', ')}`); }
 		// Vega-doel voor de week van deze dag
 		const d = this.dietOf(r);
@@ -337,6 +348,7 @@ class Kitchen {
 		if (error) throw error;
 		this.settings = data as HouseholdSettings;
 		kitchenPrefs.bio_mode = this.settings.bio_mode ?? 'niet';
+		kitchenPrefs.allergies = this.settings.allergies ?? [];
 	}
 
 	// ---------- wijzigen ----------
@@ -415,9 +427,21 @@ class Kitchen {
 		this.plans = this.plans.filter((p) => p.id !== id);
 	}
 
+	/** Wat er bij het koken echt van de voorraad af gaat, inclusief vervangers. */
+	deduction(needs: Need[]) {
+		const left = new Map<string, number>();
+		const have = (id: string) => left.get(id) ?? pantry.stockOf(id);
+		return needs.map((n) => {
+			const { uses, short } = pantry.allocate(n.product_id, n.qty, have);
+			for (const u of uses) left.set(u.product_id, have(u.product_id) - u.qty);
+			return { product_id: n.product_id, uses, short: short > 0 };
+		});
+	}
+
 	/** Gekookt: haalt de ingrediënten van de voorraad af en markeert de dag. */
 	async markCooked(p: MealPlan, deduct: Need[]) {
-		for (const n of deduct) await pantry.use(n.product_id, Math.min(n.qty, pantry.stockOf(n.product_id)));
+		for (const n of this.deduction(deduct))
+			for (const u of n.uses) await pantry.use(u.product_id, Math.min(u.qty, pantry.stockOf(u.product_id)));
 		await this.savePlan({ ...p, cooked_at: new Date().toISOString() });
 	}
 

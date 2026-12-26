@@ -25,6 +25,10 @@ export type Product = {
 	off_code: string | null;
 	nutriscore: 'a' | 'b' | 'c' | 'd' | 'e' | 'onbekend' | null;
 	bio_pref?: 'auto' | 'ja' | 'nee';
+	/** Producten met dezelfde group_id mogen elkaar vervangen. */
+	group_id?: string | null;
+	/** Biologische variant van dit (gewone) product. */
+	bio_of?: string | null;
 	updated_at: string;
 };
 

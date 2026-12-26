@@ -21,8 +21,8 @@
 		const p = pantry.product(i.product_id);
 		if (!p) return null;
 		const need = inProductUnit(i.qty, i.unit, p);
-		if (need === null) return pantry.stockOf(p.id) > 0;
-		return pantry.stockOf(p.id) + 1e-9 >= need;
+		if (need === null) return [p, ...pantry.subsFor(p)].some((x) => pantry.usableOf(x.id) > 0);
+		return pantry.covered(p.id, need);
 	}
 	const stepsList = $derived((r?.steps ?? '').split('\n').map((s) => s.trim()).filter(Boolean));
 	const last = $derived(kitchen.lastCooked(recipeId));

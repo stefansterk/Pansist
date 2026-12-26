@@ -2,7 +2,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
-	import { fmtAmount, todayISO } from '#lib/format.js';
+	import { nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
 	import { dietName, type MealKind, type MealPlan } from '#lib/types.js';
 
 	let { date, presetRecipe = null, onDone }: { date: string; presetRecipe?: string | null; onDone: () => void } = $props();
@@ -44,8 +44,10 @@
 	const needs = $derived(recipeId ? kitchen.needs(recipeId, portions) : { needs: [], unknown: [] });
 	const isPast = $derived(date <= todayISO());
 	const allIds = $derived(kitchen.members.map((m) => m.id));
-	const short = $derived(needs.needs.filter((n) => pantry.stockOf(n.product_id) + 1e-9 < n.qty));
-	const deductRows = $derived(needs.needs.map((n) => ({ n, p: pantry.product(n.product_id) })).filter((x) => x.p));
+	const short = $derived(needs.needs.filter((n) => !pantry.covered(n.product_id, n.qty)));
+	const deductRows = $derived(
+		kitchen.deduction(needs.needs).map((n) => ({ ...n, p: pantry.product(n.product_id), uses: n.uses.map((u) => ({ u, q: pantry.product(u.product_id)! })) }))
+	);
 
 	const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
@@ -108,8 +110,12 @@
 	<div class="stack">
 		<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{portions} {portions === 1 ? 'persoon' : 'personen'}</strong>:</p>
 		<ul class="card plain">
-			{#each deductRows as { n, p } (n.product_id)}
-				{#if p}<li><span>{p.name}</span><span class="sub">{fmtAmount(p, Math.min(n.qty, pantry.stockOf(p.id)))}{pantry.stockOf(p.id) + 1e-9 < n.qty ? ' (alles wat er was)' : ''}</span></li>{/if}
+			{#each deductRows as { product_id, p, uses, short } (product_id)}
+				{#each uses as { u, q } (u.product_id)}
+					<li><span>{q.id !== p?.id ? nameNextTo(q, p) : q.name}{#if q.id !== p?.id}<br /><span class="sub" style="margin: 0">in plaats van {p ? nameNextTo(p, q) : ''}</span>{/if}</span><span class="sub">{fmtAmount(q, u.qty)}{short ? ' (alles wat er was)' : ''}</span></li>
+				{:else}
+					<li><span>{p?.name}</span><span class="sub">niet in huis</span></li>
+				{/each}
 			{:else}
 				<li class="sub">Geen gekoppelde ingrediënten; de voorraad blijft zoals hij is.</li>
 			{/each}

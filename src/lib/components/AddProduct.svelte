@@ -11,7 +11,7 @@
 	import Scanner from './Scanner.svelte';
 
 	/** onOpen: bestaand product openen; onDone: nieuw product opgeslagen */
-	let { onOpen, onDone }: { onOpen: (p: Product) => void; onDone: (p: Product) => void } = $props();
+	let { onOpen, onDone, askStock = true }: { onOpen: (p: Product) => void; onDone: (p: Product) => void; askStock?: boolean } = $props();
 
 	let mode = $state<'search' | 'scan' | 'form' | 'photos'>('search');
 	let savedProduct = $state<Product | null>(null);
@@ -114,7 +114,7 @@
 {:else if mode === 'form'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
 	{#key draft}
-		<ProductForm initial={draft} isNew {offUnknown} onSaved={saved} onCancel={() => (mode = 'search')} />
+		<ProductForm initial={draft} isNew {offUnknown} {askStock} onSaved={saved} onCancel={() => (mode = 'search')} />
 	{/key}
 {:else}
 	<div class="stack">

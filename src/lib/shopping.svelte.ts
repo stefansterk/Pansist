@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
-import type { Product, Store } from './types';
+import type { DeliveryPlan, Product, Store } from './types';
 import { convert } from './substitutes';
 import { pantry } from './pantry.svelte';
 import { kitchen } from './kitchen.svelte';
@@ -57,9 +57,16 @@ export type Line = {
 	manual: ShoppingItem | null;
 	over?: number; // wat er van een vers product overblijft na het koken
 	bio?: boolean; // minstens één gerecht vraagt dit biologisch
+	plan?: boolean; // gaat mee met een geplande bezorging, maar heeft een andere vaste winkel
+	/** Tijdens een ronde blijft de lijst staan: niet meer nodig, of minder dan bij het begin. */
+	state?: 'weg' | 'minder';
+	less?: number; // zoveel is er nog nodig bij 'minder'
 };
 
-export type DeliveryAlert = { store: Store; kind: 'deadline' | 'bezorgd'; date: string; deadline?: Date; open: number; basket: number };
+/** Een bezorging waar producten van andere winkels mee mogen. */
+type Route = { store: string; date: string; has: (p: Product) => boolean };
+
+export type DeliveryAlert = { store: Store; kind: 'deadline' | 'bezorgd' | 'voorbij'; date: string; deadline?: Date; open: number; basket: number };
 
 type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; at: string };
 
@@ -145,6 +152,10 @@ class Shopping {
 
 	/** Alle open regels: wat de weekplanning en de minimale voorraad vragen, plus handmatige items. */
 	get lines(): Line[] {
+		return this.freeze(this.compute());
+	}
+
+	private compute(extra?: Route): Line[] {
 		const today = todayISO();
 		const end = addDaysISO(today, kitchen.prefs.horizon_days);
 		const pendingBuys = new Map<string, number>();
@@ -173,9 +184,22 @@ class Shopping {
 		}
 		demand.sort((a, b) => a.date.localeCompare(b.date));
 
+		// Geplande bezorgingen: wat mee mag en vanaf de bezorgdag nodig is, gaat naar die winkel.
+		const routes = [...this.activePlans.filter((x) => x.st.id !== extra?.store).map(({ st, plan }): Route => ({ store: st.id, date: plan.date, has: (p) => plan.picks.includes(p.id) && this.canBring(st, p) })), ...(extra ? [extra] : [])].sort((a, b) => a.date.localeCompare(b.date));
+		const routeFor = (p: Product, d: string) => routes.find((r) => r.date <= d && r.has(p));
+		// Blijft er van een houdbaar product al genoeg over uit de gewone winkel, dan hoeft dat deel niet mee.
+		const spare = (p: Product, q: number) => {
+			const b = buys.get(`${p.id}|`);
+			if (!b || pantry.shelfDays(p)) return 0;
+			const take = Math.min(q, Math.ceil(b.now / p.pack - 1e-9) * p.pack - b.now);
+			b.now += take;
+			return take;
+		};
+
 		type Buy = { now: number; later: number; laterFrom: string | null; needBy: string | null; laterNeedBy: string | null; due: string | null; bio: boolean; reasons: string[]; laterReasons: string[] };
 		const buys = new Map<string, Buy>();
-		const buy = (id: string) => {
+		const buy = (pid: string, store = '') => {
+			const id = `${pid}|${store}`;
 			if (!buys.has(id)) buys.set(id, { now: 0, later: 0, laterFrom: null, needBy: null, laterNeedBy: null, due: null, bio: false, reasons: [], laterReasons: [] });
 			return buys.get(id)!;
 		};
@@ -187,11 +211,15 @@ class Shopping {
 			for (const u of uses) add(u.product_id, -u.qty);
 			if (short <= 0) continue;
 			const c = pantry.buyChoice(p, d.bio);
-			const qty = convert(short, p, c) ?? short;
-			const b = buy(c.id);
-			b.bio ||= pantry.wantsBio(c.id, d.bio);
+			let qty = convert(short, p, c) ?? short;
 			const shelf = pantry.shelfDays(c);
-			if (shelf && daysUntil(d.date) >= shelf) {
+			let route = routeFor(c, d.date);
+			// Ook na de bezorging nog te vroeg gekocht? Dan blijft het later kopen bij de gewone winkel.
+			if (route && shelf && daysUntil(d.date) - daysUntil(route.date) >= shelf) route = undefined;
+			if (route && (qty -= spare(c, qty)) <= 1e-9) continue;
+			const b = buy(c.id, route?.store);
+			b.bio ||= pantry.wantsBio(c.id, d.bio);
+			if (shelf && !route && daysUntil(d.date) >= shelf) {
 				b.later += qty;
 				b.laterFrom ??= addDaysISO(d.date, -Math.min(2, shelf - 1));
 				b.laterNeedBy ??= d.date;
@@ -211,7 +239,7 @@ class Shopping {
 			if (total + 1e-9 >= p.min_qty) continue;
 			const c = pantry.buyChoice(p);
 			const qty = convert(p.min_qty - Math.max(0, total), p, c) ?? p.min_qty;
-			const b = buy(c.id);
+			const b = buy(c.id, routeFor(c, '9999-12-31')?.store);
 			b.now += qty;
 			b.bio ||= pantry.wantsBio(c.id);
 			b.needBy ??= today;
@@ -221,12 +249,16 @@ class Shopping {
 
 		const out: Line[] = [];
 		for (const p of pantry.products) {
-			const b = buys.get(p.id);
-			if (!b) continue;
 			const round = (q: number) => Math.ceil(q / p.pack - 1e-9) * p.pack;
-			const base = { product_id: p.id, name: p.name, unit: p.unit, store_id: p.store_id, category: p.category, manual: null, bio: b.bio };
-			if (b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}`, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? today, due: b.due, over: b.due && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 ? round(b.now) - b.now : 0 });
-			if (b.later > 1e-9) out.push({ ...base, key: `later-${p.id}`, qty: round(b.later), reasons: b.laterReasons, later: b.laterFrom, needBy: b.laterNeedBy ?? today, due: null });
+			const base = { product_id: p.id, name: p.name, unit: p.unit, store_id: p.store_id, category: p.category, manual: null, };
+			for (const r of routes) {
+				const b = buys.get(`${p.id}|${r.store}`);
+				if (b && b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}-${r.store}`, store_id: r.store, plan: true, bio: b.bio, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? r.date, due: b.due });
+			}
+			const b = buys.get(`${p.id}|`);
+			if (!b) continue;
+			if (b.now > 1e-9) out.push({ ...base, bio: b.bio, key: `auto-${p.id}`, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? today, due: b.due, over: b.due && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 ? round(b.now) - b.now : 0 });
+			if (b.later > 1e-9) out.push({ ...base, bio: b.bio, key: `later-${p.id}`, qty: round(b.later), reasons: b.laterReasons, later: b.laterFrom, needBy: b.laterNeedBy ?? today, due: null });
 		}
 		// Zelf op de lijst gezet, maar wel nodig voor een gepland gerecht: vanaf welke dag?
 		const dueOf = (pid: string) => {
@@ -241,7 +273,111 @@ class Shopping {
 		return out;
 	}
 
+	/** Tijdens een ronde blijft de lijst van die winkel staan: niets verdwijnt en geen aantal gaat vanzelf omlaag. */
+	private freeze(lines: Line[]): Line[] {
+		let out = lines;
+		for (const t of this.openTrips) {
+			for (const [id, was] of Object.entries(t.snapshot)) {
+				const p = pantry.product(id);
+				if (!p || was.q === null) continue;
+				const rest = was.q - this.boughtQty(t, id);
+				const cur = out.filter((l) => !l.later && l.store_id === t.store_id && lineId(l) === id);
+				const sum = cur.reduce((s, l) => s + (l.qty ?? 0), 0);
+				if (rest <= 1e-9 || sum >= rest - 1e-9) continue;
+				const auto = cur.find((l) => !l.manual);
+				if (auto) out = out.map((l) => (l === auto ? { ...l, qty: l.qty! + rest - sum, state: 'minder', less: l.qty! } : l));
+				else if (!cur.length) out = [...out, { key: `auto-${id}`, product_id: id, name: p.name, qty: rest, unit: p.unit, store_id: t.store_id, category: p.category, reasons: [], later: null, needBy: todayISO(), due: null, manual: null, state: 'weg' }];
+			}
+		}
+		return out;
+	}
+	/** Al gekocht in deze ronde, ook wat nog op internet wacht. */
+	private boughtQty(t: Trip, pid: string): number {
+		const waiting = new Set(this.pending.filter((p) => p.kind === 'check').map((p) => p.itemId));
+		const got = [...this.boughtIn(t), ...this.items.filter((i) => !i.checked_at && i.store_id === t.store_id && waiting.has(i.id))].filter((i) => i.product_id === pid);
+		return got.reduce((s, i) => s + (i.qty ?? pantry.product(pid)?.pack ?? 0), 0) + this.pending.reduce((s, p) => s + (p.kind === 'buy' && p.line?.product_id === pid && p.line.store_id === t.store_id ? p.line.qty : 0), 0);
+	}
+	/** Na een eigen keuze tijdens een ronde: de lijst volgt voor dit product weer wat er nu nodig is. */
+	async accept(storeId: string | null, productId: string | null) {
+		const t = this.tripAt(storeId);
+		if (!t || !productId) return;
+		const need = this.compute().filter((l) => !l.later && l.store_id === storeId && lineId(l) === productId).reduce((s, l) => s + (l.qty ?? 0), 0);
+		const snapshot = { ...t.snapshot };
+		if (need > 1e-9) snapshot[productId] = { q: need + this.boughtQty(t, productId), n: pantry.product(productId)?.name ?? '' };
+		else delete snapshot[productId];
+		await this.patchTrip(t, { snapshot });
+	}
+	/** Niet meer (zoveel) nodig, maar toch laten staan: dan is het een eigen keuze en blijft het ook na de ronde. */
+	keep(line: Line) {
+		return this.addManual(line.name, line.product_id, line.qty, line.store_id);
+	}
+
 	// ---------- bezorgwinkels ----------
+
+	/** Kan dit product mee? Niet als het al een bezorgwinkel als vaste winkel heeft, of als de winkel het niet levert. */
+	private canBring(st: Store, p: Product) {
+		return p.store_id !== st.id && pantry.store(p.store_id)?.kind !== 'bezorg' && (!st.delivers || st.delivers.includes(p.category));
+	}
+	/** De planning van deze winkel, zolang je nog kunt bestellen. */
+	planOf(st: Store): DeliveryPlan | null {
+		return st.kind === 'bezorg' && st.delivery_plan && this.nextDelivery(st.id)?.date === st.delivery_plan.date ? st.delivery_plan : null;
+	}
+	private get activePlans() {
+		return pantry.stores.flatMap((st) => { const plan = this.planOf(st); return plan ? [{ st, plan }] : []; });
+	}
+	/** Producten van andere winkels die met deze bezorging mee kunnen. Er verandert nog niets. */
+	candidates(st: Store, date: string): Line[] {
+		const taken = new Set(this.activePlans.filter((x) => x.st.id !== st.id).flatMap((x) => x.plan.picks));
+		return this.compute({ store: st.id, date, has: (p) => !taken.has(p.id) && this.canBring(st, p) })
+			.filter((l) => l.plan && l.store_id === st.id)
+			.sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+	}
+	/** Kan mee, maar daar is nog niet over beslist. */
+	undecided(st: Store): Line[] {
+		const plan = this.planOf(st);
+		return plan ? this.candidates(st, plan.date).filter((l) => !plan.picks.includes(l.product_id!) && !plan.skips.includes(l.product_id!)) : [];
+	}
+	/** Wat al bij deze winkel hoort en op tijd komt. */
+	fixedFor(st: Store, date: string): Line[] {
+		return this.compute().filter((l) => l.store_id === st.id && !l.plan && !l.later && !(l.due && l.due < date));
+	}
+	basketOf(storeId: string, date: string) {
+		return this.items.filter((i) => i.store_id === storeId && i.ordered_at && !i.checked_at && i.delivery_date === date);
+	}
+	/** Bezorging vastleggen. Geeft terug hoeveel er in het mandje meeverhuist naar een andere dag. */
+	async planDelivery(st: Store, date: string, picks: string[], skips: string[]): Promise<number> {
+		const old = this.planOf(st);
+		const moved = await this.chooseDelivery(st, date);
+		// Eerdere keuzes voor producten die nu even niet nodig zijn, blijven gelden.
+		const rest = (ids: string[] | undefined) => (ids ?? []).filter((x) => !picks.includes(x) && !skips.includes(x) && pantry.product(x));
+		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: date, delivery_plan: { date, picks: [...picks, ...rest(old?.picks)], skips: [...skips, ...rest(old?.skips)] } });
+		return moved;
+	}
+	/** Eén product toch zelf halen. */
+	async skipPick(l: Line) {
+		const st = pantry.store(l.store_id);
+		const plan = st && this.planOf(st);
+		if (!st || !plan || !l.product_id) return;
+		await pantry.saveStore({ id: st.id, name: st.name, delivery_plan: { ...plan, picks: plan.picks.filter((x) => x !== l.product_id), skips: [...plan.skips, l.product_id] } });
+	}
+	/** Bezorging annuleren: ook wat al in het mandje zat, komt terug op de lijst. */
+	async cancelDelivery(st: Store, date: string) {
+		this.hh();
+		for (const i of this.basketOf(st.id, date)) await this.unorder(i);
+		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: null, delivery_plan: null });
+	}
+	/** De deadline is voorbij en niet alles is als besteld afgevinkt. */
+	missedOf(st: Store): { store: Store; date: string; lines: Line[] } | null {
+		const plan = st.kind === 'bezorg' ? st.delivery_plan : null;
+		if (!plan || plan.date < addDaysISO(todayISO(), -2) || this.deliveryOptions(st).some((o) => o.date === plan.date)) return null;
+		const lines = this.compute({ store: st.id, date: plan.date, has: (p) => plan.picks.includes(p.id) && this.canBring(st, p) }).filter((l) => l.store_id === st.id && !l.later && !(l.due && l.due < plan.date));
+		return lines.length ? { store: st, date: plan.date, lines } : null;
+	}
+	/** Antwoord op 'toch besteld?': wat besteld is komt eraan, de rest blijft bij de gewone winkel. */
+	async settleMissed(st: Store, date: string, ordered: Line[]) {
+		for (const l of ordered) await this.order(l, st.id, date);
+		await pantry.saveStore({ id: st.id, name: st.name, delivery_plan: null });
+	}
 
 	/** Eerstvolgende bezorgmoment waarvoor je nog kunt bestellen. */
 	nextDelivery(storeId: string | null): { date: string; deadline: Date } | null {
@@ -264,7 +400,7 @@ class Shopping {
 		this.hh();
 		const cur = this.nextDelivery(st.id);
 		if (!cur || cur.date === date) return 0;
-		const ids = this.items.filter((i) => i.store_id === st.id && i.ordered_at && !i.checked_at && i.delivery_date === cur.date).map((i) => i.id);
+		const ids = this.basketOf(st.id, cur.date).map((i) => i.id);
 		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: date });
 		if (ids.length) {
 			const { error } = await supabase!.from('shopping_items').update({ delivery_date: date }).in('id', ids);
@@ -280,7 +416,9 @@ class Shopping {
 		for (const st of pantry.stores.filter((s) => s.kind === 'bezorg')) {
 			const d = this.nextDelivery(st.id);
 			const open = d ? lines.filter((l) => l.store_id === st.id && !l.later && !(l.due && l.due < d.date)).length : 0;
-			const basket = d ? this.items.filter((i) => i.store_id === st.id && i.ordered_at && !i.checked_at && i.delivery_date === d.date).length : 0;
+			const basket = d ? this.basketOf(st.id, d.date).length : 0;
+			const missed = this.missedOf(st);
+			if (missed) out.push({ store: st, kind: 'voorbij', date: missed.date, open: missed.lines.length, basket: 0 });
 			if (d && d.deadline.getTime() - Date.now() < 24 * 3600000 && open + basket > 0) out.push({ store: st, kind: 'deadline', date: d.date, deadline: d.deadline, open, basket });
 			for (const o of this.orders) if (o.store_id === st.id && o.date <= todayISO()) out.push({ store: st, kind: 'bezorgd', date: o.date, open: 0, basket: o.items.length });
 		}
@@ -446,16 +584,21 @@ class Shopping {
 		const need = line.qty ?? want?.pack ?? null;
 		const qty = swapped ? Math.max(1, Math.ceil((convert(need ?? want.pack, want, p) ?? p.pack) / p.pack - 1e-9)) * p.pack : need;
 		const fields = { store_id: storeId, alt_for_store: line.store_id, qty, ...(p ? { product_id: p.id, name: p.name, unit: p.unit } : {}) };
-		if (line.manual) return this.setItem(line.manual.id, { ...fields, alt_for_store: line.manual.alt_for_store ?? line.store_id });
+		if (line.manual) {
+			await this.setItem(line.manual.id, { ...fields, alt_for_store: line.manual.alt_for_store ?? line.store_id });
+			return this.accept(line.store_id, line.product_id);
+		}
 		// source auto: haal je hem terug, dan rekent de lijst weer zelf.
 		const { data, error } = await supabase!.from('shopping_items').insert({ household_id, name: line.name, ...fields, source: 'auto', added_by: auth.session?.user.id }).select().single();
 		if (error) throw error;
 		if (!this.items.some((x) => x.id === data.id)) this.items = [...this.items, { ...(data as ShoppingItem), qty: data.qty === null ? null : Number(data.qty) }];
+		await this.accept(line.store_id, line.product_id);
 	}
 	/** Terug naar de oorspronkelijke winkel. */
 	async backToStore(i: ShoppingItem) {
-		if (i.source === 'auto') return this.removeManual(i.id);
-		await this.setItem(i.id, { store_id: i.alt_for_store ?? null, alt_for_store: null });
+		if (i.source === 'auto') await this.removeManual(i.id);
+		else await this.setItem(i.id, { store_id: i.alt_for_store ?? null, alt_for_store: null });
+		await this.accept(i.alt_for_store ?? null, i.product_id);
 	}
 	/** Toch gevonden in de oorspronkelijke winkel: daar afvinken. */
 	async foundAnyway(i: ShoppingItem) {
@@ -489,7 +632,11 @@ class Shopping {
 			await this.patchTrip(t, busy ? { shoppers: [...new Set([...t.shoppers, me])] } : { finished_at: now });
 			if (busy) return;
 		}
-		const snapshot = Object.fromEntries(this.lines.filter((l) => !l.later && l.store_id === storeId).map((l) => [lineId(l), { q: l.qty, n: l.name }]));
+		const snapshot: Trip['snapshot'] = {};
+		for (const l of this.lines.filter((x) => !x.later && x.store_id === storeId)) {
+			const had = snapshot[lineId(l)]?.q;
+			snapshot[lineId(l)] = { q: l.qty === null ? null : l.qty + (had ?? 0), n: l.name };
+		}
 		const { data, error } = await supabase!.from('shopping_trips').insert({ household_id, store_id: storeId, shoppers: [me], snapshot }).select().single();
 		if (error) throw error;
 		this.putTrip(data as Trip);
@@ -530,19 +677,14 @@ class Shopping {
 	/** Tijdens een ronde: is deze regel er later bijgekomen, of is er meer nodig? */
 	changeOf(l: Line): 'nieuw' | 'meer' | 'minder' | null {
 		const t = this.tripAt(l.store_id);
-		if (!t || l.later) return null;
+		if (!t || l.later || l.state === 'weg') return null;
+		if (l.state) return l.state;
 		const was = t.snapshot[lineId(l)];
 		if (!was) return this.boughtIn(t).some((i) => i.product_id && i.product_id === l.product_id) ? null : 'nieuw';
 		if (was.q === null || l.qty === null) return null;
 		if (l.qty > was.q + 1e-9) return 'meer';
 		// Minder nodig, en niet omdat er al een deel in de kar ligt.
 		return l.qty < was.q - 1e-9 && !this.boughtIn(t).some((i) => i.product_id && i.product_id === l.product_id) ? 'minder' : null;
-	}
-	/** Stond bij het begin op de lijst, maar is intussen niet meer nodig. */
-	goneIn(t: Trip): { id: string; name: string; qty: number | null }[] {
-		const now = new Set(this.lines.filter((l) => !l.later).map(lineId));
-		const got = new Set(this.items.filter((i) => i.checked_at && i.checked_at >= t.started_at).flatMap((i) => [i.product_id ?? '', i.id]));
-		return Object.entries(t.snapshot).filter(([id]) => !now.has(id) && !got.has(id)).map(([id, x]) => ({ id, name: x.n, qty: x.q }));
 	}
 
 	/**
@@ -566,7 +708,9 @@ class Shopping {
 		}
 		const w = want && pantry.product(want.id);
 		const b = pantry.product(bought.id);
-		return w && b && w.id !== b.id ? pantry.whyNot(w, b) : null;
+		const why = w && b && w.id !== b.id ? pantry.whyNot(w, b) : null;
+		if (!why && line.product_id !== bought.id) await this.accept(line.store_id, line.product_id);
+		return why;
 	}
 
 	async uncheck(item: ShoppingItem, isPending: boolean) {

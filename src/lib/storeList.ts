@@ -1,6 +1,6 @@
 import type { Store } from './types';
 
-export type StoreSuggestion = { name: string; kind: Store['kind']; color: string | null; color2?: string };
+export type StoreSuggestion = { name: string; kind: Store['kind']; color: string | null; color2?: string; delivers?: Store['delivers'] };
 
 /**
  * Supermarkten in Nederland, nagelopen in december 2026. Kleuren komen uit de logo's; zonder zekere kleur blijft
@@ -47,7 +47,7 @@ export const STORE_GROUPS: { title: string; stores: StoreSuggestion[] }[] = [
 		stores: [
 			{ name: 'Picnic', kind: 'bezorg', color: '#E1171E' },
 			{ name: 'Crisp', kind: 'bezorg', color: '#003D43', color2: '#2E8B6A' },
-			{ name: 'Pieter Pot', kind: 'bezorg', color: '#2D5B3C' },
+			{ name: 'Pieter Pot', kind: 'bezorg', color: '#2D5B3C', delivers: ['droog', 'conserven'] },
 			{ name: 'Butlon', kind: 'bezorg', color: '#009FE3' },
 			// Flink brengt binnen het uur: er is geen bezorgdag om op te plannen, dus het werkt als een gewone winkel.
 			{ name: 'Flink', kind: 'winkel', color: '#E31C79', color2: '#FFB3D9' }

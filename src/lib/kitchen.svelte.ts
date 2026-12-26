@@ -47,7 +47,7 @@ class Kitchen {
 			supabase.from('recipes').select('*').order('name'),
 			supabase.from('recipe_ingredients').select('*').order('sort'),
 			supabase.from('meal_plans').select('*').gte('date', from).order('date'),
-			supabase.from('members').select('id, name, role, user_id').eq('household_id', hh).order('created_at'),
+			supabase.from('members').select('id, name, role, user_id, auto_pick').eq('household_id', hh).order('created_at'),
 			supabase.from('household_settings').select('*').maybeSingle(),
 			supabase.from('leftovers').select('*').order('until')
 		]);
@@ -536,10 +536,9 @@ class Kitchen {
 	}
 
 	/** Lege dagen eerlijk verdelen: telkens wie het minst kookt, geteld met wat al gepland staat. */
-	/** Wie de app zelf mag aanwijzen. Een lid zonder account kan een kind zijn, dus dat kies je zelf. */
+	/** Wie de app zelf mag aanwijzen; per lid in te stellen bij Huishouden. */
 	get helpers() {
-		const own = this.members.filter((m) => m.user_id !== null);
-		return own.length ? own : this.members;
+		return this.members.filter((m) => m.auto_pick ?? m.user_id !== null);
 	}
 	fairCooks(dates: string[]): Map<string, string> {
 		const c = this.cookCounts();

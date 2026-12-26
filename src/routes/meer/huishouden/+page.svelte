@@ -9,7 +9,7 @@
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { clearSnapshots } from '#lib/snapshot.js';
 
-	type Row = Pick<Member, 'id' | 'name' | 'role'> & { user_id: string | null };
+	type Row = Pick<Member, 'id' | 'name' | 'role'> & { user_id: string | null; auto_pick: boolean };
 	let members = $state<Row[]>([]);
 	let inviteLink = $state('');
 	let copied = $state(false);
@@ -22,6 +22,14 @@
 	const others = $derived(members.filter((m) => m.id !== auth.member?.id && m.user_id));
 	let adding = $state(false);
 	let newName = $state('');
+	async function setPick(m: Row, on: boolean) {
+		await run(async () => {
+			const { error: err } = await supabase!.rpc('set_auto_pick', { p_member: m.id, p_on: on });
+			if (err) throw err;
+			await loadMembers();
+			await kitchen.load(true);
+		}).catch(() => {});
+	}
 	let inviteFor = $state<Row | null>(null);
 	async function addMember(e: SubmitEvent) {
 		e.preventDefault();
@@ -49,7 +57,7 @@
 		if (!supabase || !auth.member) return;
 		const { data } = await supabase
 			.from('members')
-			.select('id, name, role, user_id')
+			.select('id, name, role, user_id, auto_pick')
 			.eq('household_id', auth.member.household_id)
 			.order('created_at');
 		members = (data as Row[] | null) ?? [];
@@ -282,6 +290,18 @@
 		{/if}
 	</section>
 
+	{#if members.length > 1}
+		<section class="card stack" aria-labelledby="aanwijzen">
+			<h2 id="aanwijzen">Wie mag de app aanwijzen?</h2>
+			<p class="sub" style="margin: 0">Bij Week vullen en Eerlijk kiezen verdeelt Pansist het koken en de boodschappen over deze leden. Zelf iemand kiezen kan altijd.</p>
+			<div>
+				{#each members as m (m.id)}
+					<label class="pick"><span>{m.name}</span><input type="checkbox" checked={m.auto_pick} onchange={(e) => setPick(m, e.currentTarget.checked)} disabled={busy} /></label>
+				{/each}
+			</div>
+		</section>
+	{/if}
+
 	<section class="card stack" aria-labelledby="account">
 		<h2 id="account">Account</h2>
 		{#if auth.session}
@@ -310,6 +330,9 @@
 <Confirm bind:open={confirmOpen} title={confirmText.title} text={confirmText.text} confirmLabel={confirmText.label} danger={confirmText.danger} typeWord={confirmText.word} onConfirm={doConfirm} />
 
 <style>
+	.pick { display: flex; justify-content: space-between; align-items: center; min-height: 48px; border-top: 1px solid var(--line); cursor: pointer; }
+	.pick:first-child { border-top: none; }
+	.pick input { width: 24px; height: 24px; accent-color: var(--green); }
 	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.head { display: flex; justify-content: space-between; align-items: center; }
 	.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }

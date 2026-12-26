@@ -6,12 +6,14 @@
 		title,
 		text,
 		confirmLabel,
+		cancelLabel = 'Annuleren',
 		danger = false,
 		typeWord = '',
 		onConfirm
 	}: {
 		open?: boolean;
 		title: string;
+		cancelLabel?: string;
 		text: string;
 		confirmLabel: string;
 		danger?: boolean;
@@ -59,7 +61,7 @@
 		{/if}
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<div class="row">
-			<button class="btn" onclick={() => (open = false)} disabled={busy}>Annuleren</button>
+			<button class="btn" onclick={() => (open = false)} disabled={busy}>{cancelLabel}</button>
 			<button class={['btn', danger ? 'danger' : 'primary']} onclick={go} disabled={busy || (!!typeWord && typed.trim().toLowerCase() !== typeWord)}>
 				{busy ? 'Bezig…' : confirmLabel}
 			</button>

@@ -6,7 +6,9 @@ export type Category =
 	| 'groente' | 'brood' | 'vlees' | 'zuivel' | 'droog' | 'conserven'
 	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'overig';
 
-export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null; /** Wie de volgende boodschappen bij deze winkel haalt. */ shoppers?: string[] };
+export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null; /** Wie de volgende boodschappen bij deze winkel haalt. */ shoppers?: string[]; /** Afdelingen die een bezorgwinkel levert; leeg = alles. */ delivers?: Category[] | null; delivery_plan?: DeliveryPlan | null };
+/** Geplande bezorging: welke producten van andere winkels mee mogen, en welke je liever zelf haalt. */
+export type DeliveryPlan = { date: string; picks: string[]; skips: string[] };
 
 export type Product = {
 	id: string;
@@ -147,7 +149,7 @@ export type MealPlan = {
 	used?: Used[] | null;
 };
 
-export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid'; /** Leeg bij een lid zonder account. */ user_id?: string | null };
+export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid'; /** Leeg bij een lid zonder account. */ user_id?: string | null; /** Mag de app dit lid zelf aanwijzen? */ auto_pick?: boolean };
 
 const DIET_RANK: Diet[] = ['vegan', 'vega', 'vis', 'vlees'];
 export const strictestDiet = (ds: Diet[]): Diet => ds.reduce<Diet>((a, d) => (DIET_RANK.indexOf(d) > DIET_RANK.indexOf(a) ? d : a), 'vegan');

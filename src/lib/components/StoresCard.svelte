@@ -5,7 +5,7 @@
 	let { showTitle = true }: { showTitle?: boolean } = $props();
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
-	import type { Store } from '#lib/types.js';
+	import { CATEGORIES, type Store } from '#lib/types.js';
 	import Confirm from './Confirm.svelte';
 	import { convert } from '#lib/substitutes.js';
 	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
@@ -53,12 +53,12 @@
 	const typed = $derived(STORE_GROUPS.flatMap((g) => g.stores).find((s) => plain(s.name) === plain(name)));
 	const exists = $derived(!!name.trim() && pantry.stores.some((x) => plain(x.name) === plain(name)));
 
-	async function add(s: { name: string; kind?: Store['kind']; color?: string | null; color2?: string | null }) {
+	async function add(s: { name: string; kind?: Store['kind']; color?: string | null; color2?: string | null; delivers?: Store['delivers'] }) {
 		if (!s.name.trim()) return;
 		busy = true;
 		error = '';
 		try {
-			await pantry.saveStore({ name: s.name, kind: s.kind ?? 'winkel', color: s.color ?? null, color2: s.color2 ?? null });
+			await pantry.saveStore({ name: s.name, kind: s.kind ?? 'winkel', color: s.color ?? null, color2: s.color2 ?? null, ...(s.delivers ? { delivers: s.delivers } : {}) });
 			name = '';
 		} catch (e) {
 			error = friendlyError(e);
@@ -140,6 +140,12 @@
 									<output>{s.order_cutoff_hours ?? 24} uur{(s.order_cutoff_hours ?? 24) <= 24 ? ` (${String(24 - (s.order_cutoff_hours ?? 24)).padStart(2, '0')}:00 de dag ervoor)` : ''}</output>
 									<button class="btn" onclick={() => patch(s, { order_cutoff_hours: Math.min(168, (s.order_cutoff_hours ?? 24) + 1) })} disabled={busy} aria-label="Eén uur meer">+</button>
 								</div>
+								<label class="opt"><input type="checkbox" checked={!s.delivers} onchange={(e) => patch(s, { delivers: e.currentTarget.checked ? null : CATEGORIES.map((c) => c.id) })} disabled={busy} /> Levert alle afdelingen</label>
+								{#if s.delivers}
+									<div class="cats" role="group" aria-label="Wat levert deze winkel?">
+										{#each CATEGORIES as c (c.id)}<button class={{ on: s.delivers.includes(c.id) }} aria-pressed={s.delivers.includes(c.id)} onclick={() => patch(s, { delivers: s.delivers!.includes(c.id) ? s.delivers!.filter((x) => x !== c.id) : [...s.delivers!, c.id] })} disabled={busy}>{c.name}</button>{/each}
+									</div>
+								{/if}
 								<label class="lbl" for={`min-${s.id}`}>Minimum bestelbedrag (€)</label>
 								<input id={`min-${s.id}`} class="input" inputmode="decimal" value={s.min_order ?? ''} placeholder="Geen" onchange={(e) => { const v = e.currentTarget.value.replace(',', '.').trim(); patch(s, { min_order: v ? Number(v) : null }); }} />
 							{/if}
@@ -217,6 +223,9 @@
 	.days { display: flex; gap: 6px; flex-wrap: wrap; }
 	.days button { width: 42px; min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
 	.days button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+	.cats { display: flex; flex-wrap: wrap; gap: 6px; }
+	.cats button { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+	.cats button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.stepper { display: grid; grid-template-columns: 40px 1fr 40px; gap: 6px; align-items: center; }
 	.stepper .btn { min-height: 38px; padding: 0; }
 	.stepper output { text-align: center; font-size: 14px; }

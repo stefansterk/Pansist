@@ -15,6 +15,8 @@
 		<span class="t">
 			{#if a.kind === 'bezorgd'}
 				<strong>{a.store.name}: bezorgd?</strong> Zet de bestelling van {fmtDate(a.date)} in je voorraad.
+			{:else if a.kind === 'voorbij'}
+				<strong>{a.store.name}: deadline voorbij.</strong> Heb je de bestelling voor {fmtDate(a.date)} toch geplaatst?
 			{:else}
 				<strong>{a.store.name}: {left(a.deadline!)} om te bestellen</strong> voor {fmtDate(a.date)}.
 				{a.open ? `${a.open} ${a.open === 1 ? 'product zit' : 'producten zitten'} nog niet in je mandje.` : 'Vergeet niet af te ronden bij de winkel zelf.'}

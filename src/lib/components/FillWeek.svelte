@@ -28,7 +28,7 @@
 		error = '';
 		try {
 			for (const p of proposals.filter((x) => x.keep)) await kitchen.savePlan({ date: p.date, kind: 'recept', recipe_id: p.recipe_id, choices: kitchen.slotsOf(p.recipe_id).length ? p.choices : null, cooks: [], eaters: null, guests: 0 });
-			if (kitchen.prefs.auto_cook && kitchen.helpers.length > 1) {
+			if (kitchen.prefs.auto_cook && kitchen.members.length > 1 && kitchen.helpers.length) {
 				const days = proposals.filter((x) => x.keep).map((x) => x.date);
 				for (const [d, id] of kitchen.fairCooks(days)) {
 					const plan = kitchen.plan(d);

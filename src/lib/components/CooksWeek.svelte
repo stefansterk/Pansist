@@ -54,7 +54,7 @@
 		<p style="margin: 0">Er staat nog niets gepland. Kies eerst gerechten, dan kun je de koks verdelen.</p>
 	{/if}
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
-	{#if empty.length && kitchen.members.length > 1}<button class="btn" onclick={fair} disabled={busy}>{busy ? 'Bezig…' : 'Lege dagen eerlijk verdelen'}</button>{/if}
+	{#if empty.length && kitchen.members.length > 1 && kitchen.helpers.length}<button class="btn" onclick={fair} disabled={busy}>{busy ? 'Bezig…' : 'Lege dagen eerlijk verdelen'}</button>{/if}
 	<button class="btn primary" onclick={onClose}>Klaar</button>
 </div>
 

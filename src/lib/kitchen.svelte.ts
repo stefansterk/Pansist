@@ -171,7 +171,7 @@ class Kitchen {
 		const slots = this.slotsOf(rid);
 		const out: Choices = {};
 		if (!slots.length) return out;
-		const expiring = this.useFirst().map((x) => x.product_id);
+		const expiring = [...this.useFirst().map((x) => x.product_id), ...pantry.mustUse.map((p) => p.id)];
 		const vegWanted = this.vegShort(date, extra);
 		const last = this.live.filter((p) => p.recipe_id === rid && p.date < date).sort((a, b) => b.date.localeCompare(a.date))[0];
 		const lastPick = last ? this.resolve(rid, last.choices) : {};
@@ -374,7 +374,7 @@ class Kitchen {
 		const out: { product_id: string; expires: string }[] = [];
 		for (const prod of pantry.products) {
 			const e = pantry.nextExpiry(prod.id);
-			if (e && daysUntil(e) <= 2 && daysUntil(e) >= -1 && pantry.stockOf(prod.id) > 0 && !planned.has(prod.id)) out.push({ product_id: prod.id, expires: e });
+			if (e && daysUntil(e) <= 2 && daysUntil(e) >= 0 && pantry.stockOf(prod.id) > 0 && !planned.has(prod.id)) out.push({ product_id: prod.id, expires: e });
 		}
 		return out.sort((a, b) => a.expires.localeCompare(b.expires));
 	}
@@ -404,7 +404,7 @@ class Kitchen {
 			if (have === needs.length) reasons.push('alles in huis');
 		}
 		// Eerst opmaken wat over datum gaat
-		const expiring = this.useFirst().map((x) => x.product_id);
+		const expiring = [...this.useFirst().map((x) => x.product_id), ...pantry.mustUse.map((p) => p.id)];
 		const uses = needs
 			.map((n) => pantry.product(n.product_id))
 			.map((p) => p && [p, ...pantry.subsFor(p)].find((x) => expiring.includes(x.id))?.name)
@@ -473,6 +473,27 @@ class Kitchen {
 		if (this.members.length < 2) return null;
 		const c = this.cookCounts();
 		return [...this.members].sort((a, b) => (c.get(a.id) ?? 0) - (c.get(b.id) ?? 0))[0] ?? null;
+	}
+
+	/** Lege dagen eerlijk verdelen: telkens wie het minst kookt, geteld met wat al gepland staat. */
+	fairCooks(dates: string[]): Map<string, string> {
+		const c = this.cookCounts();
+		const today = todayISO();
+		for (const p of this.live) if (p.date > today && p.meal === 'diner') for (const id of p.cooks) c.set(id, (c.get(id) ?? 0) + 1);
+		const out = new Map<string, string>();
+		let prev = '';
+		for (const d of dates) {
+			const p = this.plan(d);
+			if (!p || p.cooks.length) { prev = p?.cooks[0] ?? ''; continue; }
+			// Liefst iemand die zelf mee-eet, en bij gelijke stand niet twee dagen achter elkaar dezelfde.
+			const eat = this.members.filter((m) => this.eatersOf(p).includes(m.id));
+			const pick = [...(eat.length ? eat : this.members)].sort((a, b) => (c.get(a.id) ?? 0) - (c.get(b.id) ?? 0) || Number(a.id === prev) - Number(b.id === prev))[0];
+			if (!pick) continue;
+			c.set(pick.id, (c.get(pick.id) ?? 0) + 1);
+			out.set(d, pick.id);
+			prev = pick.id;
+		}
+		return out;
 	}
 
 	async saveSettings(s: Partial<HouseholdSettings>) {

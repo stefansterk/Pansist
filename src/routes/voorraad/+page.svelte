@@ -137,7 +137,7 @@
 			</ul>
 		{/if}
 
-		{#if counts.inhuis > 0}<button class="btn" onclick={() => (checkOpen = true)}>Voorraad nalopen</button>{/if}
+		{#if counts.inhuis > 0}<button class="btn" onclick={() => (checkOpen = true)}>{pantry.doubts.length ? `Snelle voorraadcheck · ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'twijfelgeval' : 'twijfelgevallen'}` : 'Voorraad nalopen'}</button>{/if}
 		<input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" />
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
@@ -160,6 +160,7 @@
 									{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
 									{#if p.bio_of}<span class="badge bio">bio</span>{/if}
 									{#if alt}<span>wel {alt}</span>{/if}
+									{#if p.use_up && stock > 0}<span class="badge bijna">moet op</span>{/if}
 									{#if st === 'bijna'}<span class="badge bijna">bijna op</span>{/if}
 									{#if st === 'op'}<span class="badge op">op</span>{/if}
 									{#if exp && daysUntil(exp) <= 2}<span class={['badge', daysUntil(exp) < 0 ? 'op' : 'bijna']}>{daysUntil(exp) < 0 ? 'over datum' : `tot ${fmtDate(exp)}`}</span>{/if}

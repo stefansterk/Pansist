@@ -30,6 +30,10 @@ export type Product = {
 	group_id?: string | null;
 	/** Biologische variant van dit (gewone) product. */
 	bio_of?: string | null;
+	/** Wanneer iemand de voorraad voor het laatst heeft nagekeken. */
+	checked_at?: string | null;
+	/** Moet op: voorstellen zetten gerechten hiermee bovenaan. */
+	use_up?: boolean;
 	updated_at: string;
 };
 

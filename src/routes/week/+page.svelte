@@ -17,6 +17,7 @@
 	import AddButton from '#lib/components/AddButton.svelte';
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
+	import CooksWeek from '#lib/components/CooksWeek.svelte';
 	import FillWeek from '#lib/components/FillWeek.svelte';
 
 	$effect(() => {
@@ -34,6 +35,7 @@
 	let dayMeal = $state<Meal>('diner');
 	let dayCook = $state(false);
 	let fillOpen = $state(false);
+	let cooksOpen = $state(false);
 	let aiOpen = $state(false);
 	let busy = $state('');
 
@@ -203,10 +205,10 @@
 		<p class="sub">Laden…</p>
 	{:else}
 		<div class="chips">
-			<span class="chip who">
+			<button class="chip who" onclick={() => (cooksOpen = true)} aria-label="Koks verdelen">
 				<span class="avs" aria-hidden="true">{#each kitchen.members.slice(0, 3) as m (m.id)}<span class="av">{m.name.slice(0, 1).toUpperCase()}</span>{/each}</span>
 				{plansInView.filter((p) => p.cooks.length).length}/{plansInView.filter((p) => p.kind === 'recept').length} kok gekozen
-			</span>
+			</button>
 			<span class="chip ok">{plansInView.length} gepland</span>
 			<span class={['chip', veg >= kitchen.prefs.veg_target ? 'ok' : 'warn']}>{veg}/{kitchen.prefs.veg_target} vega</span>
 			{#if weekCost > 0}<span class="chip">± {fmtEuro(weekCost)}</span>{/if}
@@ -255,6 +257,10 @@
 		{#if ai.button && !planRecipe}<AddButton icon="ai" label="Vraag je AI" onclick={() => (aiOpen = true)} />{/if}
 	{/if}
 </main>
+
+<Sheet bind:open={cooksOpen} title="Wie kookt wanneer?">
+	<CooksWeek {dates} onClose={() => (cooksOpen = false)} />
+</Sheet>
 
 <Sheet bind:open={aiOpen} title="Vraag je AI">
 	<AiAsk prompts={aiPrompts} placeholder="Of stel zelf een vraag…" onAsked={() => (aiOpen = false)} />

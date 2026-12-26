@@ -6,6 +6,8 @@
 	import { toast } from '#lib/toast.svelte.js';
 
 	let token = $state<string | null>(null);
+	// undefined = de database kent het kookblok nog niet; dan blijft de keuze verborgen.
+	let cookBlock = $state<boolean | undefined>(undefined);
 	let loaded = $state(false);
 	let busy = $state(false);
 	let error = $state('');
@@ -16,7 +18,8 @@
 
 	$effect(() => {
 		if (!supabase || !auth.member || loaded) return;
-		supabase.from('calendar_tokens').select('token').eq('member_id', auth.member.id).maybeSingle().then(({ data }) => {
+		supabase.from('calendar_tokens').select('*').eq('member_id', auth.member.id).maybeSingle().then(({ data }) => {
+			cookBlock = (data as { cook_block?: boolean } | null)?.cook_block;
 			token = (data as { token: string } | null)?.token ?? null;
 			loaded = true;
 		});
@@ -28,7 +31,7 @@
 		error = '';
 		try {
 			await supabase.from('calendar_tokens').delete().eq('member_id', auth.member.id);
-			const { data, error: e } = await supabase.from('calendar_tokens').insert({ member_id: auth.member.id }).select('token').single();
+			const { data, error: e } = await supabase.from('calendar_tokens').insert({ member_id: auth.member.id, ...(cookBlock === undefined ? {} : { cook_block: cookBlock }) }).select('token').single();
 			if (e) throw e;
 			token = (data as { token: string }).token;
 			copied = false;
@@ -37,6 +40,16 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function setCookBlock(on: boolean) {
+		if (!supabase || !auth.member) return;
+		busy = true;
+		error = '';
+		const { error: e } = await supabase.from('calendar_tokens').update({ cook_block: on }).eq('member_id', auth.member.id);
+		if (e) error = friendlyError(e);
+		else cookBlock = on;
+		busy = false;
 	}
 
 	async function revoke() {
@@ -160,6 +173,7 @@
 			<p class="sub">Agenda-apps verversen zo'n abonnement zelf, meestal een paar keer per dag. Google kan er tot een dag over doen.</p>
 		</details>
 		{#if token}
+			{#if cookBlock !== undefined}<label class="blk"><span><strong>Ook een kookblok</strong><br /><span class="sub">Kook jij? Dan komt ook de kooktijd in je agenda.</span></span><input type="checkbox" checked={cookBlock} disabled={busy} onchange={(e) => { const el = e.currentTarget; setCookBlock(el.checked).then(() => (el.checked = !!cookBlock)); }} /></label>{/if}
 			<p class="sub" style="margin: 0">Deel je agenda-link niet: wie hem heeft, ziet jullie avondeten. Een nieuwe link maakt de oude ongeldig.</p>
 			<div class="two">
 				<button class="btn" onclick={create} disabled={busy}>Nieuwe link</button>
@@ -173,6 +187,8 @@
 <Confirm bind:open={confirmOff} title="Agenda-link intrekken?" text="Je agenda krijgt dan geen avondeten meer van Pansist. Verwijder het abonnement ook in je agenda-app." confirmLabel="Intrekken" danger onConfirm={revoke} />
 
 <style>
+	.blk { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 48px; }
+	.blk input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.how summary { cursor: pointer; font-weight: 600; color: var(--green); min-height: 36px; display: flex; align-items: center; }
 	.warn { color: var(--danger) !important; }

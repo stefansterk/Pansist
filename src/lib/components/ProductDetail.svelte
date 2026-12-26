@@ -73,6 +73,10 @@
 			{#key `${p.id}:${stock}:${p.pieces}`}<StockPicker product={p} />{/key}
 		</div>
 
+		{#if stock > 0}
+			<label class="card up"><span><strong>Moet op</strong><br /><span class="sub">Voorstellen zetten gerechten hiermee bovenaan</span></span><input type="checkbox" checked={!!p.use_up} disabled={busy} onchange={(e) => { const on = e.currentTarget.checked; act(() => pantry.patchProduct(p.id, { use_up: on })); }} /></label>
+		{/if}
+
 		{#if batches.length > 0}
 			<div class="card batches">
 				<h3>Houdbaarheid van wat je in huis hebt</h3>
@@ -124,6 +128,8 @@
 	.top img { width: 64px; height: 64px; object-fit: contain; border-radius: 12px; background: #fff; flex-shrink: 0; }
 	.big { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 2px 0; }
 	.stepper, .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+	.up { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+	.up input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }
 	.h { margin: 0; font-size: 15px; }
 	.batches h3 { margin: 0 0 6px; font-size: 15px; }
 	.batch { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; min-height: 40px; border-top: 1px solid var(--line); }

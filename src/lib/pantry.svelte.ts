@@ -231,6 +231,35 @@ class Pantry {
 		return e !== null && daysUntil(e) <= within;
 	}
 
+	/** Waarom de voorraad van dit product misschien niet klopt, of null als er niets te twijfelen valt. */
+	doubt(p: Product): string | null {
+		const list = this.batchesOf(p.id).filter((b) => b.qty > 1e-9);
+		if (!list.length) return null;
+		const checked = p.checked_at ? p.checked_at.slice(0, 10) : null;
+		if (list.some((b) => b.expires_on && daysUntil(b.expires_on) < 0) && checked !== todayISO()) return 'over datum';
+		// Nog nooit nagekeken: tel vanaf het moment dat het in huis kwam.
+		const since = -daysUntil(checked ?? list.map((b) => b.added_at.slice(0, 10)).sort()[0]);
+		const rest = this.stockOf(p.id) % p.pack;
+		if (p.pack > 1 && rest > p.pack * 0.01 && rest < p.pack * 0.99 && since >= 3) return 'aangebroken';
+		if (since >= 14) return 'lang niet nagekeken';
+		return null;
+	}
+	get doubts() {
+		return this.products.map((p) => ({ p, why: this.doubt(p) })).filter((x): x is { p: Product; why: string } => !!x.why);
+	}
+	/** Producten die op moeten en er nog zijn. */
+	get mustUse() {
+		return this.products.filter((p) => p.use_up && this.usableOf(p.id) > 0);
+	}
+	/** Voorraad klopt: onthoud wanneer dat is nagekeken. */
+	async markChecked(id: string) {
+		this.hh();
+		const checked_at = new Date().toISOString();
+		const { error } = await supabase!.from('products').update({ checked_at }).eq('id', id);
+		if (error) throw error;
+		this.products = this.products.map((x) => (x.id === id ? { ...x, checked_at } : x));
+	}
+
 	// ---------- prijzen ----------
 
 	/** Laatst bekende prijs per verpakking bij een winkel (aanbieding alleen zolang die geldt). */
@@ -312,7 +341,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;
@@ -331,6 +360,8 @@ class Pantry {
 	async add(pid: string, qty: number, expires_on: string | null) {
 		const household_id = this.hh();
 		if (qty <= 0) return;
+		// Was het op, dan geldt "moet op" niet voor wat er nu nieuw bij komt.
+		if (this.product(pid)?.use_up && this.stockOf(pid) <= 1e-9) await this.patchProduct(pid, { use_up: false });
 		const same = this.batchesOf(pid).find((b) => b.expires_on === expires_on);
 		if (same) {
 			const { error } = await supabase!.from('pantry_batches').update({ qty: same.qty + qty }).eq('id', same.id);
@@ -381,6 +412,7 @@ class Pantry {
 			await this.add(p.id, qty - cur, last && qty - cur < p.pack ? last.expires_on : this.defaultExpiry(p));
 		}
 		else if (qty < cur) await this.use(p.id, cur - qty);
+		await this.markChecked(p.id);
 	}
 
 	/** Over datum weggooien: partijen weg, en bijhouden wat er verspild is. */

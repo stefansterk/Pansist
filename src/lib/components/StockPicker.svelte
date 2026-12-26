@@ -47,6 +47,7 @@
 		try {
 			if (!valid) throw new Error('Vul een getal in.');
 			if (changed) await pantry.setStock(product, target);
+			else if (onSaved) await pantry.markChecked(product.id); // klopt: onthoud dat het is nagekeken
 			onSaved?.();
 		} catch (e) {
 			error = friendlyError(e);

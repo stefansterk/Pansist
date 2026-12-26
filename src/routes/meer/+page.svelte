@@ -24,8 +24,8 @@
 		let n = 0;
 		for (const p of past) {
 			if (!p.recipe_id) continue;
-			const c = kitchen.costPerPortion(p.recipe_id, p.choices);
-			if (c) { sum += c.cost * kitchen.portions(p); n++; }
+			const c = kitchen.costPerPortion(p.recipe_id, p.choices, p.bio);
+			if (c) { sum += c.cost * kitchen.cookPortions(p); n++; }
 		}
 		return n ? (sum / 30) * 7 : null;
 	});
@@ -45,7 +45,8 @@
 			title: 'Boodschappen',
 			items: [
 				{ href: '/meer/winkels', icon: 'M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6', title: 'Winkels en bezorging', sub: `${pantry.stores.length} ${pantry.stores.length === 1 ? 'winkel' : 'winkels'}${pantry.stores.some((s) => s.kind === 'bezorg') ? ' · met bezorging' : ''}` },
-				{ href: '/statistieken', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2', title: 'Statistieken', sub: 'Gekookt, vega, uitgaven' }
+				{ href: '/meer/aanbiedingen', icon: 'M20 12l-8 8-9-9V4h7l10 8zM7.5 7.5h.01', title: 'Aanbiedingen', sub: pantry.offers.length ? `${pantry.offers.length} ${pantry.offers.length === 1 ? 'loopt' : 'lopen'} nu` : 'Geen lopende aanbiedingen' },
+				{ href: '/statistieken', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2', title: 'Statistieken', sub: 'Gekookt, vega, winkelrondes, uitgaven' }
 			]
 		}
 	]);

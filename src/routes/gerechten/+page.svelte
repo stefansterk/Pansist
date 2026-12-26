@@ -123,6 +123,7 @@
 							{#if r.rating}<span class="rate" aria-label={`${r.rating} van 5 sterren`}>{'★'.repeat(r.rating)}</span>{/if}
 							{#if (r.meal_type ?? 'diner') !== 'diner'}<span>{MEAL_TYPES.find((t) => t.id === r.meal_type)?.name}</span>{/if}
 							{#each ds as d (d)}<span class={['diet', d]}>{dietName(d)}</span>{/each}
+							{#if cost && cost.save >= 0.05}<span class="deal">aanbieding</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
 							{#if cost}<span>{cost.complete ? '' : '± '}{fmtEuro(cost.cost)} p.p.</span>{/if}
@@ -183,6 +184,8 @@
 	.main { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.name { font-weight: 600; }
 	.meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+	.deal { font-weight: 700; color: #b06a00; }
+	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
 	.diet { font-weight: 600; }
 	.diet.vegan, .diet.vega { color: var(--green); }
 	.rate { color: #e0a100; letter-spacing: -1px; }

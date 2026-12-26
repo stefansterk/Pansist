@@ -170,10 +170,10 @@ class Pantry {
 		return this.products.find((x) => x.bio_of === p.id);
 	}
 	/** Welk product op de lijst komt: de bio-variant als het huishouden bio wil, anders het product zelf. */
-	buyChoice(p: Product): Product {
-		if (p.bio_of) return p.bio_pref === 'nee' ? (this.product(p.bio_of) ?? p) : p;
+	buyChoice(p: Product, want?: boolean | null): Product {
+		if (p.bio_of) return p.bio_pref === 'nee' || (want === false && p.bio_pref !== 'ja') ? (this.product(p.bio_of) ?? p) : p;
 		const bio = this.bioVariant(p);
-		return bio && this.wantsBio(p.id) && !this.whyNot(p, bio) ? bio : p;
+		return bio && this.wantsBio(p.id, want) && !this.whyNot(p, bio) ? bio : p;
 	}
 
 	/** Twee producten mogen elkaar vervangen. Zitten ze al in een groep, dan worden die groepen samengevoegd. */
@@ -285,19 +285,55 @@ class Pantry {
 		const stores = [...new Set(this.prices.filter((x) => x.product_id === pid).map((x) => x.store_id))];
 		return stores.map((s) => this.priceAt(pid, s, bio)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
 	}
-	/** Prijs voor een hoeveelheid (in de eenheid van het product), bij de vaste winkel of anders de goedkoopste. */
-	costOf(pid: string, qty: number, storeId?: string | null): number | null {
+	/** Prijs die telt: bij de opgegeven winkel, anders de vaste winkel, anders de goedkoopste. want = bio voor dit gerecht. */
+	pick(pid: string, storeId?: string | null, want?: boolean | null): Price | null {
 		const p = this.product(pid);
 		if (!p) return null;
-		const pr = (storeId !== undefined ? this.priceAt(pid, storeId) : null) ?? this.priceAt(pid, p.store_id) ?? this.pricesOf(pid)[0] ?? null;
+		const bio = this.wantsBio(pid, want);
+		const at = (s: string | null) => (bio ? this.priceAt(pid, s, true) : null) ?? this.priceAt(pid, s, false);
+		return (storeId !== undefined ? at(storeId) : null) ?? at(p.store_id) ?? this.pricesOf(pid, bio && this.hasBioPrice(pid))[0] ?? null;
+	}
+	/** Gewone prijs zonder aanbieding bij dezelfde winkel. */
+	regularOf(pr: Price): Price | null {
+		return this.prices.find((x) => x.product_id === pr.product_id && x.store_id === pr.store_id && !!x.organic === !!pr.organic && !x.is_offer) ?? null;
+	}
+	/** Lopende aanbiedingen, per product en winkel de laatste. */
+	get offers(): { pr: Price; p: Product; regular: Price | null }[] {
+		const today = todayISO();
+		const seen = new Set<string>();
+		const out: { pr: Price; p: Product; regular: Price | null }[] = [];
+		for (const pr of this.prices) {
+			const k = `${pr.product_id}|${pr.store_id}|${!!pr.organic}`;
+			const p = this.product(pr.product_id);
+			if (!pr.is_offer || !p || seen.has(k) || (pr.offer_until && pr.offer_until < today)) continue;
+			seen.add(k);
+			out.push({ pr, p, regular: this.regularOf(pr) });
+		}
+		return out.sort((a, b) => (a.pr.offer_until ?? '9999').localeCompare(b.pr.offer_until ?? '9999') || a.p.name.localeCompare(b.p.name, 'nl'));
+	}
+	/** Aanbieding stopt: vanaf nu geldt de gewone prijs weer. */
+	async endOffer(id: string) {
+		this.hh();
+		const offer_until = addDaysISO(todayISO(), -1);
+		const { error } = await supabase!.from('product_prices').update({ offer_until }).eq('id', id);
+		if (error) throw error;
+		this.prices = this.prices.map((x) => (x.id === id ? { ...x, offer_until } : x));
+	}
+
+	/** Prijs voor een hoeveelheid (in de eenheid van het product), bij de vaste winkel of anders de goedkoopste. */
+	costOf(pid: string, qty: number, storeId?: string | null, want?: boolean | null): number | null {
+		const p = this.product(pid);
+		if (!p) return null;
+		const pr = this.pick(pid, storeId, want);
 		return pr ? (qty / p.pack) * pr.price : null;
 	}
 
 	/** Of het huishouden dit product biologisch wil kopen (keuze per product gaat voor de huishoudkeuze). */
-	wantsBio(pid: string): boolean {
+	wantsBio(pid: string, want?: boolean | null): boolean {
 		const p = this.product(pid);
 		if (!p || p.bio_pref === 'nee') return false;
 		if (p.bio_pref === 'ja') return true;
+		if (want !== undefined && want !== null) return want; // gekozen bij het gerecht
 		const mode = kitchenPrefs.bio_mode;
 		return mode === 'altijd' || (mode === 'vers' && (p.category === 'groente' || p.category === 'zuivel'));
 	}

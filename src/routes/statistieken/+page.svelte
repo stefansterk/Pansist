@@ -6,6 +6,9 @@
 	import { supabase } from '#lib/supabase.js';
 	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
 
+	import type { MealPlan } from '#lib/types.js';
+	import type { Trip } from '#lib/shopping.svelte.js';
+
 	$effect(() => {
 		if (auth.member) {
 			pantry.load();
@@ -16,10 +19,18 @@
 	let days = $state(30);
 	let spent = $state<{ total: number; n: number; perStore: Map<string | null, number> } | null>(null);
 	let offCount = $state(0);
+	// De app houdt zelf alleen de laatste 30 dagen bij; voor een langere periode halen we de planning op.
+	let history = $state<MealPlan[]>([]);
+	let trips = $state<Trip[]>([]);
+	let waste = $state<{ name: string; unit: string | null; qty: number | null }[]>([]);
 
 	$effect(() => {
 		if (!supabase || !auth.member) return;
 		const since = new Date(Date.now() - days * 86400000).toISOString();
+		const asked = days;
+		supabase.from('meal_plans').select('*').gte('date', addDaysISO(todayISO(), -days)).lte('date', todayISO()).order('date').then(({ data }) => { if (asked === days) history = (data ?? []) as MealPlan[]; });
+		supabase.from('shopping_trips').select('*').gte('started_at', since).not('finished_at', 'is', null).then(({ data }) => { if (asked === days) trips = ((data ?? []) as Trip[]).filter((t) => t.items > 0); });
+		supabase.from('waste_log').select('name, unit, qty').gte('created_at', since).then(({ data }) => { if (asked === days) waste = (data ?? []) as typeof waste; });
 		supabase.from('shopping_items').select('price_paid, store_id').gte('checked_at', since).not('price_paid', 'is', null).then(({ data }) => {
 			const rows = ((data as { price_paid: number | null; store_id: string | null }[] | null) ?? []).filter((r) => r.price_paid != null && isFinite(Number(r.price_paid))) as { price_paid: number; store_id: string | null }[];
 			const perStore = new Map<string | null, number>();
@@ -30,7 +41,7 @@
 	});
 
 	const from = $derived(addDaysISO(todayISO(), -days));
-	const past = $derived(kitchen.plans.filter((p) => p.date >= from && p.date <= todayISO() && p.meal === 'diner' && !p.skipped));
+	const past = $derived(history.filter((p) => p.date >= from && p.date <= todayISO() && p.meal === 'diner' && !p.skipped));
 	const home = $derived(past.filter((p) => p.kind === 'recept' || p.kind === 'restjes'));
 	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
 	const out = $derived(past.filter((p) => p.kind === 'uit').length);
@@ -40,6 +51,13 @@
 		for (const p of past) if (p.recipe_id) c.set(p.recipe_id, (c.get(p.recipe_id) ?? 0) + 1);
 		return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => ({ r: kitchen.recipe(id), n }));
 	});
+	const minutes = $derived(past.filter((p) => p.cooked_at && p.recipe_id).map((p) => kitchen.recipe(p.recipe_id)?.prep_minutes ?? 0).filter(Boolean));
+	const avgMin = $derived(minutes.length ? Math.round(minutes.reduce((a, b) => a + b, 0) / minutes.length) : null);
+	const together = $derived(past.filter((p) => p.cooks.length > 1).length);
+	const shoppers = $derived([...kitchen.members].map((m) => ({ m, n: trips.filter((t) => t.shoppers.includes(m.id)).length })).sort((a, b) => b.n - a.n));
+	const maxShop = $derived(Math.max(1, ...shoppers.map((c) => c.n)));
+	const tripTotal = $derived(trips.reduce((s, t) => s + Number(t.total ?? 0), 0));
+	const tossedLeft = $derived(waste.filter((w) => w.unit === 'portie').length);
 	const maxCook = $derived(Math.max(1, ...cooks.map((c) => c.n)));
 </script>
 
@@ -65,6 +83,29 @@
 			{#each cooks as { m, n } (m.id)}
 				<div class="bar"><span class="nm">{m.name}</span><span class="track"><span class="fill" style="width: {(n / maxCook) * 100}%"></span></span><span class="n">{n}</span></div>
 			{/each}
+		</section>
+	{/if}
+
+	{#if trips.length}
+		<section class="card stack">
+			<h2>Winkelrondes</h2>
+			{#if shoppers.length > 1}
+				{#each shoppers as { m, n } (m.id)}
+					<div class="bar"><span class="nm">{m.name}</span><span class="track"><span class="fill" style="width: {(n / maxShop) * 100}%"></span></span><span class="n">{n}</span></div>
+				{/each}
+			{/if}
+			<div class="row"><span>Rondes</span><strong>{trips.length}{trips.some((t) => t.shoppers.length > 1) ? ` · ${trips.filter((t) => t.shoppers.length > 1).length}× samen` : ''}</strong></div>
+			{#if tripTotal > 0}<div class="row"><span>Geschat per ronde</span><strong>{fmtEuro(tripTotal / trips.length)}</strong></div>{/if}
+		</section>
+	{/if}
+
+	{#if avgMin || together || waste.length}
+		<section class="card stack">
+			<h2>Koken en weggooien</h2>
+			{#if avgMin}<div class="row"><span>Gemiddelde kooktijd</span><strong>{avgMin} min</strong></div>{/if}
+			{#if together}<div class="row"><span>Samen gekookt</span><strong>{together}×</strong></div>{/if}
+			<div class="row"><span>Weggegooid, over datum</span><strong>{waste.length - tossedLeft}×</strong></div>
+			<div class="row"><span>Restjes weggegooid</span><strong>{tossedLeft}×</strong></div>
 		</section>
 	{/if}
 

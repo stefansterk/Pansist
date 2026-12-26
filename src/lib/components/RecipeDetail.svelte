@@ -45,7 +45,7 @@
 {:else}
 	<div class="stack">
 		<div class="sub" style="margin: 0">
-			{[`${r.servings} ${r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), kitchen.costPerPortion(r.id) ? `${kitchen.costPerPortion(r.id)!.complete ? '' : '± '}${fmtEuro(kitchen.costPerPortion(r.id)!.cost)} p.p.` : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
+			{[`${r.servings} ${r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), kitchen.costPerPortion(r.id) ? `${kitchen.costPerPortion(r.id)!.complete ? '' : '± '}${fmtEuro(kitchen.costPerPortion(r.id)!.cost)} p.p.` : null, kitchen.isWholegrain(r.id) ? 'volkoren' : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
 		</div>
 		<div class="row3">
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}

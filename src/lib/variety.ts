@@ -43,6 +43,14 @@ const PROT_RE: [Protein, RegExp][] = [
 	['kaas', /halloumi|paneer|\bfeta|mozzarella|geitenkaas|kaas/]
 ];
 
+const GRAIN = /pasta(?!saus)|spaghetti|penne|macaroni|lasagne|tagliatelle|fusilli|rijst(?!azijn|papier|olie)|brood(?!kruim)|wrap|tortilla|\bpita|\bnaan|couscous|noedel|\bmie\b|bulgur|quinoa|pizza(bodem|deeg)/;
+const WHOLE = /volkoren|zilvervlies|meergranen|bulgur|quinoa|haver|rogge/;
+/** Of alle graanproducten volkoren zijn; null als er geen graan in zit. */
+export function wholegrain(ingredients: string[]): boolean | null {
+	const g = ingredients.map((s) => s.toLowerCase().normalize('NFC')).filter((s) => GRAIN.test(s));
+	return g.length ? g.every((s) => WHOLE.test(s)) : null;
+}
+
 const norm = (s: string) => s.toLowerCase().normalize('NFC');
 
 /** De naam van het gerecht gaat voor; daarna de ingrediënten. */

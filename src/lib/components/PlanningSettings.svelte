@@ -58,6 +58,25 @@
 		<input type="checkbox" class="toggle" checked={p.quick_weekdays} onchange={(e) => set({ quick_weekdays: e.currentTarget.checked })} disabled={busy} />
 	</label>
 	<label class="row">
+		<div><div class="lbl">Liever volkoren</div><div class="sub" style="margin: 0">Volkoren pasta, brood en zilvervliesrijst gaan voor</div></div>
+		<input type="checkbox" class="toggle" checked={p.prefer_wholegrain} onchange={(e) => set({ prefer_wholegrain: e.currentTarget.checked })} disabled={busy} />
+	</label>
+	<div class="row">
+		<div><div class="lbl">Restjes in de koelkast</div><div class="sub" style="margin: 0">Zo lang blijven ze goed; de vriezer is 90 dagen</div></div>
+		<div class="step">
+			<button class="btn" onclick={() => set({ fridge_days: Math.max(1, p.fridge_days - 1) })} disabled={busy} aria-label="Eén dag korter">−</button>
+			<output>{p.fridge_days} d</output>
+			<button class="btn" onclick={() => set({ fridge_days: Math.min(7, p.fridge_days + 1) })} disabled={busy} aria-label="Eén dag langer">+</button>
+		</div>
+	</div>
+	<div class="row wk">
+		<div><div class="lbl">Weekoverzicht</div></div>
+		<div class="seg" role="group" aria-label="Weekoverzicht">
+			<button class={{ on: p.week_start === 'vandaag' }} aria-pressed={p.week_start === 'vandaag'} onclick={() => set({ week_start: 'vandaag' })} disabled={busy}>Vanaf vandaag</button>
+			<button class={{ on: p.week_start === 'maandag' }} aria-pressed={p.week_start === 'maandag'} onclick={() => set({ week_start: 'maandag' })} disabled={busy}>Ma t/m zo</button>
+		</div>
+	</div>
+	<label class="row">
 		<div><div class="lbl">Etenstijd</div><div class="sub" style="margin: 0">Voor de agenda</div></div>
 		<input type="time" class="input time" value={p.dinner_time.slice(0, 5)} onchange={(e) => e.currentTarget.value && set({ dinner_time: e.currentTarget.value })} disabled={busy} />
 	</label>
@@ -96,6 +115,11 @@
 	.step { display: grid; grid-template-columns: 40px 44px 40px; align-items: center; gap: 4px; flex-shrink: 0; }
 	.step .btn { min-height: 38px; padding: 0; font-size: 18px; }
 	.step output { text-align: center; font-weight: 600; }
+	.wk { flex-wrap: wrap; }
+	.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+	.seg button { min-height: 38px; padding: 0 12px; border: none; border-radius: 9px; background: none; color: var(--ink); font-size: 14px; cursor: pointer; }
+	.seg button.on { background: var(--green); color: #fff; font-weight: 600; }
+	@media (prefers-color-scheme: dark) { .seg button.on { color: #0d1f16; } }
 	.toggle { width: 22px; height: 22px; accent-color: var(--green); flex-shrink: 0; }
 	.time { width: 130px; min-height: 42px; flex-shrink: 0; }
 </style>

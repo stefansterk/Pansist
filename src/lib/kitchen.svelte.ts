@@ -8,7 +8,7 @@ import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal } from './types';
-import { BASES, PROTEINS, baseOf, proteinOf, type Base, type Protein } from './variety';
+import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
 import { addDaysISO, daysUntil } from './format';
 
 export type Need = { product_id: string; qty: number };
@@ -307,21 +307,48 @@ class Kitchen {
 		return { have: needs.filter((n) => pantry.covered(n.product_id, n.qty)).length, total: needs.length };
 	}
 	/** Geschatte kosten per portie op basis van bekende prijzen. */
-	costPerPortion(rid: string, choices?: Choices | null): { cost: number; complete: boolean } | null {
+	costPerPortion(rid: string, choices?: Choices | null, bio?: boolean | null): { cost: number; complete: boolean; save: number; offers: string[] } | null {
 		const r = this.recipe(rid);
 		if (!r) return null;
 		const { needs, unknown } = this.needs(rid, r.servings, choices);
 		let cost = 0;
 		let known = 0;
+		let save = 0;
+		const offers: string[] = [];
 		for (const n of needs) {
 			// Rekenen met wat er op de lijst zou komen: de bio-variant als het huishouden bio wil.
 			const p = pantry.product(n.product_id);
-			const b = p ? pantry.buyChoice(p) : undefined;
-			const c = (p && b && b.id !== p.id ? pantry.costOf(b.id, convert(n.qty, p, b) ?? 0) : null) ?? pantry.costOf(n.product_id, n.qty);
+			const b = p ? pantry.buyChoice(p, bio) : undefined;
+			// Wat er echt gekocht wordt: het product zelf of de bio-variant, met de hoeveelheid in die eenheid.
+			const alt = p && b && b.id !== p.id && pantry.pick(b.id, undefined, bio) ? { id: b.id, qty: convert(n.qty, p, b) ?? 0, pack: b.pack } : null;
+			const buy = alt ?? { id: n.product_id, qty: n.qty, pack: p?.pack ?? 1 };
+			const c = pantry.costOf(buy.id, buy.qty, undefined, bio);
 			if (c !== null) { cost += c; known++; }
+			const pr = pantry.pick(buy.id, undefined, bio);
+			const reg = pr?.is_offer ? pantry.regularOf(pr) : null;
+			if (pr && reg && reg.price > pr.price) {
+				save += ((reg.price - pr.price) * buy.qty) / buy.pack;
+				offers.push(pantry.product(buy.id)!.name);
+			}
 		}
 		if (known === 0) return null;
-		return { cost: cost / r.servings, complete: known === needs.length && unknown.length === 0 };
+		return { cost: cost / r.servings, complete: known === needs.length && unknown.length === 0, save: save / r.servings, offers };
+	}
+	/** Hoeveel meer een portie kost als alles biologisch is; null als er geen bio-keuze of bio-prijs bekend is. */
+	bioExtra(rid: string, choices?: Choices | null): number | null {
+		const r = this.recipe(rid);
+		if (!r) return null;
+		const some = this.needs(rid, r.servings, choices).needs.some((n) => {
+			const p = pantry.product(n.product_id);
+			return !!p && (pantry.hasBioPrice(p.id) || !!pantry.bioVariant(p) || !!p.bio_of);
+		});
+		const yes = some ? this.costPerPortion(rid, choices, true) : null;
+		const no = some ? this.costPerPortion(rid, choices, false) : null;
+		return yes && no ? yes.cost - no.cost : null;
+	}
+	/** Of dit gerecht volkoren is; null als er geen graanproduct in zit. */
+	isWholegrain(rid: string, choices?: Choices | null) {
+		return wholegrain(this.ingredientsFor(rid, choices).map((i) => `${i.name} ${i.product_id ? (pantry.product(i.product_id)?.name ?? '') : ''}`));
 	}
 	/** Indicatie van de Nutri-Score van een gerecht: gemiddelde van de gekoppelde producten, gewogen naar hoeveelheid. */
 	nutriOf(rid: string, choices?: Choices | null): { grade: Grade; approx: boolean } | null {
@@ -352,7 +379,7 @@ class Kitchen {
 	// ---------- slim plannen ----------
 
 	get prefs() {
-		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as const, ...(this.settings ?? {}) };
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, ...(this.settings ?? {}) };
 	}
 
 	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
@@ -432,6 +459,10 @@ class Kitchen {
 		}
 		if (clash) reasons.push(`kort na elkaar ${clash}`);
 		else if (around.length && (base || prot)) reasons.push('afwisselend');
+		if (prefs.prefer_wholegrain && this.isWholegrain(r.id, choices)) { s += 2; reasons.push('volkoren'); }
+		// Aanbiedingen: een klein zetje, zodat het nooit belangrijker wordt dan wat op moet
+		const deal = this.costPerPortion(r.id, choices);
+		if (deal && deal.save * r.servings >= 0.1) { s += Math.min(3, deal.save * r.servings * 1.5); reasons.push(`aanbieding: ${deal.offers.slice(0, 2).join(', ').toLowerCase()}`); }
 		// Doordeweeks liever snel
 		const wd = new Date(date + 'T12:00:00').getDay();
 		if (prefs.quick_weekdays && wd >= 1 && wd <= 4 && r.prep_minutes) {
@@ -670,7 +701,7 @@ class Kitchen {
 
 	async addLeftover(name: string, recipe_id: string | null, portions: number, location: Leftover['location'] = 'koelkast') {
 		const household_id = this.hh();
-		const until = addDaysISO(todayISO(), location === 'vriezer' ? 90 : 3);
+		const until = addDaysISO(todayISO(), location === 'vriezer' ? 90 : this.prefs.fridge_days);
 		const { data, error } = await supabase!.from('leftovers').insert({ household_id, recipe_id, name: name.slice(0, 100), portions, location, until }).select().single();
 		if (error) throw error;
 		if (!this.leftovers.some((x) => x.id === data.id)) this.leftovers = [...this.leftovers, data as Leftover];
@@ -690,6 +721,13 @@ class Kitchen {
 		const { error } = await supabase!.from('leftovers').delete().eq('id', id);
 		if (error) throw error;
 		this.leftovers = this.leftovers.filter((x) => x.id !== id);
+	}
+
+	/** Restjes weggegooid: telt mee in de statistieken. */
+	async tossLeftover(l: Leftover) {
+		const household_id = this.hh();
+		await this.removeLeftover(l.id);
+		await supabase!.from('waste_log').insert({ household_id, product_id: null, name: `Restjes ${l.name}`.slice(0, 100), qty: l.portions, unit: 'portie' });
 	}
 
 	/** Restjes gegeten: porties eraf, op = weg. */

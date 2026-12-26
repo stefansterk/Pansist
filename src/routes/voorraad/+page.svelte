@@ -130,7 +130,7 @@
 						<div class="main static"><span class="name">{l.name}</span><span class="meta">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · {l.location} · t/m {fmtDate(l.until)}</span></div>
 						<div class="quick wide">
 							{#if l.location === 'koelkast'}<button onclick={() => kitchen.moveLeftover(l, 'vriezer')}>Naar vriezer</button>{:else}<button onclick={() => kitchen.moveLeftover(l, 'koelkast')}>Ontdooien</button>{/if}
-							<button onclick={() => kitchen.removeLeftover(l.id)}>Weg</button>
+							<button onclick={() => bulk(() => kitchen.tossLeftover(l), [l.id], 'Weggegooid')}>Weg</button>
 						</div>
 					</li>
 				{/each}

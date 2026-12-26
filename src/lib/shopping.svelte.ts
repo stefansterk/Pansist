@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
-import type { Product } from './types';
+import type { Product, Store } from './types';
 import { convert } from './substitutes';
 import { pantry } from './pantry.svelte';
 import { kitchen } from './kitchen.svelte';
@@ -55,7 +55,10 @@ export type Line = {
 	needBy: string; // eerste dag waarop het nodig is
 	due: string | null; // eerste geplande dag die dit nodig heeft; null = alleen voor de minimumvoorraad of zelf toegevoegd
 	manual: ShoppingItem | null;
+	bio?: boolean; // minstens één gerecht vraagt dit biologisch
 };
+
+export type DeliveryAlert = { store: Store; kind: 'deadline' | 'bezorgd'; date: string; deadline?: Date; open: number; basket: number };
 
 type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; at: string };
 
@@ -162,19 +165,19 @@ class Shopping {
 		const arrive = (upTo: string) => { for (const a of arriving) if (!a.used && a.date <= upTo) { add(a.id, a.qty); a.used = true; } };
 
 		// Behoefte per dag uit de planning, op volgorde van datum
-		const demand: { date: string; pid: string; qty: number; why: string }[] = [];
+		const demand: { date: string; pid: string; qty: number; why: string; bio?: boolean | null }[] = [];
 		for (const plan of kitchen.plans) {
 			if (plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.skipped || plan.date < today || plan.date >= end) continue;
 			const r = kitchen.recipe(plan.recipe_id);
 			const wd = plan.date === today ? 'vandaag' : new Date(plan.date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
-			for (const n of kitchen.needs(plan.recipe_id, kitchen.cookPortions(plan), plan.choices).needs) demand.push({ date: plan.date, pid: n.product_id, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}` });
+			for (const n of kitchen.needs(plan.recipe_id, kitchen.cookPortions(plan), plan.choices).needs) demand.push({ date: plan.date, pid: n.product_id, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}`, bio: plan.bio });
 		}
 		demand.sort((a, b) => a.date.localeCompare(b.date));
 
-		type Buy = { now: number; later: number; laterFrom: string | null; needBy: string | null; laterNeedBy: string | null; due: string | null; reasons: string[]; laterReasons: string[] };
+		type Buy = { now: number; later: number; laterFrom: string | null; needBy: string | null; laterNeedBy: string | null; due: string | null; bio: boolean; reasons: string[]; laterReasons: string[] };
 		const buys = new Map<string, Buy>();
 		const buy = (id: string) => {
-			if (!buys.has(id)) buys.set(id, { now: 0, later: 0, laterFrom: null, needBy: null, laterNeedBy: null, due: null, reasons: [], laterReasons: [] });
+			if (!buys.has(id)) buys.set(id, { now: 0, later: 0, laterFrom: null, needBy: null, laterNeedBy: null, due: null, bio: false, reasons: [], laterReasons: [] });
 			return buys.get(id)!;
 		};
 		for (const d of demand) {
@@ -184,9 +187,10 @@ class Shopping {
 			const { uses, short } = pantry.allocate(d.pid, d.qty, have);
 			for (const u of uses) add(u.product_id, -u.qty);
 			if (short <= 0) continue;
-			const c = pantry.buyChoice(p);
+			const c = pantry.buyChoice(p, d.bio);
 			const qty = convert(short, p, c) ?? short;
 			const b = buy(c.id);
+			b.bio ||= pantry.wantsBio(c.id, d.bio);
 			const shelf = pantry.shelfDays(c);
 			if (shelf && daysUntil(d.date) >= shelf) {
 				b.later += qty;
@@ -210,6 +214,7 @@ class Shopping {
 			const qty = convert(p.min_qty - Math.max(0, total), p, c) ?? p.min_qty;
 			const b = buy(c.id);
 			b.now += qty;
+			b.bio ||= pantry.wantsBio(c.id);
 			b.needBy ??= today;
 			b.reasons.push(total <= 1e-9 ? 'op' : 'bijna op');
 			add(c.id, qty);
@@ -220,7 +225,7 @@ class Shopping {
 			const b = buys.get(p.id);
 			if (!b) continue;
 			const round = (q: number) => Math.ceil(q / p.pack - 1e-9) * p.pack;
-			const base = { product_id: p.id, name: p.name, unit: p.unit, store_id: p.store_id, category: p.category, manual: null };
+			const base = { product_id: p.id, name: p.name, unit: p.unit, store_id: p.store_id, category: p.category, manual: null, bio: b.bio };
 			if (b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}`, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? today, due: b.due });
 			if (b.later > 1e-9) out.push({ ...base, key: `later-${p.id}`, qty: round(b.later), reasons: b.laterReasons, later: b.laterFrom, needBy: b.laterNeedBy ?? today, due: null });
 		}
@@ -243,15 +248,44 @@ class Shopping {
 	nextDelivery(storeId: string | null): { date: string; deadline: Date } | null {
 		const st = pantry.store(storeId);
 		if (!st || st.kind !== 'bezorg' || !st.delivery_days?.length) return null;
+		const list = this.deliveryOptions(st);
+		// Zelf gekozen dag, zolang je daarvoor nog kunt bestellen; daarna vanzelf weer de eerstvolgende.
+		return list.find((x) => x.date === st.chosen_delivery) ?? list[0] ?? null;
+	}
+	/** Bezorgdagen in de komende twee weken waarvoor je nog kunt bestellen. */
+	deliveryOptions(st: Store): { date: string; deadline: Date }[] {
 		const now = new Date();
-		for (let i = 0; i < 15; i++) {
-			const date = addDaysISO(todayISO(), i);
-			const wd = new Date(date + 'T12:00:00').getDay();
-			if (!st.delivery_days.includes(wd)) continue;
-			const deadline = new Date(new Date(date + 'T00:00:00').getTime() - (st.order_cutoff_hours ?? 24) * 3600000);
-			if (deadline > now) return { date, deadline };
+		return Array.from({ length: 15 }, (_, i) => addDaysISO(todayISO(), i))
+			.filter((date) => st.delivery_days?.includes(new Date(date + 'T12:00:00').getDay()))
+			.map((date) => ({ date, deadline: new Date(new Date(date + 'T00:00:00').getTime() - (st.order_cutoff_hours ?? 24) * 3600000) }))
+			.filter((x) => x.deadline > now);
+	}
+	/** Andere bezorgdag. Wat al in het mandje zit voor de huidige dag, verhuist mee; zo blijft het één bestelling. */
+	async chooseDelivery(st: Store, date: string): Promise<number> {
+		this.hh();
+		const cur = this.nextDelivery(st.id);
+		if (!cur || cur.date === date) return 0;
+		const ids = this.items.filter((i) => i.store_id === st.id && i.ordered_at && !i.checked_at && i.delivery_date === cur.date).map((i) => i.id);
+		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: date });
+		if (ids.length) {
+			const { error } = await supabase!.from('shopping_items').update({ delivery_date: date }).in('id', ids);
+			if (error) throw error;
+			this.items = this.items.map((x) => (ids.includes(x.id) ? { ...x, delivery_date: date } : x));
 		}
-		return null;
+		return ids.length;
+	}
+	/** Wat nu aandacht vraagt bij bezorgwinkels: bijna de deadline, of bezorgd maar nog niet verwerkt. */
+	get deliveryAlerts(): DeliveryAlert[] {
+		const out: DeliveryAlert[] = [];
+		const lines = this.lines;
+		for (const st of pantry.stores.filter((s) => s.kind === 'bezorg')) {
+			const d = this.nextDelivery(st.id);
+			const open = d ? lines.filter((l) => l.store_id === st.id && !l.later && !(l.due && l.due < d.date)).length : 0;
+			const basket = d ? this.items.filter((i) => i.store_id === st.id && i.ordered_at && !i.checked_at && i.delivery_date === d.date).length : 0;
+			if (d && d.deadline.getTime() - Date.now() < 24 * 3600000 && open + basket > 0) out.push({ store: st, kind: 'deadline', date: d.date, deadline: d.deadline, open, basket });
+			for (const o of this.orders) if (o.store_id === st.id && o.date <= todayISO()) out.push({ store: st, kind: 'bezorgd', date: o.date, open: 0, basket: o.items.length });
+		}
+		return out;
 	}
 
 	/** Besteld en nog niet bezorgd, per winkel en bezorgdag. */

@@ -4,7 +4,7 @@
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
-	import { addDaysISO, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
+	import { addDaysISO, fmtEuro, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
 	import { dietName, type Choices, type Meal, type MealKind, type MealPlan } from '#lib/types.js';
 
 	let { date, meal = 'diner', presetRecipe = null, cook = false, onDone, onMeal }: { date: string; meal?: Meal; presetRecipe?: string | null; cook?: boolean; onDone: () => void; onMeal?: (m: Meal) => void } = $props();
@@ -30,6 +30,7 @@
 	let cooking = $state(false);
 	let moving = $state(false);
 	let extra = $state(existing?.extra_portions ?? 0);
+	let bio = $state<boolean | null>(existing?.bio ?? null);
 	// Bakken gaat per keer: 1x het hele recept.
 	let times = $state(existing?.servings ? Math.max(1, Math.round(existing.servings / (kitchen.recipe(existing.recipe_id)?.servings || 1))) : 1);
 	// svelte-ignore state_referenced_locally
@@ -61,6 +62,10 @@
 	const slotAllergy = $derived(slotRows.flatMap((s) => s.options.filter((x) => x.on).flatMap((x) => x.hits.allergy)));
 	const variant = $derived(kitchen.variantOf(recipeId, choices));
 	const needs = $derived(recipeId ? kitchen.needs(recipeId, cookN, choices) : { needs: [], unknown: [] });
+	// Biologisch voor dit gerecht: alleen te kiezen als er bio-prijzen of bio-varianten bekend zijn
+	const bioExtra = $derived(recipeId ? kitchen.bioExtra(recipeId, choices) : null);
+	const costNow = $derived(recipeId ? kitchen.costPerPortion(recipeId, choices, bio) : null);
+	const bioOn = $derived(bio ?? (!!costNow && !!recipeId && Math.abs(costNow.cost - (kitchen.costPerPortion(recipeId, choices, true)?.cost ?? 0)) < 0.005));
 	const isPast = $derived(date <= todayISO());
 	const allIds = $derived(kitchen.members.map((m) => m.id));
 	const short = $derived(needs.needs.filter((n) => !pantry.covered(n.product_id, n.qty)));
@@ -84,6 +89,7 @@
 				eaters: everyone ? null : eaters,
 				guests,
 				extra_portions: kind === 'recept' && meal !== 'bakken' ? extra : 0,
+				bio: kind === 'recept' ? bio : null,
 				servings: meal === 'bakken' && recipe ? recipe.servings * times : null,
 				note: note.trim() || null,
 				leftover_id: kind === 'restjes' ? leftoverId : null,
@@ -291,6 +297,9 @@
 					</fieldset>
 				{/each}
 				{#if slotAllergy.length}<div class="note warnnote" role="alert">Let op: allergie voor {slotAllergy.join(', ')}</div>{/if}
+				{#if bioExtra !== null && Math.abs(bioExtra) >= 0.01}
+					<label class="biorow"><span><strong>Biologisch</strong><br /><span class="sub" style="margin: 0">{bioOn ? `zonder bio ${bioExtra > 0 ? 'scheelt het' : 'is het duurder:'} ${fmtEuro(Math.abs(bioExtra) * cookN)}` : `${bioExtra > 0 ? 'kost' : 'scheelt'} ${fmtEuro(Math.abs(bioExtra) * cookN)}${bioExtra > 0 ? ' meer' : ''}`}</span></span><input type="checkbox" checked={bioOn} onchange={(e) => (bio = e.currentTarget.checked)} /></label>
+				{/if}
 				{#if needs.needs.length}
 					{#if short.length}
 						<div class="note warnnote">Nog nodig: {short.map((n) => pantry.product(n.product_id)?.name).join(', ')}</div>
@@ -394,6 +403,8 @@
 
 <style>
 	.target { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 40px; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; padding: 0; }
+	.biorow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+	.biorow input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }
 	.askrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 	.also { border-top: 1px solid var(--line); padding-top: 12px; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

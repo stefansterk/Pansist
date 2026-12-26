@@ -5,7 +5,7 @@ export type Category =
 	| 'groente' | 'brood' | 'vlees' | 'zuivel' | 'droog' | 'conserven'
 	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'overig';
 
-export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number };
+export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null };
 
 export type Product = {
 	id: string;
@@ -135,6 +135,8 @@ export type MealPlan = {
 	servings?: number | null;
 	/** Stond gepland, maar is niet gekookt of gegeten. */
 	skipped?: boolean;
+	/** Biologisch voor dit gerecht; leeg = zoals het huishouden heeft ingesteld. */
+	bio?: boolean | null;
 	used?: Used[] | null;
 };
 
@@ -153,6 +155,11 @@ export type HouseholdSettings = {
 	allergies: string[];
 	avoid: string[];
 	bio_mode: 'niet' | 'vers' | 'altijd';
+	/** Weekoverzicht vanaf vandaag, of van maandag t/m zondag. */
+	week_start: 'vandaag' | 'maandag';
+	/** Zo lang blijven restjes goed in de koelkast. */
+	fridge_days: number;
+	prefer_wholegrain: boolean;
 };
 
 export type Price = {

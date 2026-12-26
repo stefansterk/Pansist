@@ -18,6 +18,7 @@
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
 	import CooksWeek from '#lib/components/CooksWeek.svelte';
+	import DeliveryAlerts from '#lib/components/DeliveryAlerts.svelte';
 	import FillWeek from '#lib/components/FillWeek.svelte';
 
 	$effect(() => {
@@ -40,12 +41,15 @@
 	let busy = $state('');
 
 	const planRecipe = $derived(page.url.searchParams.get('plan'));
-	const start = $derived(addDaysISO(todayISO(), offset * 7));
+	// Vanaf vandaag, of de kalenderweek van maandag t/m zondag
+	const calendar = $derived(kitchen.prefs.week_start === 'maandag');
+	const monday = (d: string) => addDaysISO(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
+	const start = $derived(addDaysISO(calendar ? monday(todayISO()) : todayISO(), offset * 7));
 	const dates = $derived(Array.from({ length: 7 }, (_, i) => addDaysISO(start, i)));
 	// De week die in beeld is, maar nooit dagen die al voorbij zijn.
 	const aiFrom = $derived(offset > 0 ? start : todayISO());
 	const aiPrompts = $derived([
-		{ label: 'Vul mijn week', q: `Kijk naar ons huishouden, onze gerechten, de voorraad en wat er al gepland staat. Stel avondeten voor op de lege dagen van ${aiFrom} t/m ${addDaysISO(aiFrom, 6)}. Laat me eerst je voorstel zien en zet het pas in Pansist als ik akkoord ben.` },
+		{ label: 'Vul mijn week', q: `Kijk naar ons huishouden, onze gerechten, de voorraad en wat er al gepland staat. Stel avondeten voor op de lege dagen van ${aiFrom} t/m ${dates[6] >= aiFrom ? dates[6] : addDaysISO(aiFrom, 6)}. Laat me eerst je voorstel zien en zet het pas in Pansist als ik akkoord ben.` },
 		{ label: 'Wat kan ik koken met wat op moet?', q: 'Kijk in de voorraad wat het eerst over datum gaat en stel een paar gerechten voor waarmee we dat opmaken. Houd rekening met onze allergieën.' },
 		{ label: 'Iets anders voor vandaag', q: 'Ik wil vanavond iets anders eten dan gepland. Stel drie gerechten voor die passen bij wat we in huis hebben, en vraag welke je op vandaag mag zetten.' }
 	]);
@@ -55,7 +59,8 @@
 	const plansInView = $derived(dates.map((d) => kitchen.plan(d)).filter((p): p is MealPlan => !!p && !p.skipped));
 	const veg = $derived(plansInView.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
 	// Ook ontbijt, lunch en bakken kosten geld.
-	const weekCost = $derived(kitchen.live.filter((p) => dates.includes(p.date)).reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices) : null; return s + (c ? c.cost * kitchen.cookPortions(p) : 0); }, 0));
+	const weekCost = $derived(kitchen.live.filter((p) => dates.includes(p.date)).reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices, p.bio) : null; return s + (c ? c.cost * kitchen.cookPortions(p) : 0); }, 0));
+	const weekSave = $derived(kitchen.live.filter((p) => dates.includes(p.date) && p.recipe_id).reduce((s, p) => s + (kitchen.costPerPortion(p.recipe_id!, p.choices, p.bio)?.save ?? 0) * kitchen.cookPortions(p), 0));
 	const emptyDays = $derived(dates.filter((d) => d >= todayISO() && !kitchen.plan(d)).length);
 	const expired = $derived(ready ? pantry.products.filter((p) => { const e = pantry.nextExpiry(p.id); return e && daysUntil(e) < 0 && pantry.stockOf(p.id) > 0; }) : []);
 	const soon = $derived(ready ? kitchen.useFirst().filter((u) => daysUntil(u.expires) >= 0) : []);
@@ -99,6 +104,11 @@
 		return needs.filter((n) => pantry.covered(n.product_id, n.qty)).map((n) => pantry.product(n.product_id)?.name.toLowerCase()).filter(Boolean) as string[];
 	};
 
+	const priceOf = (p: MealPlan) => {
+		const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices, p.bio) : null;
+		const n = kitchen.cookPortions(p);
+		return c ? { now: c.cost * n, save: c.save * n } : null;
+	};
 	const extrasOn = (d: string) => (['ontbijt', 'lunch', 'bakken'] as Meal[]).map((m) => kitchen.plan(d, m)).filter((p): p is MealPlan => !!p);
 
 	// ---------- nog niet duidelijk of het gekookt is ----------
@@ -174,7 +184,7 @@
 		act(`s-${d}`, () => kitchen.savePlan({ date: d, kind: 'recept', recipe_id: r.id, choices: variant ? choices : null, cooks: [], eaters: null, guests: 0 }), `${r.name}${variant ? ` (${variant})` : ''} gepland op ${weekday(d)} ${dayNum(d)}`);
 	const iCook = (p: MealPlan) => auth.member && act(`c-${p.date}`, () => kitchen.savePlan({ ...p, cooks: p.cooks.includes(auth.member!.id) ? p.cooks.filter((c) => c !== auth.member!.id) : [...p.cooks, auth.member!.id] }));
 
-	const title = $derived(offset === 0 ? 'Komende 7 dagen' : offset > 0 ? `Over ${offset * 7} dagen` : `${-offset * 7} dagen terug`);
+	const title = $derived(calendar ? (offset === 0 ? 'Deze week' : offset === 1 ? 'Volgende week' : offset === -1 ? 'Vorige week' : `Week ${weekNo(dates[0])}`) : offset === 0 ? 'Komende 7 dagen' : offset > 0 ? `Over ${offset * 7} dagen` : `${-offset * 7} dagen terug`);
 	const range = $derived(`${weekday(dates[0])} ${dayNum(dates[0])} ${new Date(dates[0] + 'T12:00:00').toLocaleDateString('nl-NL', { month: 'short' })} – ${weekday(dates[6])} ${dayNum(dates[6])} ${new Date(dates[6] + 'T12:00:00').toLocaleDateString('nl-NL', { month: 'short' })}`);
 </script>
 
@@ -212,6 +222,7 @@
 			<span class="chip ok">{plansInView.length} gepland</span>
 			<span class={['chip', veg >= kitchen.prefs.veg_target ? 'ok' : 'warn']}>{veg}/{kitchen.prefs.veg_target} vega</span>
 			{#if weekCost > 0}<span class="chip">± {fmtEuro(weekCost)}</span>{/if}
+			{#if weekSave >= 0.1}<span class="chip ok">−{fmtEuro(weekSave)} aanbieding</span>{/if}
 			{#if weekNs}<span class="chip" title={`Gemiddelde van ${weekNs.rated} van de ${weekNs.planned} gerechten met een Nutri-Score`}><Nutri grade={weekNs.grade} approx={weekNs.rated < weekNs.planned} /> gemiddeld</span>{/if}
 		</div>
 
@@ -224,6 +235,7 @@
 			</a>
 		{/if}
 
+		{#if offset === 0 && shopping.loaded}<DeliveryAlerts />{/if}
 		{#if ask}
 			<div class="card ask" role="group" aria-label="Gekookt?">
 				<div><strong>{askName}</strong> <span class="sub">· {weekday(ask.date)} {dayNum(ask.date)}{ask.meal !== 'diner' ? ` · ${MEAL_NAMES[ask.meal].toLowerCase()}` : ''}</span><br />{ask.kind === 'restjes' ? 'Zijn deze restjes opgegeten?' : ask.meal === 'diner' ? 'Is dit gekookt? Dan klopt je voorraad weer.' : 'Is dit gemaakt? Dan klopt je voorraad weer.'}</div>
@@ -287,7 +299,7 @@
 						{#if r?.prep_minutes}<span>⏱ {r.prep_minutes} min</span>{/if}
 						<span>{kitchen.portions(p)} pers.{p.extra_portions ? ` + ${p.extra_portions} extra` : ''}</span>
 						{#if r && kitchen.dietOf(r, p.choices)}<span class={['diet', kitchen.dietOf(r, p.choices)]}>{dietName(kitchen.dietOf(r, p.choices))}</span>{/if}
-						{#if r && kitchen.costPerPortion(r.id, p.choices)}<span>{fmtEuro(kitchen.costPerPortion(r.id, p.choices)!.cost * kitchen.cookPortions(p))}</span>{/if}
+						{#if priceOf(p)}<span>{fmtEuro(priceOf(p)!.now)}{p.bio ? ' bio' : ''}</span>{#if priceOf(p)!.save >= 0.1}<span class="deal">aanbieding −{fmtEuro(priceOf(p)!.save)}</span>{/if}{/if}
 					</span>
 					{#if p.cooked_at}
 						<span class="tag ok">✓ Gekookt</span>
@@ -422,6 +434,8 @@
 	@media (prefers-color-scheme: dark) { .ghost { color: #0d1f16; } }
 	.extras { display: flex; flex-direction: column; gap: 6px; padding: 0 14px 14px 72px; }
 	.extras button { text-align: left; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 10px; min-height: 40px; padding: 6px 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+	.deal { font-weight: 700; color: #b06a00; }
+	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
 	.variant { font-weight: 500; color: var(--muted); }
 	.suggs { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 72px; }
 	.sugg { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }

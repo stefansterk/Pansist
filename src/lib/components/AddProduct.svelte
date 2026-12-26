@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StoreDot from './StoreDot.svelte';
 	import Nutri from './Nutri.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { searchOff, lookupBarcode, matchStore, offSoldAt, contributeToOff, type OffProduct } from '#lib/off.js';
@@ -129,7 +130,7 @@
 				<button class={{ on: !storeFilter }} onclick={() => { storeFilter = ''; onInput(); }}>Alle winkels</button>
 				{#each pantry.stores as s (s.id)}
 					<button class={{ on: storeFilter === s.id }} onclick={() => { storeFilter = s.id; onInput(); }}>
-						{#if s.color}<span class="dot" style="background: {s.color}" aria-hidden="true"></span>{/if}{s.name}
+						{#if s.color}<StoreDot color={s.color} color2={s.color2} />{/if}{s.name}
 					</button>
 				{/each}
 			</div>
@@ -178,7 +179,6 @@
 	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
-	.dot { width: 10px; height: 10px; border-radius: 50%; }
 	.row { display: grid; grid-template-columns: 1fr 50px; gap: 8px; }
 	.scan { padding: 0; }
 	.group { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StoreDot from './StoreDot.svelte';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	let { showTitle = true }: { showTitle?: boolean } = $props();
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
@@ -6,11 +7,11 @@
 	import type { Store } from '#lib/types.js';
 	import Confirm from './Confirm.svelte';
 
-	const SUGGESTIONS: { name: string; kind: Store['kind']; color: string }[] = [
+	const SUGGESTIONS: { name: string; kind: Store['kind']; color: string; color2?: string }[] = [
 		{ name: 'Albert Heijn', kind: 'winkel', color: '#00ADE6' },
-		{ name: 'Jumbo', kind: 'winkel', color: '#EEB717' },
-		{ name: 'Lidl', kind: 'winkel', color: '#0050AA' },
-		{ name: 'Aldi', kind: 'winkel', color: '#00005F' },
+		{ name: 'Jumbo', kind: 'winkel', color: '#EEB717', color2: '#000000' },
+		{ name: 'Lidl', kind: 'winkel', color: '#0050AA', color2: '#FFF000' },
+		{ name: 'Aldi', kind: 'winkel', color: '#00005F', color2: '#00B4DC' },
 		{ name: 'Plus', kind: 'winkel', color: '#7AB51D' },
 		{ name: 'Dirk', kind: 'winkel', color: '#E30613' },
 		{ name: 'Picnic', kind: 'bezorg', color: '#E1171E' },
@@ -29,12 +30,12 @@
 
 	const left = $derived(SUGGESTIONS.filter((s) => !pantry.stores.some((x) => x.name.toLowerCase() === s.name.toLowerCase())));
 
-	async function add(s: { name: string; kind?: Store['kind']; color?: string | null }) {
+	async function add(s: { name: string; kind?: Store['kind']; color?: string | null; color2?: string | null }) {
 		if (!s.name.trim()) return;
 		busy = true;
 		error = '';
 		try {
-			await pantry.saveStore({ name: s.name, kind: s.kind ?? 'winkel', color: s.color ?? null });
+			await pantry.saveStore({ name: s.name, kind: s.kind ?? 'winkel', color: s.color ?? null, color2: s.color2 ?? null });
 			name = '';
 		} catch (e) {
 			error = friendlyError(e);
@@ -81,7 +82,7 @@
 			{#each pantry.stores as s (s.id)}
 				<li class="st">
 					<div class="line">
-						<span class="dot" style="background: {s.color ?? 'var(--line)'}" aria-hidden="true"></span>
+						<StoreDot color={s.color} color2={s.color2} size={18} />
 						<button class="nm" onclick={() => (editId = editId === s.id ? null : s.id)} aria-expanded={editId === s.id}>
 							{s.name}{#if s.kind === 'bezorg'}<span class="tag">bezorgt{s.delivery_days?.length ? ` ${DAYS.filter(([d]) => s.delivery_days?.includes(d)).map(([, l]) => l).join(' ')}` : ''}</span>{/if}
 							<span class="chev" aria-hidden="true">{editId === s.id ? '▾' : '▸'}</span>
@@ -90,6 +91,11 @@
 					</div>
 					{#if editId === s.id}
 						<div class="edit">
+							<div class="cols">
+								<label><input type="color" value={s.color ?? '#888888'} onchange={(e) => patch(s, { color: e.currentTarget.value })} disabled={busy} /> Hoofdkleur (ring)</label>
+								<label><input type="color" value={s.color2 ?? s.color ?? '#888888'} onchange={(e) => patch(s, { color2: e.currentTarget.value })} disabled={busy} /> Tweede kleur (vulling)</label>
+								{#if s.color2}<button class="btn link" onclick={() => patch(s, { color2: null })} disabled={busy}>Eén kleur gebruiken</button>{/if}
+							</div>
 							<label class="lbl" for={`bio-${s.id}`}>Korting op biologisch (%)</label>
 							<input id={`bio-${s.id}`} class="input" inputmode="decimal" value={s.bio_discount || ''} placeholder="Geen, bijv. 10 met Mijn AH Premium" onchange={(e) => { const v = Number(e.currentTarget.value.replace(',', '.').replace('%', '').trim() || 0); patch(s, { bio_discount: Math.min(50, Math.max(0, v || 0)) }); }} />
 							<label class="opt"><input type="checkbox" checked={s.kind === 'bezorg'} onchange={(e) => patch(s, { kind: e.currentTarget.checked ? 'bezorg' : 'winkel' })} disabled={busy} /> Bezorgt aan huis</label>
@@ -155,7 +161,6 @@
 	.list li { border-top: 1px solid var(--line); }
 	.list li:first-child { border-top: none; }
 	.line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-	.dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
 	.nm { flex: 1; display: flex; gap: 8px; align-items: center; border: none; background: none; color: var(--ink); font-size: 16px; text-align: left; padding: 0; cursor: pointer; min-height: 44px; }
 	.chev { color: var(--muted); font-size: 12px; }
 	.edit { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px 24px; }
@@ -177,4 +182,7 @@
 	.seg { display: flex; background: var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
 	.seg button { flex: 1; min-height: 36px; border: none; border-radius: 9px; background: none; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
 	.seg button.on { background: var(--surface, #fff); font-weight: 600; }
+	.cols { display: grid; gap: 8px; justify-items: start; }
+	.cols label { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+	.cols input { width: 44px; height: 36px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; }
 </style>

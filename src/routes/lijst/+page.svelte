@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StoreDot from '#lib/components/StoreDot.svelte';
 	import { routes } from '#lib/route.svelte.js';
 	import type { Category } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
@@ -36,8 +37,8 @@
 	const done = $derived(shopping.done);
 
 	const storeTabs = $derived([
-		...pantry.stores.map((s) => ({ id: s.id, name: s.name, color: s.color, n: now.filter((l) => l.store_id === s.id).length })),
-		{ id: 'geen', name: 'Geen winkel', color: null, n: now.filter((l) => !l.store_id || !pantry.store(l.store_id)).length }
+		...pantry.stores.map((s) => ({ id: s.id, name: s.name, color: s.color, color2: s.color2 ?? null, n: now.filter((l) => l.store_id === s.id).length })),
+		{ id: 'geen', name: 'Geen winkel', color: null, color2: null, n: now.filter((l) => !l.store_id || !pantry.store(l.store_id)).length }
 	].filter((t) => t.id !== 'geen' || t.n > 0 || t.id === store));
 
 	const inStore = (l: Line) => store === 'alle' || (store === 'geen' ? !l.store_id || !pantry.store(l.store_id) : l.store_id === store);
@@ -187,7 +188,7 @@
 				<button role="tab" aria-selected={store === 'alle'} class={{ on: store === 'alle' }} onclick={() => (store = 'alle')}>Alle ({now.length})</button>
 				{#each storeTabs as t (t.id)}
 					<button role="tab" aria-selected={store === t.id} class={{ on: store === t.id }} onclick={() => (store = t.id)}>
-						{#if t.color}<span class="dot" style="background: {t.color}" aria-hidden="true"></span>{/if}{t.name} ({t.n})
+						{#if t.color}<StoreDot color={t.color} color2={t.color2} />{/if}{t.name} ({t.n})
 					</button>
 				{/each}
 			</div>
@@ -353,7 +354,6 @@
 	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
-	.dot { width: 10px; height: 10px; border-radius: 50%; }
 	.group { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 6px 0 8px; }
 	.emptylist { text-align: center; }
 	.list { list-style: none; margin: 0; padding: 0 6px 0 4px; }

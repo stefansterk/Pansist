@@ -21,10 +21,10 @@ class Pantry {
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
-	async load() {
+	async load(force = false) {
 		const hh = auth.member?.household_id;
 		if (!supabase || !hh) return;
-		if (this.household === hh && this.loaded) return;
+		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		const since = new Date(Date.now() - 365 * 86400000).toISOString();
 		const [s, p, b, pr] = await Promise.all([
@@ -55,8 +55,8 @@ class Pantry {
 		this.prices = ((pr.data as Price[] | null) ?? []).map((x) => ({ ...x, price: Number(x.price) }));
 		this.loaded = true;
 		this.snapshot();
-		this.subscribe(hh);
-		this.fillNutriScores().catch(() => {});
+		if (!force || !this.channel) this.subscribe(hh);
+		if (!force) this.fillNutriScores().catch(() => {});
 	}
 
 	/** Haalt op de achtergrond de Nutri-Score op voor producten met een barcode die nog niet opgezocht zijn. */

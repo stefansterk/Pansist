@@ -29,10 +29,10 @@ class Kitchen {
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
-	async load() {
+	async load(force = false) {
 		const hh = auth.member?.household_id;
 		if (!supabase || !hh) return;
-		if (this.household === hh && this.loaded) return;
+		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
 		const [r, i, p, m, st, lo] = await Promise.all([
@@ -65,7 +65,7 @@ class Kitchen {
 		this.leftovers = (lo.data as Leftover[] | null) ?? [];
 		this.loaded = true;
 		this.snapshot();
-		this.subscribe(hh);
+		if (!force || !this.channel) this.subscribe(hh);
 	}
 
 	private subscribe(hh: string) {

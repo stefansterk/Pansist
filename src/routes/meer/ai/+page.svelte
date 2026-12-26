@@ -4,6 +4,7 @@
 	import { supabase, functionsUrl } from '#lib/supabase.js';
 	import { fmtDate } from '#lib/format.js';
 	import { toast } from '#lib/toast.svelte.js';
+	import { ai, AI_APPS, type AiApp } from '#lib/ai.svelte.js';
 	import Confirm from '#lib/components/Confirm.svelte';
 
 	type Key = { id: string; label: string; hint: string; created_at: string; last_used_at: string | null };
@@ -29,6 +30,18 @@
 	$effect(() => {
 		if (auth.member) load();
 	});
+
+	let saving = $state(false);
+	async function setPref(p: { ai_button?: boolean; ai_app?: AiApp }) {
+		saving = true;
+		try {
+			await ai.save(p);
+		} catch (err) {
+			toast.show(friendlyError(err), 'warn');
+		} finally {
+			saving = false;
+		}
+	}
 
 	async function create(e: SubmitEvent) {
 		e.preventDefault();
@@ -125,6 +138,24 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</section>
 
+	<section class="card stack" aria-labelledby="knop">
+		<h2 id="knop">Knop "Vraag je AI"</h2>
+		<label class="row">
+			<span><span class="lbl">Knop tonen</span><br /><span class="sub">Bij Week rechtsonder en bij het toevoegen van een gerecht. Geldt alleen voor jou.</span></span>
+			<input type="checkbox" checked={ai.button} disabled={saving} onchange={(e) => { const el = e.currentTarget; setPref({ ai_button: el.checked }).then(() => (el.checked = ai.button)); }} />
+		</label>
+		{#if ai.button}
+			<div class="field">
+				<span class="lbl" id="welke">Welke AI gebruik je?</span>
+				<div class="apps" role="radiogroup" aria-labelledby="welke">
+					{#each AI_APPS as a (a.id)}
+						<button role="radio" aria-checked={ai.app === a.id} class={{ on: ai.app === a.id }} disabled={saving} onclick={() => setPref({ ai_app: a.id })}>{a.name}</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+	</section>
+
 	<section class="card stack" aria-labelledby="hoe">
 		<h2 id="hoe">Zo koppel je</h2>
 		<div class="field">
@@ -154,5 +185,10 @@
 	.keys li:first-child { border-top: none; padding-top: 0; }
 	.add { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 	.steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+	.row { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 48px; }
+	.row input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }
+	.apps { display: flex; flex-wrap: wrap; gap: 8px; }
+	.apps button { min-height: 42px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; cursor: pointer; }
+	.apps button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.error { color: var(--danger); margin: 0; }
 </style>

@@ -23,9 +23,11 @@ class Auth {
 		this.session = data.session;
 		await this.loadMembership();
 		this.ready = true;
-		supabase.auth.onAuthStateChange(async (_event, session) => {
+		supabase.auth.onAuthStateChange((_event, session) => {
+			const same = !!session && session.user.id === this.session?.user.id && !!this.member;
 			this.session = session;
-			await this.loadMembership();
+			// Los van deze melding: Supabase kan anders op zichzelf blijven wachten.
+			if (!same) setTimeout(() => this.loadMembership(), 0);
 		});
 	}
 

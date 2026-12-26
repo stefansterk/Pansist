@@ -59,10 +59,10 @@ class Shopping {
 		}
 	}
 
-	async load() {
+	async load(force = false) {
 		const hh = auth.member?.household_id;
 		if (!supabase || !hh) return;
-		if (this.household === hh && this.loaded) return;
+		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		this.pending = this.readPending();
 		const since = new Date(Date.now() - 36 * 3600000).toISOString();
@@ -77,7 +77,7 @@ class Shopping {
 		this.items = (data as ShoppingItem[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
 		this.loaded = true;
 		this.snapshot();
-		this.subscribe(hh);
+		if (!force || !this.channel) this.subscribe(hh);
 		this.flush();
 	}
 

@@ -11,6 +11,8 @@
 	import Empty from '#lib/components/Empty.svelte';
 	import { fmtEuro } from '#lib/format.js';
 	import Sheet from '#lib/components/Sheet.svelte';
+	import AiAsk from '#lib/components/AiAsk.svelte';
+	import { ai } from '#lib/ai.svelte.js';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
 
@@ -26,7 +28,7 @@
 	let type = $state<MealType | 'alle'>('alle');
 	const typesUsed = $derived(MEAL_TYPES.filter((t) => kitchen.recipes.some((r) => (r.meal_type ?? 'diner') === t.id)));
 	let addOpen = $state(false);
-	let addMode = $state<'kies' | 'link' | 'form'>('kies');
+	let addMode = $state<'kies' | 'link' | 'form' | 'ai'>('kies');
 	let draft = $state<Partial<Recipe> & { name: string; lines?: string[] }>({ name: '' });
 	let url = $state('');
 	let importing = $state(false);
@@ -41,6 +43,13 @@
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name, 'nl'))
 			.map((r) => ({ r, ds: kitchen.dietsOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id) }))
 	);
+
+	const aiEnd = 'Laat me het recept eerst zien en sla het pas op in Pansist als ik akkoord ben. Houd rekening met onze allergieën.';
+	const aiPrompts = [
+		{ label: 'Iets met wat in huis is', q: `Bedenk een nieuw gerecht met zoveel mogelijk wat we in huis hebben. ${aiEnd}` },
+		{ label: 'Snel klaar, binnen 30 minuten', q: `Bedenk een nieuw gerecht dat binnen 30 minuten klaar is en dat we nog niet hebben. ${aiEnd}` },
+		{ label: 'Iets vegetarisch', q: `Bedenk een nieuw vegetarisch gerecht dat we nog niet hebben. ${aiEnd}` }
+	];
 
 	function openAdd() {
 		addMode = 'kies';
@@ -133,7 +142,10 @@
 		<div class="stack">
 			<button class="btn primary block" onclick={() => (addMode = 'link')}>Importeren van een link</button>
 			<button class="btn block" onclick={() => { draft = { name: '' }; addMode = 'form'; }}>Zelf invullen</button>
+			{#if ai.button}<button class="btn block" onclick={() => (addMode = 'ai')}>Vraag je AI om een gerecht</button>{/if}
 		</div>
+	{:else if addMode === 'ai'}
+		<AiAsk prompts={aiPrompts} placeholder="Bijvoorbeeld: een ovenschotel met prei" onAsked={() => (addOpen = false)} />
 	{:else if addMode === 'link'}
 		<form class="stack" onsubmit={doImport}>
 			<div class="field">

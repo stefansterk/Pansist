@@ -14,6 +14,9 @@
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import DaySheet from '#lib/components/DaySheet.svelte';
+	import AddButton from '#lib/components/AddButton.svelte';
+	import AiAsk from '#lib/components/AiAsk.svelte';
+	import { ai } from '#lib/ai.svelte.js';
 	import FillWeek from '#lib/components/FillWeek.svelte';
 
 	$effect(() => {
@@ -29,11 +32,19 @@
 	let dayDate = $state('');
 	let preset = $state<string | null>(null);
 	let fillOpen = $state(false);
+	let aiOpen = $state(false);
 	let busy = $state('');
 
 	const planRecipe = $derived(page.url.searchParams.get('plan'));
 	const start = $derived(addDaysISO(todayISO(), offset * 7));
 	const dates = $derived(Array.from({ length: 7 }, (_, i) => addDaysISO(start, i)));
+	// De week die in beeld is, maar nooit dagen die al voorbij zijn.
+	const aiFrom = $derived(offset > 0 ? start : todayISO());
+	const aiPrompts = $derived([
+		{ label: 'Vul mijn week', q: `Kijk naar ons huishouden, onze gerechten, de voorraad en wat er al gepland staat. Stel avondeten voor op de lege dagen van ${aiFrom} t/m ${addDaysISO(aiFrom, 6)}. Laat me eerst je voorstel zien en zet het pas in Pansist als ik akkoord ben.` },
+		{ label: 'Wat kan ik koken met wat op moet?', q: 'Kijk in de voorraad wat het eerst over datum gaat en stel een paar gerechten voor waarmee we dat opmaken. Houd rekening met onze allergieën.' },
+		{ label: 'Iets anders voor vandaag', q: 'Ik wil vanavond iets anders eten dan gepland. Stel drie gerechten voor die passen bij wat we in huis hebben, en vraag welke je op vandaag mag zetten.' }
+	]);
 	const ready = $derived(kitchen.loaded && pantry.loaded);
 	const checks = $derived(ready ? kitchen.checkDays(dates) : new Map());
 	const weekNs = $derived(ready ? kitchen.weekNutri(dates) : null);
@@ -178,8 +189,13 @@
 				<a class="btn primary" href={resolve('/gerechten')}>Naar Gerechten</a>
 			</div>
 		{/if}
+		{#if ai.button && !planRecipe}<AddButton icon="ai" label="Vraag je AI" onclick={() => (aiOpen = true)} />{/if}
 	{/if}
 </main>
+
+<Sheet bind:open={aiOpen} title="Vraag je AI">
+	<AiAsk prompts={aiPrompts} placeholder="Of stel zelf een vraag…" onAsked={() => (aiOpen = false)} />
+</Sheet>
 
 {#snippet day(d: string, p: MealPlan | undefined, r: Recipe | undefined, sugg: Sugg[], c: Row['c'])}
 	<div class={['day', d === todayISO() && 'today', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked']}>

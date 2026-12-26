@@ -12,6 +12,7 @@ Alle zeven fasen zijn gebouwd.
 - **Week**: voorstellen op basis van voorraad, houdbaarheid, favorieten, vega-dagen, allergieën en wat je lang niet at; week vullen; wie kookt en wie eet mee; koken boekt af en vraagt naar restjes; avondeten in je agenda (ICS).
 - **Boodschappen**: lijst vult zichzelf voor de komende 7 dagen, per winkel, met prijzen, aanbiedingen en goedkoper-elders, offline afvinken, bezorgwinkels (Picnic, Pieter Pot) met mandje en bezorgd.
 - **Eigen AI via MCP**: geen ingebouwde AI; elk lid maakt bij Meer → Eigen AI een persoonlijke sleutel en koppelt Claude, ChatGPT of een andere MCP-app. Server: `supabase/functions/mcp`, tools in `public.mcp_call`.
+- **Vraag je AI**: knop bij Week en Gerechten die een vraag klaarzet in je eigen AI-app; per persoon aan of uit te zetten bij Meer → Eigen AI.
 - **App-beheer** (alleen de app-maker): gebruik van Supabase, statistieken en aanmaaklinks.
 - Installeerbaar op je telefoon (PWA), met een licht en een donker thema.
 

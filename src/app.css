@@ -59,3 +59,4 @@ button, input { font: inherit; color: inherit; }
 .error { background: var(--danger-soft); color: var(--danger); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.45; }
 .note { background: var(--green-soft); color: var(--green-ink); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.45; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+textarea { font-family: inherit; }

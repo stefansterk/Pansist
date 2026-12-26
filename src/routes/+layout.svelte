@@ -10,6 +10,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
+	import { ai } from '#lib/ai.svelte.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
 
@@ -23,8 +24,19 @@
 	onMount(() => {
 		auth.init();
 		// Bij wegklikken de laatste stand bewaren, voor gebruik zonder internet.
+		let away = 0;
 		const save = () => {
-			if (document.visibilityState === 'hidden') {
+			if (document.visibilityState === 'visible') {
+				// Even weg geweest, bijvoorbeeld in je AI-app: ophalen wat er intussen veranderd is.
+				if (away && (ai.asked || Date.now() - away > 30_000) && navigator.onLine) {
+					if (pantry.loaded) pantry.load(true);
+					if (kitchen.loaded) kitchen.load(true);
+					if (shopping.loaded && !shopping.pending.length) shopping.load(true);
+				}
+				ai.asked = false;
+				away = 0;
+			} else {
+				away = Date.now();
 				pantry.snapshot();
 				kitchen.snapshot();
 				shopping.snapshot();

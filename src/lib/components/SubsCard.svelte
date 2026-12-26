@@ -46,18 +46,22 @@
 		});
 </script>
 
-<section class="card stack">
-	<div class="head"><h3>Vervangers</h3>{#if !adding && options.length}<button class="btn link" onclick={() => (adding = true)}>+ Koppelen</button>{/if}</div>
-	{#if !members.length && !adding}<p class="sub" style="margin: 0">Koppel een product dat ook goed is, zoals een ander merk of de bio-variant. De voorraad telt dan samen.</p>{/if}
-	{#each members as m (m.id)}
-		<div class="row">
-			<div>
-				<div class="nm">{label(m)}{#if pantry.isBio(m)}<span class="bio">bio</span>{/if}</div>
-				<div class="sub" style="margin: 0">{fmtStock(m, pantry.stockOf(m.id))}{#if pantry.whyNot(p, m)} · telt niet mee: {pantry.whyNot(p, m)}{/if}</div>
-			</div>
-			<button class="btn link warn" onclick={() => act(() => pantry.unlinkSub(m.id))} disabled={busy} aria-label={`${m.name} loskoppelen`}>Los</button>
+<section class="stack">
+	<p class="lead">{members.length ? 'Ook goed als dit op is. De voorraad telt samen.' : 'Koppel een product dat ook goed is als dit op is, zoals een ander merk of de bio-variant. De voorraad telt dan samen.'}</p>
+	{#if members.length}
+		<div class="rows">
+			{#each members as m (m.id)}
+				<div class="row">
+					<div>
+						<div class="nm">{label(m)}{#if pantry.isBio(m)}<span class="bio">bio</span>{/if}</div>
+						<div class="ex">{pantry.stockOf(m.id) > 0 ? `${fmtStock(m, pantry.stockOf(m.id))} in huis` : 'niet in huis'}{#if pantry.whyNot(p, m)}, telt niet mee: {pantry.whyNot(p, m)}{/if}</div>
+					</div>
+					<button class="un" onclick={() => act(() => pantry.unlinkSub(m.id))} disabled={busy} aria-label={`${m.name} loskoppelen`}>Loskoppelen</button>
+				</div>
+			{/each}
 		</div>
-	{/each}
+	{/if}
+	{#if !adding && options.length}<button class="btn add" onclick={() => (adding = true)}>{members.length ? 'Ander product koppelen' : 'Product koppelen'}</button>{/if}
 	{#if adding}
 		<select class="input" bind:value={pick} onchange={() => (bio = !!p.organic !== !!pantry.product(pick)?.organic)} aria-label="Product om te koppelen">
 			<option value="">Kies een product</option>
@@ -74,13 +78,17 @@
 </section>
 
 <style>
-	.head, .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-	h3 { margin: 0; font-size: 15px; }
-	.row { border-top: 1px solid var(--line); padding-top: 8px; }
-	.nm { font-weight: 600; }
-	.bio { margin-left: 6px; font-size: 11px; font-weight: 700; background: #e3f1d8; color: #2f5c12; padding: 2px 7px; border-radius: 999px; }
-	.chk { display: flex; gap: 10px; align-items: center; font-size: 15px; }
-	.chk input { width: 20px; height: 20px; accent-color: var(--green); }
+	.stack { gap: 16px; }
+	.lead { margin: 0; font-size: 16px; color: var(--muted); }
+	.rows { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 0 16px; }
+	.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 72px; padding: 8px 0; }
+	.row + .row { border-top: 1px solid var(--line); }
+	.nm { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 16px; font-weight: 600; }
+	.ex { margin-top: 3px; font-size: 14px; color: var(--muted); }
+	.un { min-height: 44px; border: none; background: none; padding: 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); cursor: pointer; flex-shrink: 0; }
+	.add { min-height: 52px; border-radius: 16px; color: var(--green-ink); }
+	.bio { font-size: 13px; font-weight: 600; background: #e3f1d8; color: #2f5c12; padding: 2px 8px; border-radius: 10px; }
+	.chk { display: flex; gap: 10px; align-items: center; font-size: 15px; min-height: 44px; }
+	.chk input { width: 22px; height: 22px; accent-color: var(--green); }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-	.warn { color: var(--danger) !important; }
 </style>

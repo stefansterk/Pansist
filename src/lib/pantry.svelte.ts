@@ -7,6 +7,7 @@ import type { Batch, Price, Product, Store, Used } from './types';
 import { CATEGORIES } from './types';
 import { addDaysISO, daysUntil, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
+import { isLoose, partsOf, type Part } from './packs';
 
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
 
@@ -443,6 +444,120 @@ class Pantry {
 			}
 		}
 		return used;
+	}
+
+	/** Voorraad per pak: open pakken en volle pakken, elk met hun eigen datum. */
+	partsOf(p: Product): Part[] {
+		return partsOf(p, this.batchesOf(p.id));
+	}
+	/** Het open pak dat het eerst op moet. */
+	openOf(p: Product): Part | undefined {
+		return this.partsOf(p).find((x) => x.open);
+	}
+	/** Haalt een hoeveelheid uit één partij. */
+	private async takeFrom(id: string, qty: number) {
+		this.hh();
+		const b = this.batches.find((x) => x.id === id);
+		if (!b) return;
+		if (b.qty - qty <= 1e-9) return this.removeBatch(id);
+		await this.setBatchQty(id, b.qty - qty);
+	}
+	private async setBatchQty(id: string, qty: number) {
+		const { error } = await supabase!.from('pantry_batches').update({ qty }).eq('id', id);
+		if (error) throw error;
+		this.batches = this.batches.map((x) => (x.id === id ? { ...x, qty } : x));
+	}
+	/** Eén pak op: eerst het open pak, anders een vol pak (dat het eerst over datum gaat). */
+	async takeOne(p: Product): Promise<'open' | 'vol'> {
+		const open = this.openOf(p);
+		if (open) {
+			await this.takeFrom(open.batch, open.qty);
+			return 'open';
+		}
+		await this.use(p.id, Math.min(p.pack, this.stockOf(p.id)));
+		return 'vol';
+	}
+	/** Hoeveel er nog in het open pak zit. Is er geen open pak, dan breekt dit een vol pak aan. */
+	async setOpen(p: Product, qty: number) {
+		if (isLoose(p)) return this.setStock(p, qty);
+		const n = Math.min(p.pack, Math.max(0, qty));
+		const open = this.openOf(p);
+		if (open) {
+			const b = this.batches.find((x) => x.id === open.batch)!;
+			if (n < open.qty) await this.takeFrom(b.id, open.qty - n);
+			else if (n > open.qty) await this.setBatchQty(b.id, b.qty + n - open.qty);
+		} else if (n > 0) {
+			const parts = this.partsOf(p);
+			const full = parts.find((x) => !x.expires_on || daysUntil(x.expires_on) >= 0) ?? parts[0];
+			if (full) await this.takeFrom(full.batch, p.pack - n);
+			else await this.add(p.id, n, this.defaultExpiry(p));
+		}
+		await this.markChecked(p.id);
+	}
+	/** Datum van één open pak of van de volle pakken; die krijgen dan zo nodig een eigen partij. Geeft de partij terug. */
+	async setPartExpiry(part: Part, expires_on: string | null): Promise<string> {
+		const household_id = this.hh();
+		const b = this.batches.find((x) => x.id === part.batch);
+		if (!b || b.expires_on === expires_on) return part.batch;
+		if (b.qty - part.qty <= 1e-9) {
+			await this.setBatchExpiry(b.id, expires_on);
+			return b.id;
+		}
+		const { data, error } = await supabase!
+			.from('pantry_batches')
+			.insert({ household_id, product_id: b.product_id, qty: part.qty, expires_on, added_at: b.added_at, added_by: auth.session?.user.id })
+			.select()
+			.single();
+		if (error) throw error;
+		if (!this.batches.some((x) => x.id === data.id)) this.batches = [...this.batches, { ...(data as Batch), qty: Number(data.qty) }];
+		await this.takeFrom(b.id, part.qty);
+		return data.id as string;
+	}
+	/** Eén open pak of volle pakken weggegooid; telt mee als verspilling. */
+	async discardPart(p: Product, part: Part) {
+		await this.takeFrom(part.batch, part.qty);
+		await this.logWaste(p, part.qty);
+	}
+	private async logWaste(p: Product, qty: number) {
+		const { error } = await supabase!.from('waste_log').insert({ household_id: this.hh(), product_id: p.id, name: p.name, qty, unit: p.unit });
+		if (error) throw error;
+	}
+
+	/**
+	 * Voert een wijziging in de voorraad van een product uit en geeft terug hoe je die ongedaan maakt.
+	 * Alleen de eigen wijziging wordt teruggedraaid; wat een huisgenoot intussen aanpaste blijft staan.
+	 */
+	async undoable(p: Product, fn: () => Promise<unknown>, wasted = false): Promise<() => Promise<void>> {
+		const before = this.batches.filter((b) => b.product_id === p.id);
+		await fn();
+		const after = this.batches.filter((b) => b.product_id === p.id);
+		const total = (l: Batch[]) => l.reduce((s, b) => s + b.qty, 0);
+		return async () => {
+			const household_id = this.hh();
+			for (const a of after) {
+				const old = before.find((b) => b.id === a.id);
+				const now = this.batches.find((b) => b.id === a.id);
+				if (!now) continue;
+				if (!old) await this.takeFrom(a.id, a.qty);
+				else {
+					const qty = now.qty + old.qty - a.qty;
+					if (qty <= 1e-9) await this.removeBatch(a.id);
+					else if (qty !== now.qty) await this.setBatchQty(a.id, qty);
+					if (old.expires_on !== a.expires_on && qty > 1e-9) await this.setBatchExpiry(a.id, old.expires_on);
+				}
+			}
+			for (const old of before.filter((b) => !after.some((a) => a.id === b.id))) {
+				const { data, error } = await supabase!
+					.from('pantry_batches')
+					.insert({ household_id, product_id: p.id, qty: old.qty, expires_on: old.expires_on, added_at: old.added_at, added_by: auth.session?.user.id })
+					.select()
+					.single();
+				if (error) throw error;
+				if (!this.batches.some((x) => x.id === data.id)) this.batches = [...this.batches, { ...(data as Batch), qty: Number(data.qty) }];
+			}
+			// Een regel in de verspilling kan niet weg; een tegenregel haalt hem uit de telling.
+			if (wasted) await this.logWaste(p, total(after) - total(before));
+		};
 	}
 
 	/** Zet de totale voorraad op een exact getal (na tellen). */

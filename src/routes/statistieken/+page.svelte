@@ -57,7 +57,10 @@
 	const shoppers = $derived([...kitchen.members].map((m) => ({ m, n: trips.filter((t) => t.shoppers.includes(m.id)).length })).sort((a, b) => b.n - a.n));
 	const maxShop = $derived(Math.max(1, ...shoppers.map((c) => c.n)));
 	const tripTotal = $derived(trips.reduce((s, t) => s + Number(t.total ?? 0), 0));
-	const tossedLeft = $derived(waste.filter((w) => w.unit === 'portie').length);
+	// Een regel met een negatieve hoeveelheid haalt een eerdere weer weg (ongedaan gemaakt).
+	const times = (l: typeof waste) => l.reduce((n, w) => n + (Number(w.qty ?? 1) < 0 ? -1 : 1), 0);
+	const tossedLeft = $derived(times(waste.filter((w) => w.unit === 'portie')));
+	const tossed = $derived(Math.max(0, times(waste.filter((w) => w.unit !== 'portie'))));
 	const maxCook = $derived(Math.max(1, ...cooks.map((c) => c.n)));
 </script>
 
@@ -104,7 +107,7 @@
 			<h2>Koken en weggooien</h2>
 			{#if avgMin}<div class="row"><span>Gemiddelde kooktijd</span><strong>{avgMin} min</strong></div>{/if}
 			{#if together}<div class="row"><span>Samen gekookt</span><strong>{together}×</strong></div>{/if}
-			<div class="row"><span>Weggegooid, over datum</span><strong>{waste.length - tossedLeft}×</strong></div>
+			<div class="row"><span>Producten weggegooid</span><strong>{tossed}×</strong></div>
 			<div class="row"><span>Restjes weggegooid</span><strong>{tossedLeft}×</strong></div>
 		</section>
 	{/if}

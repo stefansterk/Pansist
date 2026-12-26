@@ -13,7 +13,7 @@
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
-	import ProductDetail from '#lib/components/ProductDetail.svelte';
+	import ProductDetail, { type View } from '#lib/components/ProductDetail.svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -39,6 +39,7 @@
 	let detailOpen = $state(false);
 	let checkOpen = $state(false);
 	let detailId = $state('');
+	let detailView = $state<View>('hoofd');
 	let busyId = $state('');
 	let error = $state('');
 
@@ -71,6 +72,7 @@
 
 	function open(p: Product) {
 		detailId = p.id;
+		detailView = 'hoofd';
 		addOpen = false;
 		detailOpen = true;
 	}
@@ -80,7 +82,11 @@
 		error = '';
 		try {
 			if (dir > 0) await pantry.add(p.id, p.pack, pantry.defaultExpiry(p));
-			else await pantry.use(p.id, Math.min(p.pack, pantry.stockOf(p.id)));
+			else {
+				let what = 'vol' as 'open' | 'vol';
+				const undo = await pantry.undoable(p, async () => (what = await pantry.takeOne(p)));
+				toast.show(`${p.name}: ${pantry.stockOf(p.id) <= 0 ? 'alles op' : p.pack === 1 ? 'één eraf' : what === 'open' ? 'open pak op' : 'één pak op'}`, 'ok', 6000, { label: 'Ongedaan maken', run: () => { undo().catch((e) => (error = friendlyError(e))); } });
+			}
 		} catch (e) {
 			error = friendlyError(e);
 		} finally {
@@ -179,7 +185,7 @@
 				</ul>
 			</section>
 		{:else}
-			<p class="sub" style="text-align: center">{filter === 'standaard' && !counts.standaard ? 'Nog geen vaste producten. Open een product, tik op Wijzigen en kies bij "Altijd in huis" hoeveel je minimaal wilt hebben.' : 'Niets gevonden.'}</p>
+			<p class="sub" style="text-align: center">{filter === 'standaard' && !counts.standaard ? 'Nog geen vaste producten. Open een product, tik op "Altijd in huis" en kies hoeveel je minimaal wilt hebben.' : 'Niets gevonden.'}</p>
 		{/each}
 	{/if}
 	{#if auth.member}<AddButton label="Product toevoegen" onclick={() => (addOpen = true)} />{/if}
@@ -193,8 +199,8 @@
 	{#if checkOpen}<StockCheck onClose={() => (checkOpen = false)} />{/if}
 </Sheet>
 
-<Sheet bind:open={detailOpen} title={pantry.product(detailId)?.name ?? 'Product'}>
-	<ProductDetail productId={detailId} onClose={() => (detailOpen = false)} />
+<Sheet bind:open={detailOpen} bare title={pantry.product(detailId)?.name ?? 'Product'} onBack={() => { if (detailView === 'hoofd') return false; detailView = 'hoofd'; return true; }}>
+	<ProductDetail productId={detailId} bind:view={detailView} onClose={() => (detailOpen = false)} />
 </Sheet>
 
 <style>

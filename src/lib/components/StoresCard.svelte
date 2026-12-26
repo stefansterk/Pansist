@@ -1,5 +1,6 @@
 <script lang="ts">
 	import StoreDot from './StoreDot.svelte';
+	import { STORE_GROUPS } from '#lib/storeList.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	let { showTitle = true }: { showTitle?: boolean } = $props();
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
@@ -7,16 +8,6 @@
 	import type { Store } from '#lib/types.js';
 	import Confirm from './Confirm.svelte';
 
-	const SUGGESTIONS: { name: string; kind: Store['kind']; color: string; color2?: string }[] = [
-		{ name: 'Albert Heijn', kind: 'winkel', color: '#00ADE6' },
-		{ name: 'Jumbo', kind: 'winkel', color: '#EEB717', color2: '#000000' },
-		{ name: 'Lidl', kind: 'winkel', color: '#0050AA', color2: '#FFF000' },
-		{ name: 'Aldi', kind: 'winkel', color: '#00005F', color2: '#00B4DC' },
-		{ name: 'Plus', kind: 'winkel', color: '#7AB51D' },
-		{ name: 'Dirk', kind: 'winkel', color: '#E30613' },
-		{ name: 'Picnic', kind: 'bezorg', color: '#E1171E' },
-		{ name: 'Pieter Pot', kind: 'bezorg', color: '#2D5B3C' }
-	];
 
 	$effect(() => {
 		if (auth.member) pantry.load();
@@ -28,7 +19,16 @@
 	let removing = $state<Store | null>(null);
 	let confirmOpen = $state(false);
 
-	const left = $derived(SUGGESTIONS.filter((s) => !pantry.stores.some((x) => x.name.toLowerCase() === s.name.toLowerCase())));
+	const plain = (x: string) => x.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+	// Het tekstveld zoekt in de lijst; staat de winkel er niet bij, dan voeg je hem met dezelfde tekst zelf toe.
+	const groups = $derived(
+		STORE_GROUPS.map((g) => ({
+			title: g.title,
+			stores: g.stores.filter((s) => !pantry.stores.some((x) => plain(x.name) === plain(s.name)) && plain(s.name).includes(plain(name)))
+		})).filter((g) => g.stores.length)
+	);
+	const typed = $derived(STORE_GROUPS.flatMap((g) => g.stores).find((s) => plain(s.name) === plain(name)));
+	const exists = $derived(!!name.trim() && pantry.stores.some((x) => plain(x.name) === plain(name)));
 
 	async function add(s: { name: string; kind?: Store['kind']; color?: string | null; color2?: string | null }) {
 		if (!s.name.trim()) return;
@@ -124,17 +124,24 @@
 		<p class="sub" style="margin: 0">Waar doen jullie boodschappen? Kies hieronder of typ een eigen winkel.</p>
 	{/if}
 
-	{#if left.length}
-		<div class="chips">
-			{#each left as s (s.name)}
-				<button onclick={() => add(s)} disabled={busy}>+ {s.name}</button>
-			{/each}
-		</div>
-	{/if}
-	<form class="row" onsubmit={(e) => { e.preventDefault(); add({ name }); }}>
-		<input class="input" placeholder="Andere winkel, bijvoorbeeld de markt" bind:value={name} maxlength="40" aria-label="Naam van de winkel" />
-		<button class="btn" disabled={busy || !name.trim()}>Toevoegen</button>
-	</form>
+	<div class="addbox">
+		<div class="lbl" id="winkel-erbij">Winkel toevoegen</div>
+		<form class="row" onsubmit={(e) => { e.preventDefault(); add(typed ?? { name }); }}>
+			<input class="input" placeholder="Zoek, of typ een andere winkel" bind:value={name} maxlength="40" aria-label="Naam van de winkel" />
+			<button class="btn" disabled={busy || !name.trim() || exists}>Toevoegen</button>
+		</form>
+		{#if exists}<p class="sub" style="margin: 0">Deze winkel heb je al.</p>{/if}
+		{#each groups as g (g.title)}
+			<div class="gt">{g.title}</div>
+			<div class="chips">
+				{#each g.stores as s (s.name)}
+					<button onclick={() => add(s)} disabled={busy} aria-label={`+ ${s.name}`}><StoreDot color={s.color} color2={s.color2} /> {s.name}</button>
+				{/each}
+			</div>
+		{:else}
+			{#if name.trim() && !exists}<p class="sub" style="margin: 0">Niet in de lijst. Tik op Toevoegen om "{name.trim()}" zelf toe te voegen.</p>{/if}
+		{/each}
+	</div>
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 	<div class="bioset">
 		<div class="lbl">Biologisch kopen</div>
@@ -185,4 +192,7 @@
 	.cols { display: grid; gap: 8px; justify-items: start; }
 	.cols label { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 	.cols input { width: 44px; height: 36px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; }
+	.addbox { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+	.gt { font-size: 13px; color: var(--muted); margin-top: 4px; }
+	.chips button { display: inline-flex; align-items: center; gap: 7px; }
 </style>

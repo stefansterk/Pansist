@@ -63,7 +63,7 @@ describe('gerecht_bijwerken', () => {
 		assert.deepEqual(na.ingredienten, voor.ingredienten);
 		assert.deepEqual(na.planning, voor.planning);
 		assert.equal(na.gerecht.favorite, true);
-		assert.equal(na.gerecht.rating, 4);
+		assert.equal(Number(na.gerecht.rating), 4);
 		const [z] = (await mcp.tool(wij.key, 'gerechten_zoeken')).data;
 		assert.equal(z.laatst_gegeten, voor.planning[0].date.toISOString().slice(0, 10));
 	});

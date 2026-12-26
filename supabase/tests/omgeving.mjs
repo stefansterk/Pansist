@@ -14,6 +14,7 @@ export async function database() {
 		create schema extensions; create schema auth; create schema storage; create schema private;
 		create role anon; create role authenticated;
 		create table auth.users(id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now(), last_sign_in_at timestamptz, email_confirmed_at timestamptz);
+		create table auth.sessions(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, created_at timestamptz default now(), updated_at timestamptz default now(), refreshed_at timestamp, not_after timestamptz, user_agent text, ip inet);
 		create table storage.objects(metadata jsonb);
 		create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 		create publication supabase_realtime;
@@ -42,13 +43,14 @@ export async function huishouden(db, n) {
 	return { hh, user, member, key };
 }
 
-/** Voert iets uit als ingelogde gebruiker, met alle toegangsregels (RLS) aan. */
-export async function alsGebruiker(db, user, sql, params = []) {
-	await db.exec(`select set_config('test.uid', '${user}', false); set role authenticated;`);
+/** Voert iets uit als ingelogde gebruiker, met alle toegangsregels (RLS) aan. huis = het gekozen huishouden dat de app meestuurt. */
+export async function alsGebruiker(db, user, sql, params = [], huis = null) {
+	const headers = huis === 'realtime' ? '' : JSON.stringify(huis ? { 'x-household': huis } : { host: 'test' });
+	await db.exec(`select set_config('test.uid', '${user}', false), set_config('request.headers', '${headers}', false); set role authenticated;`);
 	try {
 		return await db.query(sql, params);
 	} finally {
-		await db.exec('reset role');
+		await db.exec(`reset role; select set_config('request.headers', '', false)`);
 	}
 }
 

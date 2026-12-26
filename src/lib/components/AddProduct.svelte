@@ -59,7 +59,7 @@
 		if (existing) return onOpen(existing);
 		offUnknown = false;
 		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
-		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore };
+		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic };
 		notice = '';
 		mode = 'form';
 	}

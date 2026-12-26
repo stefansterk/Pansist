@@ -3,6 +3,7 @@
 	import { shopping, type Line } from '#lib/shopping.svelte.js';
 	import { convert } from '#lib/substitutes.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
+	import { organicFromName } from '#lib/categorize.js';
 	import { fmtQty, nameNextTo } from '#lib/format.js';
 	import type { Product } from '#lib/types.js';
 	import AddProduct from './AddProduct.svelte';
@@ -20,7 +21,7 @@
 	let error = $state('');
 
 	const linked = $derived(!!want && !!chosen && !!want.group_id && want.group_id === chosen.group_id);
-	const canBio = $derived(!!want && !!chosen && !linked && !want.bio_of && !pantry.bioVariant(want) && !chosen.bio_of && !pantry.bioVariant(chosen));
+	const canBio = $derived(!!want && !!chosen && !linked && !want.bio_of && !pantry.bioVariant(want) && !chosen.bio_of && !pantry.bioVariant(chosen) && !want.organic);
 	const why = $derived(want && chosen ? pantry.whyNot(want, chosen) : null);
 
 	function choose(p: Product) {
@@ -29,7 +30,7 @@
 		// Voorstel: genoeg verpakkingen om te dekken wat er op de lijst stond.
 		const q = want && line.qty ? convert(line.qty, want, p) : null;
 		packs = q ? Math.max(1, Math.ceil(q / p.pack - 1e-9)) : 1;
-		bio = /\bbio(logische?)?\b/i.test(`${p.name} ${p.brand ?? ''}`) && !/\bbio(logische?)?\b/i.test(want?.name ?? '');
+		bio = (!!p.organic || organicFromName(`${p.name} ${p.brand ?? ''}`)) && !want?.organic && !organicFromName(want?.name ?? '');
 	}
 	async function save() {
 		if (!chosen) return;

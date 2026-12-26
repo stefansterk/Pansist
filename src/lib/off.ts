@@ -1,5 +1,5 @@
 import type { Category, Diet, Unit } from './types';
-import { guessCategory, guessDiet } from './categorize';
+import { guessCategory, guessDiet, organicFromLabels, organicFromName } from './categorize';
 import { isGrade, type Grade } from './nutri';
 
 /** Een product zoals Open Food Facts het kent, omgezet naar onze velden. */
@@ -18,6 +18,7 @@ export type OffProduct = {
 	stores: string[];
 	brands: string[];
 	nutriscore: Grade | 'onbekend';
+	organic: boolean;
 };
 
 const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags,nutriscore_grade';
@@ -66,7 +67,7 @@ function normalize(r: Raw): OffProduct | null {
 	const tags = [...((r.categories_tags as string[]) ?? []), ...((r.labels_tags as string[]) ?? []), ...((r.ingredients_analysis_tags as string[]) ?? [])];
 	const category = guessCategory(tags, name);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend' };
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic: organicFromLabels((r.labels_tags as string[]) ?? []) || organicFromName(name) };
 }
 
 function packOf(r: Raw) {

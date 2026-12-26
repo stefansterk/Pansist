@@ -166,6 +166,10 @@ class Pantry {
 	totalOf(p: Product, have: (id: string) => number = (id) => this.usableOf(id)) {
 		return this.subsFor(p).reduce((s, x) => s + (convert(have(x.id), x, p) ?? 0), have(p.id));
 	}
+	/** Of het product zelf biologisch is: zo aangevinkt, of gekoppeld als bio-variant. */
+	isBio(p: Product) {
+		return !!p.organic || !!p.bio_of;
+	}
 	bioVariant(p: Product) {
 		return this.products.find((x) => x.bio_of === p.id);
 	}
@@ -189,7 +193,7 @@ class Pantry {
 			if (error) throw error;
 			this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_id: gid } : x));
 		}
-		if (bio) await this.patchProduct(b.id, { bio_of: a.bio_of ?? a.id });
+		if (bio) await this.patchProduct(b.id, { bio_of: a.bio_of ?? a.id, organic: true });
 	}
 	/** Haalt een product uit zijn groep; blijft er één over, dan vervalt de groep. */
 	async unlinkSub(id: string) {
@@ -274,7 +278,9 @@ class Pantry {
 		const list = this.prices.filter((x) => x.product_id === pid && x.store_id === storeId && !!x.organic === bio);
 		const offer = list.find((x) => x.is_offer && (!x.offer_until || x.offer_until >= today));
 		let regular = list.find((x) => !x.is_offer) ?? null;
-		const disc = bio ? (this.store(storeId ?? '')?.bio_discount ?? 0) : 0;
+		// Bio-korting van de winkel geldt voor een bio-prijs en voor producten die zelf biologisch zijn.
+		const own = this.product(pid);
+		const disc = bio || (own && this.isBio(own)) ? (this.store(storeId ?? '')?.bio_discount ?? 0) : 0;
 		if (regular && disc > 0) regular = { ...regular, price: Math.round(regular.price * (100 - disc)) / 100 };
 		if (offer && (!regular || offer.price < regular.price)) return offer;
 		return regular;
@@ -377,7 +383,7 @@ class Pantry {
 	}
 
 	/** Alleen de opgegeven velden wijzigen. */
-	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up'>>) {
+	async patchProduct(id: string, fields: Partial<Pick<Product, 'off_code' | 'store_id' | 'min_qty' | 'diet' | 'bio_pref' | 'bio_of' | 'use_up' | 'organic'>>) {
 		this.hh();
 		const { error } = await supabase!.from('products').update(fields).eq('id', id);
 		if (error) throw error;

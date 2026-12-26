@@ -45,6 +45,11 @@ export function guessCategory(tags: string[], name: string): Category {
 	return BY_TAG.find(([, keys]) => keys.some((k) => set.has(k)))?.[0] ?? categoryFromName(name) ?? 'overig';
 }
 
+/** "Biologische melk", "bio-eieren": staat het in de naam? */
+export const organicFromName = (name: string) => /\bbio\b|biologisch/i.test(name);
+/** Keurmerken bij Open Food Facts, zoals en:organic en en:eu-organic. */
+export const organicFromLabels = (tags: string[]) => tags.some((t) => /(^|[:-])(organic|biologisch|bio|eko)(-|$)/.test(t) && !/(^|[:-])(no|non|not)-/.test(t));
+
 export function guessDiet(tags: string[], cat: Category, name = ''): Diet {
 	const has = (t: string) => tags.includes(t);
 	if (has('en:vegan')) return 'vegan';

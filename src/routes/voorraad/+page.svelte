@@ -34,7 +34,7 @@
 	}
 
 	let q = $state('');
-	let filter = $state<'alles' | 'bijna' | 'datum' | 'inhuis'>('alles');
+	let filter = $state<'alles' | 'standaard' | 'bijna' | 'datum' | 'inhuis'>('alles');
 	let addOpen = $state(false);
 	let detailOpen = $state(false);
 	let checkOpen = $state(false);
@@ -45,6 +45,7 @@
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 	const counts = $derived({
+		standaard: pantry.products.filter((p) => p.min_qty > 0).length,
 		bijna: pantry.products.filter((p) => ['op', 'bijna'].includes(pantry.statusOf(p))).length,
 		datum: pantry.products.filter((p) => pantry.expiringSoon(p.id)).length,
 		inhuis: pantry.products.filter((p) => pantry.stockOf(p.id) > 0).length
@@ -53,6 +54,7 @@
 	const visible = $derived(
 		pantry.products.filter((p) => {
 			if (q.trim() && !norm(`${p.name} ${p.brand ?? ''}`).includes(norm(q.trim()))) return false;
+			if (filter === 'standaard') return p.min_qty > 0;
 			if (filter === 'bijna') return ['op', 'bijna'].includes(pantry.statusOf(p));
 			if (filter === 'datum') return pantry.expiringSoon(p.id);
 			if (filter === 'inhuis') return pantry.stockOf(p.id) > 0;
@@ -141,6 +143,7 @@
 		<input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" />
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
+			<button class={{ on: filter === 'standaard' }} onclick={() => (filter = 'standaard')}>Standaard in huis{counts.standaard ? ` (${counts.standaard})` : ''}</button>
 			<button class={{ on: filter === 'inhuis' }} onclick={() => (filter = 'inhuis')}>In huis</button>
 			<button class={{ on: filter === 'bijna' }} onclick={() => (filter = 'bijna')}>Bijna op{counts.bijna ? ` (${counts.bijna})` : ''}</button>
 			<button class={{ on: filter === 'datum' }} onclick={() => (filter = 'datum')}>Datum{counts.datum ? ` (${counts.datum})` : ''}</button>
@@ -158,7 +161,8 @@
 								<span class="meta">
 									<span class={['qty', st]}>{fmtStock(p, stock)}</span>
 									{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
-									{#if p.bio_of}<span class="badge bio">bio</span>{/if}
+									{#if pantry.isBio(p)}<span class="badge bio">bio</span>{/if}
+									{#if filter === 'standaard'}<span>minimaal {fmtQty(p.unit, p.min_qty)}</span>{/if}
 									{#if alt}<span>wel {alt}</span>{/if}
 									{#if p.use_up && stock > 0}<span class="badge bijna">moet op</span>{/if}
 									{#if st === 'bijna'}<span class="badge bijna">bijna op</span>{/if}
@@ -175,7 +179,7 @@
 				</ul>
 			</section>
 		{:else}
-			<p class="sub" style="text-align: center">Niets gevonden.</p>
+			<p class="sub" style="text-align: center">{filter === 'standaard' && !counts.standaard ? 'Nog geen vaste producten. Open een product, tik op Wijzigen en kies bij "Altijd in huis" hoeveel je minimaal wilt hebben.' : 'Niets gevonden.'}</p>
 		{/each}
 	{/if}
 	{#if auth.member}<AddButton label="Product toevoegen" onclick={() => (addOpen = true)} />{/if}

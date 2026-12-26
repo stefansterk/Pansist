@@ -122,7 +122,7 @@
 	const costOf = (l: Line) => (l.product_id && l.qty ? pantry.costOf(l.product_id, l.qty, l.store_id, l.bio) : null);
 	const cheaperElsewhere = (l: Line) => {
 		if (!l.product_id || !l.qty) return null;
-		const bio = isBio(l);
+		const bio = bioPrice(l);
 		const here = pantry.priceAt(l.product_id, l.store_id, bio);
 		const best = pantry.pricesOf(l.product_id, bio)[0];
 		if (!here || !best || best.store_id === l.store_id || best.price >= here.price - 0.05) return null;
@@ -131,7 +131,7 @@
 	};
 	const offerOf = (l: Line) => {
 		if (!l.product_id) return null;
-		const pr = pantry.priceAt(l.product_id, l.store_id, isBio(l));
+		const pr = pantry.priceAt(l.product_id, l.store_id, bioPrice(l));
 		return pr?.is_offer ? pr : null;
 	};
 	const visibleLines = $derived(groups.flatMap((g) => g.items));
@@ -266,7 +266,8 @@
 		return run(l.key, () => shopping.removeManual(l.manual!.id));
 	}
 	// Bio kan een eigen product zijn (bio-variant) of alleen een bio-prijs bij hetzelfde product.
-	const isBio = (l: Line) => !!l.product_id && (!!pantry.product(l.product_id)?.bio_of || (pantry.wantsBio(l.product_id, l.bio) && pantry.hasBioPrice(l.product_id)));
+	const bioPrice = (l: Line) => !!l.product_id && pantry.wantsBio(l.product_id, l.bio) && pantry.hasBioPrice(l.product_id);
+	const isBio = (l: Line) => { const p = l.product_id ? pantry.product(l.product_id) : undefined; return !!p && (pantry.isBio(p) || bioPrice(l)); };
 	const bioPossible = (l: Line) => {
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;
 		return !!p && !l.manual && (!!p.bio_of || !!pantry.bioVariant(p) || pantry.hasBioPrice(p.id));

@@ -20,7 +20,9 @@
 	let error = $state('');
 	const chosen = $derived(pantry.product(pick));
 	// Eén bio-variant per product, en geen bio-variant van een bio-variant.
-	const canBio = $derived(!!chosen && !p.bio_of && !pantry.bioVariant(p) && !chosen.bio_of && !pantry.bioVariant(chosen));
+	const canBio = $derived(!!chosen && !p.bio_of && !pantry.bioVariant(p) && !chosen.bio_of && !pantry.bioVariant(chosen) && !(p.organic && chosen.organic));
+	// Is dit product zelf biologisch en het andere niet, dan is dit de bio-variant van het andere.
+	const reversed = $derived(!!p.organic && !!chosen && !chosen.organic);
 	const label = (x: Product) => [x.name, x.brand].filter(Boolean).join(' · ');
 
 	async function act(fn: () => Promise<void>) {
@@ -36,7 +38,8 @@
 	}
 	const link = () =>
 		act(async () => {
-			await pantry.linkSubs(p.id, pick, bio && canBio);
+			if (reversed) await pantry.linkSubs(pick, p.id, bio && canBio);
+			else await pantry.linkSubs(p.id, pick, bio && canBio);
 			adding = false;
 			pick = '';
 			bio = false;
@@ -49,18 +52,18 @@
 	{#each members as m (m.id)}
 		<div class="row">
 			<div>
-				<div class="nm">{label(m)}{#if m.bio_of}<span class="bio">bio</span>{/if}</div>
+				<div class="nm">{label(m)}{#if pantry.isBio(m)}<span class="bio">bio</span>{/if}</div>
 				<div class="sub" style="margin: 0">{fmtStock(m, pantry.stockOf(m.id))}{#if pantry.whyNot(p, m)} · telt niet mee: {pantry.whyNot(p, m)}{/if}</div>
 			</div>
 			<button class="btn link warn" onclick={() => act(() => pantry.unlinkSub(m.id))} disabled={busy} aria-label={`${m.name} loskoppelen`}>Los</button>
 		</div>
 	{/each}
 	{#if adding}
-		<select class="input" bind:value={pick} aria-label="Product om te koppelen">
+		<select class="input" bind:value={pick} onchange={() => (bio = !!p.organic !== !!pantry.product(pick)?.organic)} aria-label="Product om te koppelen">
 			<option value="">Kies een product</option>
 			{#each options as o (o.id)}<option value={o.id}>{label(o)}</option>{/each}
 		</select>
-		{#if canBio}<label class="chk"><input type="checkbox" bind:checked={bio} /> Dit is de biologische variant</label>{/if}
+		{#if canBio}<label class="chk"><input type="checkbox" bind:checked={bio} /> {reversed ? `${p.name} is de biologische variant hiervan` : 'Dit is de biologische variant'}</label>{/if}
 		{#if chosen && pantry.whyNot(p, chosen)}<p class="sub" style="margin: 0">Je kunt het koppelen, maar het telt niet vanzelf mee: {pantry.whyNot(p, chosen)}.</p>{/if}
 		<div class="two">
 			<button class="btn" onclick={() => (adding = false)}>Annuleren</button>

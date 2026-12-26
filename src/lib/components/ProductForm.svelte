@@ -3,7 +3,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { CATEGORIES, DIETS, UNITS, type Product } from '#lib/types.js';
 	import { fmtQty } from '#lib/format.js';
-	import { categoryFromName, guessDiet } from '#lib/categorize.js';
+	import { categoryFromName, guessDiet, organicFromName } from '#lib/categorize.js';
 	import { canContribute } from '#lib/off.js';
 
 	type Draft = Partial<Product> & { name: string };
@@ -26,6 +26,12 @@
 	let catTouched = $state(!isNew || (!!initial.category && initial.category !== 'overig'));
 	$effect(() => {
 		if (!catTouched) f.category = categoryFromName(f.name ?? '') ?? 'overig';
+	});
+	// Staat er bio in de naam, dan staat het vinkje alvast aan, totdat iemand het zelf kiest.
+	// svelte-ignore state_referenced_locally
+	let bioTouched = $state(!isNew || !!initial.organic);
+	$effect(() => {
+		if (!bioTouched) f.organic = organicFromName(f.name ?? '');
 	});
 	$effect(() => {
 		if (!dietTouched) f.diet = guessDiet([], f.category ?? 'overig', f.name ?? '');
@@ -100,6 +106,8 @@
 		</div>
 	{/if}
 
+	<label class="bio"><input type="checkbox" checked={!!f.organic} onchange={(e) => { bioTouched = true; f.organic = e.currentTarget.checked; }} /> Biologisch</label>
+
 	{#if !more}
 		<button type="button" class="btn link" onclick={() => (more = true)}>Meer instellingen</button>
 	{:else}
@@ -110,7 +118,7 @@
 				<output id="pf-min">{minPacks > 0 ? `${minPacks.toLocaleString('nl-NL', { maximumFractionDigits: 1 })} × ${fmtQty(f.unit ?? 'st', Number(f.pack) || 1)}` : 'Geen minimum'}</output>
 				<button type="button" class="btn" onclick={() => (f.min_qty = (f.min_qty ?? 0) + (Number(f.pack) || 1))} aria-label="Eén verpakking meer">+</button>
 			</div>
-			<span class="hint">Komt het eronder, dan zie je "bijna op" en gaat het straks vanzelf op de lijst.</span>
+			<span class="hint">Komt het eronder, dan zie je "bijna op" en gaat het vanzelf op de lijst.</span>
 		</div>
 		<div class="two">
 			<div class="field">
@@ -165,6 +173,8 @@
 	.stepper .btn { font-size: 22px; padding: 0; }
 	.stepper output { text-align: center; font-weight: 600; }
 	.hint { font-size: 13px; color: var(--muted); }
+	.bio { display: flex; gap: 12px; align-items: center; min-height: 44px; font-weight: 600; }
+	.bio input { width: 22px; height: 22px; accent-color: var(--green); }
 	.share { display: flex; gap: 12px; align-items: flex-start; background: var(--green-soft); border-radius: 12px; padding: 12px; font-size: 14px; line-height: 1.4; }
 	.share input { width: 22px; height: 22px; margin-top: 1px; accent-color: var(--green); flex-shrink: 0; }
 	.img { width: 72px; height: 72px; object-fit: contain; border-radius: 12px; background: #fff; align-self: center; }

@@ -12,6 +12,7 @@
 	import Empty from '#lib/components/Empty.svelte';
 	import { fmtDate, fmtEuro } from '#lib/format.js';
 	import Sheet from '#lib/components/Sheet.svelte';
+	import Confirm from '#lib/components/Confirm.svelte';
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
@@ -31,6 +32,8 @@
 	const typeName = $derived(MEAL_TYPES.find((t) => t.id === type)?.name.toLowerCase() ?? '');
 	/** Nieuw gerecht; staat er een soort aan, dan is die alvast ingevuld. */
 	const blank = () => ({ name: '', ...(type === 'alle' ? {} : { meal_type: type }) });
+	let wiping = $state<Recipe | null>(null);
+	let wipeOpen = $state(false);
 	async function quickly(fn: () => Promise<unknown>) {
 		try {
 			await fn();
@@ -152,15 +155,17 @@
 	{/if}
 	{#if auth.member && kitchen.loaded && kitchen.archived.length}
 		<details class="gone">
-			<summary>Verwijderd via je AI ({kitchen.archived.length})</summary>
+			<summary>Verwijderde gerechten ({kitchen.archived.length})</summary>
 			<p class="sub" style="margin: 0">Deze gerechten staan nergens meer tussen, maar tellen nog mee in je eetgeschiedenis.</p>
 			<ul class="card list">
-				{#each kitchen.archived as r (r.id)}<li class="back"><span class="name">{r.name}</span><button class="btn link" onclick={() => quickly(() => kitchen.restoreRecipe(r.id))} aria-label={`${r.name} terugzetten`}>Terugzetten</button></li>{/each}
+				{#each kitchen.archived as r (r.id)}<li class="back"><span class="name">{r.name}</span><button class="btn link" onclick={() => quickly(() => kitchen.restoreRecipe(r.id))} aria-label={`${r.name} terugzetten`}>Terugzetten</button><button class="btn link wipe" onclick={() => { wiping = r; wipeOpen = true; }} aria-label={`${r.name} definitief wissen`}>Wissen</button></li>{/each}
 			</ul>
 		</details>
 	{/if}
 	{#if auth.member}<AddButton label="Gerecht toevoegen" onclick={openAdd} />{/if}
 </main>
+
+<Confirm bind:open={wipeOpen} title={`${wiping?.name ?? ''} definitief wissen?`} text="Dit kan niet ongedaan worden. Dagen waarop jullie dit aten, raken de naam van het gerecht kwijt." confirmLabel="Definitief wissen" danger onConfirm={async () => { if (wiping) await kitchen.deleteRecipe(wiping.id); }} />
 
 <Sheet bind:open={addOpen} title="Gerecht toevoegen">
 	{#if addMode === 'kies'}
@@ -207,6 +212,8 @@
 	.list li:first-child { border-top: none; }
 	.gone summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
 	.gone .list { margin-top: 8px; }
+	.back .name { flex: 1; min-width: 0; }
+	.wipe { color: var(--danger); }
 	.back { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; }
 	.main { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.name { font-weight: 600; }

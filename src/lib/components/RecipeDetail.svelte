@@ -34,6 +34,11 @@
 	const cost = $derived(kitchen.costPerPortion(recipeId));
 	const offerOf = (pid: string | null) => { const pr = pid ? pantry.pick(pid) : null; return pr?.is_offer ? (pantry.store(pr.store_id)?.name ?? 'winkel') : null; };
 	let confirmDelete = $state(false);
+	const deleteText = $derived.by(() => {
+		const days = [...new Set(kitchen.upcomingOf(recipeId).map((p) => fmtDate(p.date)))];
+		const planned = days.length ? `Het staat nog gepland op ${days.length > 1 ? `${days.slice(0, -1).join(', ')} en ${days.at(-1)}` : days[0]}. Daar wordt het weggehaald. ` : '';
+		return `${planned}Je eetgeschiedenis blijft kloppen. Terugzetten kan onderaan Gerechten.`;
+	});
 
 	function inStock(i: { product_id: string | null; qty: number | null; unit: string | null }) {
 		if (!i.product_id) return null;
@@ -49,8 +54,8 @@
 	const ns = $derived(r ? kitchen.nutriOf(r.id) : null);
 </script>
 
-{#if !r}
-	<p>Dit gerecht bestaat niet meer.</p>
+{#if !r || r.archived_at}
+	<p>Dit gerecht is verwijderd.</p>
 {:else if editing}
 	<RecipeForm initial={r} onSaved={() => (editing = false)} onCancel={() => (editing = false)} />
 {:else}
@@ -113,7 +118,7 @@
 			<button class="btn warn" onclick={() => (confirmDelete = true)}>Verwijderen</button>
 		</div>
 	</div>
-	<Confirm bind:open={confirmDelete} title={`${r.name} verwijderen?`} text="Het gerecht verdwijnt. Dagen waarop het gepland stond, blijven staan zonder gerecht." confirmLabel="Verwijderen" danger onConfirm={async () => { await kitchen.deleteRecipe(r.id); onClose(); }} />
+	<Confirm bind:open={confirmDelete} title={`${r.name} verwijderen?`} text={deleteText} confirmLabel="Verwijderen" danger onConfirm={async () => { await kitchen.archiveRecipe(r.id); onClose(); }} />
 {/if}
 
 <style>

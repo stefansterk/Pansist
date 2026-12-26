@@ -692,7 +692,23 @@ class Kitchen {
 		this.allRecipes = this.allRecipes.map((x) => (x.id === r.id ? { ...x, rating } : x));
 	}
 
-	/** Een via de eigen AI verwijderd gerecht terugzetten. */
+	/** Dagen vanaf vandaag waarop dit gerecht nog gekookt moet worden. */
+	upcomingOf(id: string): MealPlan[] {
+		const today = todayISO();
+		return this.live.filter((p) => p.recipe_id === id && !p.cooked_at && p.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+	}
+
+	/** Verwijderen is bewaren: het gerecht verdwijnt uit de lijsten en de komende planning, de eetgeschiedenis blijft kloppen. */
+	async archiveRecipe(id: string) {
+		this.hh();
+		for (const p of this.upcomingOf(id)) await this.clearPlan(p.id);
+		const archived_at = new Date().toISOString();
+		const { error } = await supabase!.from('recipes').update({ archived_at }).eq('id', id);
+		if (error) throw error;
+		this.allRecipes = this.allRecipes.map((x) => (x.id === id ? { ...x, archived_at } : x));
+	}
+
+	/** Een verwijderd gerecht terugzetten. */
 	async restoreRecipe(id: string) {
 		this.hh();
 		const { error } = await supabase!.from('recipes').update({ archived_at: null }).eq('id', id);
@@ -700,6 +716,7 @@ class Kitchen {
 		this.allRecipes = this.allRecipes.map((x) => (x.id === id ? { ...x, archived_at: null } : x));
 	}
 
+	/** Echt wissen: dagen in de geschiedenis raken hun gerecht kwijt. */
 	async deleteRecipe(id: string) {
 		this.hh();
 		const { error } = await supabase!.from('recipes').delete().eq('id', id);

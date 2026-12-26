@@ -30,13 +30,13 @@ const TOOLS = [
   },
   {
     name: "gerecht_bekijken",
-    description: "Eén gerecht met hoeveelheden, bereiding en wat er al in voorraad is.",
+    description: "Eén gerecht met hoeveelheden, bereiding en wat er al in voorraad is. Ingrediënten met dezelfde keuzegroep zijn alternatieven: per keer kook je met één daarvan.",
     inputSchema: { type: "object", properties: { id: str("Id uit gerechten_zoeken") }, required: ["id"] },
     annotations: { readOnlyHint: true },
   },
   {
     name: "gerecht_toevoegen",
-    description: "Een nieuw gerecht opslaan. Ingrediënten met dezelfde naam als een product in de voorraad worden daaraan gekoppeld. Houd rekening met de allergieën uit 'huishouden'.",
+    description: "Een nieuw gerecht opslaan. Ingrediënten met dezelfde naam als een product in de voorraad worden daaraan gekoppeld. Alternatieven (kip of tofu) geef je dezelfde keuzegroep. Houd rekening met de allergieën uit 'huishouden'.",
     inputSchema: {
       type: "object",
       properties: {
@@ -49,7 +49,7 @@ const TOOLS = [
         ingredienten: {
           type: "array",
           maxItems: 60,
-          items: { type: "object", properties: { naam: str("Bijv. rundergehakt"), hoeveelheid: { type: "number" }, eenheid: str("g, ml, el, tl, stuks, ...") }, required: ["naam"] },
+          items: { type: "object", properties: { naam: str("Bijv. rundergehakt"), hoeveelheid: { type: "number" }, eenheid: str("g, ml, el, tl, stuks, ..."), keuzegroep: str("Alleen bij alternatieven: zelfde korte waarde voor elk alternatief, bijv. eiwit") }, required: ["naam"] },
         },
       },
       required: ["naam"],
@@ -64,6 +64,7 @@ const TOOLS = [
         datum: str("JJJJ-MM-DD"),
         gerecht_id: str("Id uit gerechten_zoeken (bij soort recept)"),
         soort: { type: "string", enum: ["recept", "restjes", "uit", "geen"], description: "Standaard recept" },
+        varianten: { type: "object", additionalProperties: { type: "string" }, description: "Bij gerechten met alternatieven: per keuzegroep de naam van het gekozen ingrediënt, bijv. {\"eiwit\": \"tofu\"}. Zie gerecht_bekijken" },
         notitie: str("Optioneel"),
         overschrijven: { type: "boolean" },
       },

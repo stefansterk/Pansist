@@ -12,7 +12,15 @@
 
 	const r = $derived(kitchen.recipe(recipeId));
 	const ings = $derived(kitchen.ingredientsOf(recipeId));
-	const rows = $derived(ings.map((i) => ({ i, ok: inStock(i) })));
+	const slots = $derived(kitchen.slotsOf(recipeId));
+	// Alternatieven onder elkaar, met "of" ervoor.
+	const rows = $derived(
+		ings.flatMap((i) => {
+			const s = i.choice ? slots.find((x) => x.id === i.choice) : undefined;
+			if (s && s.options[0].id !== i.id) return [];
+			return (s?.options ?? [i]).map((o, n) => ({ i: o, or: n > 0, ok: inStock(o), hits: s ? kitchen.optionHits(o) : null }));
+		})
+	);
 	let editing = $state(false);
 	let confirmDelete = $state(false);
 
@@ -37,7 +45,7 @@
 {:else}
 	<div class="stack">
 		<div class="sub" style="margin: 0">
-			{[`${r.servings} personen`, r.prep_minutes ? `${r.prep_minutes} min` : null, dietName(kitchen.dietOf(r)), kitchen.costPerPortion(r.id) ? `${kitchen.costPerPortion(r.id)!.complete ? '' : '± '}${fmtEuro(kitchen.costPerPortion(r.id)!.cost)} p.p.` : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
+			{[`${r.servings} ${r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), kitchen.costPerPortion(r.id) ? `${kitchen.costPerPortion(r.id)!.complete ? '' : '± '}${fmtEuro(kitchen.costPerPortion(r.id)!.cost)} p.p.` : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
 		</div>
 		<div class="row3">
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen</button>{/if}
@@ -60,11 +68,11 @@
 			<h3>Ingrediënten</h3>
 			{#if ings.length === 0}<p class="sub">Nog geen ingrediënten.</p>{/if}
 			<ul class="ings">
-				{#each rows as { i, ok } (i.id)}
-					<li>
+				{#each rows as { i, or, ok, hits } (i.id)}
+					<li class={{ alt: or }}>
 						<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>
 						<span class="q">{fmtIngredientQty(i.qty, i.unit)}</span>
-						<span class="n">{i.name}{#if i.product_id && pantry.product(i.product_id)}<span class="link"> · {pantry.product(i.product_id)?.name}</span>{/if}</span>
+						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.product(i.product_id)?.name}</span>{/if}</span>
 						<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>
 					</li>
 				{/each}
@@ -93,6 +101,9 @@
 	h3 { margin: 0 0 8px; font-size: 15px; }
 	.ings { list-style: none; margin: 0; padding: 0; }
 	.ings li { display: grid; grid-template-columns: 12px 72px 1fr; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
+	.ings li.alt { border-top: none; padding-top: 0; }
+	.or { color: var(--green-ink); }
+	.allergy { color: var(--danger); font-size: 13px; font-weight: 600; }
 	.ings li:first-child { border-top: none; }
 	.q { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
 	.link { color: var(--muted); font-size: 13px; }

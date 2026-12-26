@@ -5,7 +5,7 @@
 	import { parseIngredient, matchProduct, fmtIngredientQty } from '#lib/ingredients.js';
 	import { DIETS, type Diet, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
-	type Row = { key: number; text: string; product_id: string | null; touched: boolean };
+	type Row = { key: number; text: string; product_id: string | null; touched: boolean; choice: string | null };
 	type Init = Partial<Recipe> & { name: string; lines?: string[] };
 
 	let { initial, onSaved, onCancel }: { initial: Init; onSaved: (r: Recipe) => void; onCancel: () => void } = $props();
@@ -24,15 +24,30 @@
 
 	function rowFromText(text: string, product_id: string | null = null): Row {
 		const p = parseIngredient(text);
-		return { key: key++, text, product_id: product_id ?? matchProduct(p.name, pantry.products)?.id ?? null, touched: product_id !== null };
+		return { key: key++, text, product_id: product_id ?? matchProduct(p.name, pantry.products)?.id ?? null, touched: product_id !== null, choice: null };
 	}
 	const fmtExisting = (i: { qty: number | null; unit: string | null; name: string }) => [fmtIngredientQty(i.qty, i.unit), i.name].filter(Boolean).join(' ');
 
+	/** Alternatieven van dezelfde keuze direct onder elkaar. */
+	function grouped<T extends { choice?: string | null }>(list: T[]): T[] {
+		return list.flatMap((i, n) => (!i.choice ? [i] : list.findIndex((x) => x.choice === i.choice) === n ? list.filter((x) => x.choice === i.choice) : []));
+	}
+
 	const initialRows: Row[] = start.id
-		? kitchen.ingredientsOf(start.id).map((i) => ({ key: key++, text: fmtExisting(i), product_id: i.product_id, touched: true }))
+		? grouped(kitchen.ingredientsOf(start.id)).map((i) => ({ key: key++, text: fmtExisting(i), product_id: i.product_id, touched: true, choice: i.choice ?? null }))
 		: (start.lines ?? []).map((l) => rowFromText(l));
-	if (initialRows.length === 0) initialRows.push({ key: key++, text: '', product_id: null, touched: false });
+	if (initialRows.length === 0) initialRows.push({ key: key++, text: '', product_id: null, touched: false, choice: null });
 	let rows = $state<Row[]>(initialRows);
+
+	// Per rij: is het een alternatief ("of"), en is het de laatste van zijn groep?
+	const view = $derived(rows.map((r, i) => ({ r, or: !!r.choice && rows[i - 1]?.choice === r.choice, last: !r.choice || rows[i + 1]?.choice !== r.choice })));
+	const hasVariants = $derived(view.some((v) => v.or));
+
+	function addAlternative(r: Row) {
+		const i = rows.findIndex((x) => x.key === r.key);
+		if (!r.choice) rows[i].choice = crypto.randomUUID().slice(0, 8);
+		rows.splice(i + 1, 0, { key: key++, text: '', product_id: null, touched: false, choice: rows[i].choice });
+	}
 
 	let busy = $state(false);
 	let error = $state('');
@@ -47,11 +62,11 @@
 		if (!name.trim()) return (error = 'Geef het gerecht een naam.');
 		busy = true;
 		try {
-			const ings = rows
-				.filter((r) => r.text.trim())
+			const filled = rows.filter((r) => r.text.trim());
+			const ings = filled
 				.map((r) => {
 					const p = parseIngredient(r.text);
-					return { product_id: r.product_id, name: p.name.slice(0, 120), qty: p.qty, unit: p.unit };
+					return { product_id: r.product_id, name: p.name.slice(0, 120), qty: p.qty, unit: p.unit, choice: r.choice && filled.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null };
 				});
 			const rec = await kitchen.saveRecipe(
 				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite, meal_type: mealType },
@@ -98,17 +113,20 @@
 	<fieldset class="ings">
 		<legend>Ingrediënten</legend>
 		<p class="hint">Typ zoals in een recept, bijvoorbeeld "500 g rundergehakt" of "2 uien". Koppel aan een product uit je voorraad, dan rekent Pansist uit wat je nog moet kopen.</p>
-		{#each rows as r, i (r.key)}
-			<div class="ing">
+		{#each view as { r, or, last }, i (r.key)}
+			<div class={['ing', or && 'alt', !last && 'open']}>
+				{#if or}<span class="or">of</span>{/if}
 				<input class="input" bind:value={r.text} oninput={() => onRowInput(r)} placeholder="Hoeveelheid en ingrediënt" aria-label={`Ingrediënt ${i + 1}`} />
 				<select class="input small" bind:value={r.product_id} onchange={() => (r.touched = true)} aria-label={`Product voor ingrediënt ${i + 1}`}>
 					<option value={null}>Niet gekoppeld</option>
 					{#each pantry.products as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 				</select>
 				<button type="button" class="del" onclick={() => (rows = rows.filter((x) => x.key !== r.key))} aria-label={`Ingrediënt ${i + 1} weghalen`}>×</button>
+				{#if last && r.text.trim()}<button type="button" class="more" onclick={() => addAlternative(r)}>+ of iets anders</button>{/if}
 			</div>
 		{/each}
-		<button type="button" class="btn" onclick={() => rows.push({ key: key++, text: '', product_id: null, touched: false })}>+ Ingrediënt</button>
+		<button type="button" class="btn" onclick={() => rows.push({ key: key++, text: '', product_id: null, touched: false, choice: null })}>+ Ingrediënt</button>
+		{#if hasVariants}<p class="hint">Bij het plannen kies je welke variant het wordt. Of een gerecht vlees, vis of vegetarisch is, volgt dan uit die keuze.</p>{/if}
 	</fieldset>
 
 	<div class="field">
@@ -130,12 +148,16 @@
 
 <style>
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-	.three { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 10px; }
+	.three { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.ings { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 	legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 4px; }
 	.hint { font-size: 13px; color: var(--muted); margin: 0; }
-	.ing { display: grid; grid-template-columns: 1fr 34px; grid-template-areas: 'txt del' 'prod prod'; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-	.ing .input:first-child { grid-area: txt; }
+	.ing { display: grid; grid-template-columns: 1fr 34px; grid-template-areas: 'or or' 'txt del' 'prod prod' 'more more'; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+	.ing.open { border-bottom: none; padding-bottom: 0; }
+	.ing.alt { margin-left: 18px; }
+	.or { grid-area: or; font-size: 13px; font-weight: 700; color: var(--green-ink); }
+	.more { grid-area: more; justify-self: start; border: none; background: none; color: var(--green-ink); font-size: 14px; font-weight: 600; min-height: 36px; padding: 0 2px; cursor: pointer; }
+	.ing input { grid-area: txt; }
 	.ing .small { grid-area: prod; min-height: 40px; font-size: 14px; color: var(--muted); }
 	.del { grid-area: del; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 	.area { min-height: 120px; padding: 12px 14px; resize: vertical; line-height: 1.5; }

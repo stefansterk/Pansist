@@ -37,9 +37,9 @@
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const list = $derived(
 		kitchen.recipes
-			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietOf(r) === diet) && (type === 'alle' || (r.meal_type ?? 'diner') === type))
+			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietsOf(r).includes(diet as Diet)) && (type === 'alle' || (r.meal_type ?? 'diner') === type))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name, 'nl'))
-			.map((r) => ({ r, d: kitchen.dietOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id) }))
+			.map((r) => ({ r, ds: kitchen.dietsOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id) }))
 	);
 
 	function openAdd() {
@@ -105,7 +105,7 @@
 			{/each}
 		</div>
 		<ul class="card list">
-			{#each list as { r, d, av, cost, ns } (r.id)}
+			{#each list as { r, ds, av, cost, ns } (r.id)}
 				<li>
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
@@ -113,7 +113,7 @@
 							{#if ns}<Nutri grade={ns.grade} approx={ns.approx} />{/if}
 							{#if r.rating}<span class="rate" aria-label={`${r.rating} van 5 sterren`}>{'★'.repeat(r.rating)}</span>{/if}
 							{#if (r.meal_type ?? 'diner') !== 'diner'}<span>{MEAL_TYPES.find((t) => t.id === r.meal_type)?.name}</span>{/if}
-							{#if d}<span class={['diet', d]}>{dietName(d)}</span>{/if}
+							{#each ds as d (d)}<span class={['diet', d]}>{dietName(d)}</span>{/each}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
 							{#if cost}<span>{cost.complete ? '' : '± '}{fmtEuro(cost.cost)} p.p.</span>{/if}

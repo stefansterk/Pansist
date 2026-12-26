@@ -7,8 +7,8 @@ Voorraad, weekmenu en boodschappen voor je huishouden. Gebouwd met SvelteKit en 
 Alle zeven fasen zijn gebouwd.
 
 - **Inloggen en huishouden**: inloggen met een code of link uit de mail, zonder wachtwoord. Huishoudens via een aanmaaklink van de beheerder, leden via een uitnodigingslink.
-- **Voorraad**: zoeken in Open Food Facts (met filter op winkel), barcode scannen, houdbaarheid, minimum, over datum (weggooien of +2 dagen), restjes in koelkast of vriezer, Nutri-Score.
-- **Gerechten**: importeren van een receptsite of zelf invullen, ingrediënten gekoppeld aan de voorraad, soort (avondeten, lunch, ontbijt, bakken), sterren, favorieten, kosten en Nutri-Score per portie.
+- **Voorraad**: zoeken in Open Food Facts (met filter op winkel), barcode scannen, houdbaarheid, minimum, over datum (weggooien of +2 dagen), restjes in koelkast of vriezer, Nutri-Score. Producten kunnen elkaar vervangen (ander merk, biologische variant).
+- **Gerechten**: importeren van een receptsite of zelf invullen, ingrediënten gekoppeld aan de voorraad, soort (avondeten, lunch, ontbijt, bakken), sterren, favorieten, kosten en Nutri-Score per portie. Varianten: een ingrediënt kan alternatieven hebben (kip of tofu), per keer kies je er één.
 - **Week**: voorstellen op basis van voorraad, houdbaarheid, favorieten, vega-dagen, allergieën en wat je lang niet at; week vullen; wie kookt en wie eet mee; koken boekt af en vraagt naar restjes; avondeten in je agenda (ICS).
 - **Boodschappen**: lijst vult zichzelf voor de komende 7 dagen, per winkel, met prijzen, aanbiedingen en goedkoper-elders, offline afvinken, bezorgwinkels (Picnic, Pieter Pot) met mandje en bezorgd.
 - **Eigen AI via MCP**: geen ingebouwde AI; elk lid maakt bij Meer → Eigen AI een persoonlijke sleutel en koppelt Claude, ChatGPT of een andere MCP-app. Server: `supabase/functions/mcp`, tools in `public.mcp_call`.

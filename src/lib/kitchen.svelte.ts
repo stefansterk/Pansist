@@ -7,13 +7,16 @@ import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
-import { strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe } from './types';
+import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe } from './types';
 import { addDaysISO, daysUntil } from './format';
 
 export type Need = { product_id: string; qty: number };
 export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[] };
 
 /** Gerechten, ingrediënten, planning en leden van het huishouden, live bijgewerkt. */
+/** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
+type Planned = { date: string; recipe_id: string; choices?: Choices | null };
+
 class Kitchen {
 	loaded = $state(false);
 	error = $state('');
@@ -113,19 +116,108 @@ class Kitchen {
 	ingredientsOf(rid: string) {
 		return this.ingredients.filter((i) => i.recipe_id === rid).sort((a, b) => a.sort - b.sort);
 	}
+	// ---------- varianten (kip of tofu) ----------
+
+	/** Keuzegroepen van een gerecht met hun opties, in de volgorde van het recept. */
+	slotsOf(rid: string): { id: string; options: Ingredient[] }[] {
+		const out: { id: string; options: Ingredient[] }[] = [];
+		for (const i of this.ingredientsOf(rid)) {
+			if (!i.choice) continue;
+			const s = out.find((x) => x.id === i.choice);
+			if (s) s.options.push(i);
+			else out.push({ id: i.choice, options: [i] });
+		}
+		return out.filter((s) => s.options.length > 1);
+	}
+	/** Allergieën en dingen die het huishouden niet eet in een naam. */
+	private hits(names: string[]) {
+		const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+		const ns = names.map(norm);
+		const hit = (w: string) => !!w.trim() && ns.some((n) => n.includes(norm(w.trim())));
+		return { allergy: this.prefs.allergies.filter(hit), avoid: this.prefs.avoid.filter(hit) };
+	}
+	optionHits(i: Ingredient) {
+		return this.hits([i.name]);
+	}
+	/** Volledige keuze: wat gekozen is, en anders de eerste optie zonder allergie. */
+	resolve(rid: string, choices?: Choices | null): Choices {
+		const out: Choices = {};
+		for (const s of this.slotsOf(rid)) {
+			const picked = s.options.find((o) => o.name === choices?.[s.id]);
+			const safe = s.options.find((o) => { const h = this.optionHits(o); return !h.allergy.length && !h.avoid.length; });
+			out[s.id] = (picked ?? safe ?? s.options[0]).name;
+		}
+		return out;
+	}
+	/** De ingrediënten die je echt nodig hebt bij een keuze. */
+	ingredientsFor(rid: string, choices?: Choices | null): Ingredient[] {
+		const slots = this.slotsOf(rid);
+		if (!slots.length) return this.ingredientsOf(rid);
+		const c = this.resolve(rid, choices);
+		const chosen = new Map(slots.map((s) => [s.id, s.options.find((o) => o.name === c[s.id])?.id]));
+		return this.ingredientsOf(rid).filter((i) => !i.choice || !chosen.has(i.choice) || chosen.get(i.choice) === i.id);
+	}
+	/** "tofu" of "tofu, rijst"; leeg als het gerecht geen varianten heeft. */
+	variantOf(rid: string | null, choices?: Choices | null): string {
+		return rid ? Object.values(this.resolve(rid, choices)).join(', ') : '';
+	}
+	/** Beste variant voor een dag: geen allergie, wat op moet of in huis is, het vega-doel, en afwisseling. */
+	autoChoices(rid: string, date: string, extra: Planned[] = []): Choices {
+		const slots = this.slotsOf(rid);
+		const out: Choices = {};
+		if (!slots.length) return out;
+		const expiring = this.useFirst().map((x) => x.product_id);
+		const vegWanted = this.vegShort(date, extra);
+		const last = this.plans.filter((p) => p.recipe_id === rid && p.date < date).sort((a, b) => b.date.localeCompare(a.date))[0];
+		const lastPick = last ? this.resolve(rid, last.choices) : {};
+		for (const s of slots) {
+			const scored = s.options.map((o, i) => {
+				const h = this.optionHits(o);
+				const p = o.product_id ? pantry.product(o.product_id) : undefined;
+				const q = p ? inProductUnit(o.qty, o.unit, p) : null;
+				let n = -0.1 * i;
+				if (h.allergy.length) n -= 100;
+				if (h.avoid.length) n -= 50;
+				if (p && [p, ...pantry.subsFor(p)].some((x) => expiring.includes(x.id))) n += 6;
+				if (p && q !== null && pantry.covered(p.id, q)) n += 3;
+				const d = p?.diet;
+				if (vegWanted && (d === 'vegan' || d === 'vega')) n += 4;
+				if (lastPick[s.id] === o.name) n -= 2;
+				return { o, n };
+			});
+			out[s.id] = scored.sort((a, b) => b.n - a.n)[0].o.name;
+		}
+		return out;
+	}
+	/** Of er in de week van deze dag nog vega-dagen nodig zijn voor het doel. */
+	private vegShort(date: string, extra: Planned[] = []) {
+		const all: Planned[] = [...this.plans.filter((p) => p.recipe_id).map((p) => ({ date: p.date, recipe_id: p.recipe_id!, choices: p.choices })), ...extra];
+		const start = addDaysISO(date, -((new Date(date + 'T12:00:00').getDay() + 6) % 7));
+		const n = all.filter((p) => p.date >= start && p.date < addDaysISO(start, 7) && p.date !== date).filter((p) => { const r = this.recipe(p.recipe_id); return r && this.isVeg(r, p.choices); }).length;
+		return n < this.prefs.veg_target;
+	}
+	/** Alle diëten die met dit gerecht mogelijk zijn, de standaardvariant voorop. */
+	dietsOf(r: Recipe): Diet[] {
+		let combos: Choices[] = [{}];
+		for (const s of this.slotsOf(r.id)) combos = combos.flatMap((c) => s.options.map((o) => ({ ...c, [s.id]: o.name }))).slice(0, 36);
+		return [...new Set([this.dietOf(r), ...combos.map((c) => this.dietOf(r, c))])].filter((d): d is Diet => !!d);
+	}
+
 	/** Dieet van een gerecht: zelf ingesteld, anders afgeleid uit gekoppelde producten en woorden in namen. */
-	dietOf(r: Recipe): Diet | null {
-		if (r.diet) return r.diet;
-		const ings = this.ingredientsOf(r.id);
+	dietOf(r: Recipe, choices?: Choices | null): Diet | null {
+		// Bij varianten hangt het dieet van de keuze af; dan telt de vaste instelling en de naam van het gerecht niet.
+		const varies = this.slotsOf(r.id).length > 0;
+		if (r.diet && !varies) return r.diet;
+		const ings = this.ingredientsFor(r.id, choices);
 		const ds = ings.map((i) => (i.product_id ? pantry.product(i.product_id)?.diet : undefined)).filter((d): d is Diet => !!d);
-		const text = [r.name, ...ings.map((i) => i.name)].join(' ').toLowerCase();
+		const text = [varies ? '' : r.name, ...ings.map((i) => i.name)].join(' ').toLowerCase();
 		if (/\b(kip|kippen|gehakt|rund|varken|spek|ham|worst|rookworst|bacon|lam|kalkoen|biefstuk|shoarma|chorizo|salami)/.test(text)) ds.push('vlees');
 		else if (/\b(zalm|tonijn|vis|kabeljauw|garnal|mosselen|makreel|pangasius|tilapia|ansjovis)/.test(text)) ds.push('vis');
-		if (ds.length === 0) return null;
+		if (ds.length === 0) return varies ? r.diet : null;
 		return strictestDiet(ds);
 	}
-	isVeg(r: Recipe) {
-		const d = this.dietOf(r);
+	isVeg(r: Recipe, choices?: Choices | null) {
+		const d = this.dietOf(r, choices);
 		return d === 'vegan' || d === 'vega';
 	}
 	plan(date: string, meal: MealPlan['meal'] = 'diner') {
@@ -141,13 +233,13 @@ class Kitchen {
 		return Math.max(1, this.eatersOf(p).length + (p.guests ?? 0));
 	}
 	/** Benodigde hoeveelheden per product voor een gerecht en aantal porties. */
-	needs(rid: string, portions: number): { needs: Need[]; unknown: string[] } {
+	needs(rid: string, portions: number, choices?: Choices | null): { needs: Need[]; unknown: string[] } {
 		const r = this.recipe(rid);
 		if (!r) return { needs: [], unknown: [] };
 		const factor = portions / (r.servings || 1);
 		const needs: Need[] = [];
 		const unknown: string[] = [];
-		for (const ing of this.ingredientsOf(rid)) {
+		for (const ing of this.ingredientsFor(rid, choices)) {
 			const prod = ing.product_id ? pantry.product(ing.product_id) : undefined;
 			const q = prod ? inProductUnit(ing.qty, ing.unit, prod) : null;
 			if (prod && q !== null) {
@@ -168,7 +260,7 @@ class Kitchen {
 			.filter((p) => p.meal === 'diner' && p.kind === 'recept' && p.recipe_id && !p.cooked_at && p.date >= today)
 			.sort((a, b) => a.date.localeCompare(b.date));
 		for (const p of all) {
-			const { needs, unknown } = this.needs(p.recipe_id!, this.portions(p));
+			const { needs, unknown } = this.needs(p.recipe_id!, this.portions(p), p.choices);
 			const missing: DayCheck['missing'] = [];
 			for (const n of needs) {
 				const { uses, short } = pantry.allocate(n.product_id, n.qty, stock);
@@ -180,17 +272,17 @@ class Kitchen {
 		return out;
 	}
 	/** Hoeveel van de gekoppelde ingrediënten nu in huis is, voor de gerechtenlijst. */
-	availability(rid: string) {
+	availability(rid: string, choices?: Choices | null) {
 		const r = this.recipe(rid);
 		if (!r) return { have: 0, total: 0 };
-		const { needs } = this.needs(rid, r.servings);
+		const { needs } = this.needs(rid, r.servings, choices);
 		return { have: needs.filter((n) => pantry.covered(n.product_id, n.qty)).length, total: needs.length };
 	}
 	/** Geschatte kosten per portie op basis van bekende prijzen. */
-	costPerPortion(rid: string): { cost: number; complete: boolean } | null {
+	costPerPortion(rid: string, choices?: Choices | null): { cost: number; complete: boolean } | null {
 		const r = this.recipe(rid);
 		if (!r) return null;
-		const { needs, unknown } = this.needs(rid, r.servings);
+		const { needs, unknown } = this.needs(rid, r.servings, choices);
 		let cost = 0;
 		let known = 0;
 		for (const n of needs) {
@@ -204,10 +296,10 @@ class Kitchen {
 		return { cost: cost / r.servings, complete: known === needs.length && unknown.length === 0 };
 	}
 	/** Indicatie van de Nutri-Score van een gerecht: gemiddelde van de gekoppelde producten, gewogen naar hoeveelheid. */
-	nutriOf(rid: string): { grade: Grade; approx: boolean } | null {
+	nutriOf(rid: string, choices?: Choices | null): { grade: Grade; approx: boolean } | null {
 		const r = this.recipe(rid);
 		if (!r) return null;
-		const { needs, unknown } = this.needs(rid, r.servings);
+		const { needs, unknown } = this.needs(rid, r.servings, choices);
 		const items = needs.map((n) => {
 			const p = pantry.product(n.product_id);
 			return { grade: gradeOf(p), weight: p?.unit === 'st' ? n.qty * 100 : n.qty };
@@ -219,8 +311,8 @@ class Kitchen {
 
 	/** Indicatie voor een reeks dagen: gemiddelde van de geplande gerechten. */
 	weekNutri(dates: string[]): { grade: Grade; rated: number; planned: number } | null {
-		const ids = dates.map((d) => this.plan(d)).filter((p) => p?.kind === 'recept' && p.recipe_id).map((p) => p!.recipe_id!);
-		const items = ids.map((id) => ({ grade: this.nutriOf(id)?.grade ?? null, weight: 1 }));
+		const ids = dates.map((d) => this.plan(d)).filter((p) => p?.kind === 'recept' && p.recipe_id);
+		const items = ids.map((p) => ({ grade: this.nutriOf(p!.recipe_id!, p!.choices)?.grade ?? null, weight: 1 }));
 		const avg = average(items);
 		return avg ? { grade: avg.grade, rated: items.filter((i) => i.grade).length, planned: ids.length } : null;
 	}
@@ -236,12 +328,8 @@ class Kitchen {
 	}
 
 	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
-	conflicts(rid: string): { allergy: string[]; avoid: string[] } {
-		const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-		const names = [this.recipe(rid)?.name ?? '', ...this.ingredientsOf(rid).map((i) => i.name)].map(norm);
-		const hit = (w: string) => names.some((n) => n.includes(norm(w.trim())));
-		const { allergies, avoid } = this.prefs;
-		return { allergy: allergies.filter((w) => w.trim() && hit(w)), avoid: avoid.filter((w) => w.trim() && hit(w)) };
+	conflicts(rid: string, choices?: Choices | null): { allergy: string[]; avoid: string[] } {
+		return this.hits([this.recipe(rid)?.name ?? '', ...this.ingredientsFor(rid, choices).map((i) => i.name)]);
 	}
 
 	/** Producten die binnen twee dagen over datum gaan en nog niet in een planning zitten. */
@@ -250,7 +338,7 @@ class Kitchen {
 		const today = todayISO();
 		for (const p of this.plans) {
 			if (p.kind !== 'recept' || !p.recipe_id || p.cooked_at || p.date < today || p.date > addDaysISO(today, 2)) continue;
-			for (const n of this.needs(p.recipe_id, this.portions(p)).needs) {
+			for (const n of this.needs(p.recipe_id, this.portions(p), p.choices).needs) {
 				planned.add(n.product_id);
 				for (const u of pantry.allocate(n.product_id, n.qty).uses) planned.add(u.product_id);
 			}
@@ -264,11 +352,12 @@ class Kitchen {
 	}
 
 	/** Waarom en hoe sterk een gerecht past op een dag. Hoger = beter. */
-	score(r: Recipe, date: string, extraPlanned: { date: string; recipe_id: string }[] = []) {
+	score(r: Recipe, date: string, extraPlanned: Planned[] = []) {
+		const choices = this.autoChoices(r.id, date, extraPlanned);
 		const reasons: string[] = [];
 		let s = 0;
 		const prefs = this.prefs;
-		const allPlans = [...this.plans.filter((p) => p.recipe_id).map((p) => ({ date: p.date, recipe_id: p.recipe_id! })), ...extraPlanned];
+		const allPlans: Planned[] = [...this.plans.filter((p) => p.recipe_id).map((p) => ({ date: p.date, recipe_id: p.recipe_id!, choices: p.choices })), ...extraPlanned];
 		// Niet te vaak hetzelfde
 		const near = allPlans.filter((p) => p.recipe_id === r.id && Math.abs(daysUntil(p.date) - daysUntil(date)) < prefs.no_repeat_days);
 		if (near.length) s -= 20;
@@ -276,11 +365,11 @@ class Kitchen {
 		if (!last) { s += 2; } else if (daysUntil(date) - daysUntil(last) > 21) { s += 3; reasons.push('lang niet gegeten'); }
 		if (r.favorite) { s += 4; reasons.push('favoriet'); }
 		if (r.rating) s += r.rating - 3;
-		const bad = this.conflicts(r.id);
+		const bad = this.conflicts(r.id, choices);
 		if (bad.allergy.length) { s -= 100; reasons.unshift(`bevat ${bad.allergy.join(', ')} (allergie)`); }
 		else if (bad.avoid.length) { s -= 50; reasons.unshift(`bevat ${bad.avoid.join(', ')}`); }
 		// Wat er in huis is
-		const { needs } = this.needs(r.id, r.servings);
+		const { needs } = this.needs(r.id, r.servings, choices);
 		if (needs.length) {
 			const have = needs.filter((n) => pantry.covered(n.product_id, n.qty)).length;
 			s += (have / needs.length) * 4;
@@ -294,20 +383,20 @@ class Kitchen {
 			.filter(Boolean);
 		if (uses.length) { s += 6 * uses.length; reasons.push(`gebruikt ${uses.join(', ')}`); }
 		// Vega-doel voor de week van deze dag
-		const d = this.dietOf(r);
+		const d = this.dietOf(r, choices);
 		const weekStart = addDaysISO(date, -((new Date(date + 'T12:00:00').getDay() + 6) % 7));
 		const weekPlans = allPlans.filter((p) => p.date >= weekStart && p.date < addDaysISO(weekStart, 7));
-		const vegCount = weekPlans.filter((p) => { const rr = this.recipe(p.recipe_id); return rr && this.isVeg(rr); }).length;
+		const vegCount = weekPlans.filter((p) => { const rr = this.recipe(p.recipe_id); return rr && this.isVeg(rr, p.choices); }).length;
 		if (d && (d === 'vegan' || d === 'vega') && vegCount < prefs.veg_target) { s += 4; reasons.push('vega-dag'); }
 		// Doordeweeks liever snel
 		const wd = new Date(date + 'T12:00:00').getDay();
 		if (prefs.quick_weekdays && wd >= 1 && wd <= 4 && r.prep_minutes) {
 			if (r.prep_minutes <= 30) { s += 2; reasons.push('snel klaar'); } else if (r.prep_minutes > 45) s -= 2;
 		}
-		return { score: s, reasons };
+		return { score: s, reasons, choices };
 	}
 
-	suggestions(date: string, extraPlanned: { date: string; recipe_id: string }[] = [], limit = 3) {
+	suggestions(date: string, extraPlanned: Planned[] = [], limit = 3) {
 		return this.recipes
 			.filter((r) => (r.meal_type ?? 'diner') === 'diner')
 			.map((r) => ({ r, ...this.score(r, date, extraPlanned) }))
@@ -317,14 +406,14 @@ class Kitchen {
 
 	/** Voorstellen voor alle lege dagen, zonder dubbele gerechten. */
 	fillWeek(dates: string[]) {
-		const extra: { date: string; recipe_id: string }[] = [];
-		const out: { date: string; recipe_id: string; reasons: string[] }[] = [];
+		const extra: Planned[] = [];
+		const out: { date: string; recipe_id: string; reasons: string[]; choices: Choices }[] = [];
 		for (const d of dates) {
 			if (this.plan(d) || d < todayISO()) continue;
 			const best = this.suggestions(d, extra, 8).find((x) => !extra.some((e) => e.recipe_id === x.r.id) && x.score > -10);
 			if (!best) continue;
-			extra.push({ date: d, recipe_id: best.r.id });
-			out.push({ date: d, recipe_id: best.r.id, reasons: best.reasons });
+			extra.push({ date: d, recipe_id: best.r.id, choices: best.choices });
+			out.push({ date: d, recipe_id: best.r.id, reasons: best.reasons, choices: best.choices });
 		}
 		return out;
 	}

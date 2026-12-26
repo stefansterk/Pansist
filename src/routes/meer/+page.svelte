@@ -18,13 +18,13 @@
 	const from = $derived(addDaysISO(todayISO(), -30));
 	const past = $derived(kitchen.plans.filter((p) => p.date >= from && p.date <= todayISO() && p.meal === 'diner'));
 	const home = $derived(past.filter((p) => p.kind === 'recept' || p.kind === 'restjes').length);
-	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r); }).length);
+	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
 	const weekCost = $derived.by(() => {
 		let sum = 0;
 		let n = 0;
 		for (const p of past) {
 			if (!p.recipe_id) continue;
-			const c = kitchen.costPerPortion(p.recipe_id);
+			const c = kitchen.costPerPortion(p.recipe_id, p.choices);
 			if (c) { sum += c.cost * kitchen.portions(p); n++; }
 		}
 		return n ? (sum / 30) * 7 : null;

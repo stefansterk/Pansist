@@ -9,7 +9,7 @@
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { addDaysISO, daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
-	import { dietName, type MealPlan, type Recipe } from '#lib/types.js';
+	import { dietName, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -38,8 +38,8 @@
 	const checks = $derived(ready ? kitchen.checkDays(dates) : new Map());
 	const weekNs = $derived(ready ? kitchen.weekNutri(dates) : null);
 	const plansInView = $derived(dates.map((d) => kitchen.plan(d)).filter((p): p is MealPlan => !!p));
-	const veg = $derived(plansInView.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r); }).length);
-	const weekCost = $derived(plansInView.reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id) : null; return s + (c ? c.cost * kitchen.portions(p) : 0); }, 0));
+	const veg = $derived(plansInView.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
+	const weekCost = $derived(plansInView.reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices) : null; return s + (c ? c.cost * kitchen.portions(p) : 0); }, 0));
 	const emptyDays = $derived(dates.filter((d) => d >= todayISO() && !kitchen.plan(d)).length);
 	const expired = $derived(ready ? pantry.products.filter((p) => { const e = pantry.nextExpiry(p.id); return e && daysUntil(e) < 0 && pantry.stockOf(p.id) > 0; }) : []);
 	const soon = $derived(ready ? kitchen.useFirst().filter((u) => daysUntil(u.expires) >= 0) : []);
@@ -56,19 +56,19 @@
 	};
 	const thisWeek = weekNo(todayISO());
 
-	type Sugg = ReturnType<typeof kitchen.suggestions>[number] & { stock: string[]; cost: { cost: number; complete: boolean } | null };
+	type Sugg = ReturnType<typeof kitchen.suggestions>[number] & { stock: string[]; cost: { cost: number; complete: boolean } | null; variant: string; diet: Diet | null };
 	type Row = { d: string; head: string | null; p: MealPlan | undefined; r: Recipe | undefined; sugg: Sugg[]; c: { missing: { product_id: string }[] } | undefined };
 	const rows = $derived.by<Row[]>(() => {
 		const out: Row[] = [];
-		const used: { date: string; recipe_id: string }[] = [];
+		const used: { date: string; recipe_id: string; choices?: Choices | null }[] = [];
 		let lastWeek = -1;
 		for (const d of dates) {
 			const w = weekNo(d);
 			const head = w !== lastWeek ? (w === thisWeek ? `Week ${w}` : w === thisWeek + 1 || (thisWeek >= 52 && w === 1) ? `Volgende week · week ${w}` : `Week ${w}`) : null;
 			lastWeek = w;
 			const p = kitchen.plan(d);
-			const sugg = !p && d >= todayISO() && ready ? kitchen.suggestions(d, used, 4).filter((x) => x.score > -10 && !used.some((u) => u.recipe_id === x.r.id)).slice(0, 2).map((x) => ({ ...x, stock: fromStock(x.r), cost: kitchen.costPerPortion(x.r.id) })) : [];
-			if (p?.recipe_id) used.push({ date: d, recipe_id: p.recipe_id });
+			const sugg = !p && d >= todayISO() && ready ? kitchen.suggestions(d, used, 4).filter((x) => x.score > -10 && !used.some((u) => u.recipe_id === x.r.id)).slice(0, 2).map((x) => ({ ...x, stock: fromStock(x.r, x.choices), cost: kitchen.costPerPortion(x.r.id, x.choices), variant: kitchen.variantOf(x.r.id, x.choices), diet: kitchen.dietOf(x.r, x.choices) })) : [];
+			if (p?.recipe_id) used.push({ date: d, recipe_id: p.recipe_id, choices: p.choices });
 			out.push({ d, head, p, r: p?.recipe_id ? kitchen.recipe(p.recipe_id) : undefined, sugg, c: checks.get(d) });
 		}
 		return out;
@@ -78,8 +78,8 @@
 	const dayNum = (iso: string) => new Date(iso + 'T12:00:00').getDate();
 	const names = (ids: string[]) => ids.map((id) => kitchen.member(id)?.name ?? '').filter(Boolean).join(', ');
 	const initial = (id: string) => (kitchen.member(id)?.name ?? '?').slice(0, 1).toUpperCase();
-	const fromStock = (r: Recipe) => {
-		const { needs } = kitchen.needs(r.id, r.servings);
+	const fromStock = (r: Recipe, choices: Choices) => {
+		const { needs } = kitchen.needs(r.id, r.servings, choices);
 		return needs.filter((n) => pantry.covered(n.product_id, n.qty)).map((n) => pantry.product(n.product_id)?.name.toLowerCase()).filter(Boolean) as string[];
 	};
 
@@ -106,8 +106,8 @@
 	}
 	const planLeftover = (d: string, l: { id: string; name: string; portions: number }) =>
 		act(`s-${d}`, () => kitchen.savePlan({ date: d, kind: 'restjes', recipe_id: null, leftover_id: l.id, note: l.name, cooks: [], eaters: null, guests: 0 }), `Restjes gepland op ${weekday(d)} ${dayNum(d)}`);
-	const planSuggestion = (d: string, r: Recipe) =>
-		act(`s-${d}`, () => kitchen.savePlan({ date: d, kind: 'recept', recipe_id: r.id, cooks: [], eaters: null, guests: 0 }), `${r.name} gepland op ${weekday(d)} ${dayNum(d)}`);
+	const planSuggestion = (d: string, { r, choices, variant }: Sugg) =>
+		act(`s-${d}`, () => kitchen.savePlan({ date: d, kind: 'recept', recipe_id: r.id, choices: variant ? choices : null, cooks: [], eaters: null, guests: 0 }), `${r.name}${variant ? ` (${variant})` : ''} gepland op ${weekday(d)} ${dayNum(d)}`);
 	const iCook = (p: MealPlan) => auth.member && act(`c-${p.date}`, () => kitchen.savePlan({ ...p, cooks: p.cooks.includes(auth.member!.id) ? p.cooks.filter((c) => c !== auth.member!.id) : [...p.cooks, auth.member!.id] }));
 
 	const title = $derived(offset === 0 ? 'Komende 7 dagen' : offset > 0 ? `Over ${offset * 7} dagen` : `${-offset * 7} dagen terug`);
@@ -192,12 +192,12 @@
 				{#if !p}
 					<span class="plan">Nog niets gepland</span>
 				{:else if p.kind === 'recept'}
-					<span class="name">{r?.name ?? 'Gerecht verwijderd'}{#if r?.favorite}<span class="star" aria-label="favoriet"> ★</span>{/if}</span>
+					<span class="name">{r?.name ?? 'Gerecht verwijderd'}{#if r && kitchen.variantOf(r.id, p.choices)}<span class="variant">{' · '}{kitchen.variantOf(r.id, p.choices)}</span>{/if}{#if r?.favorite}<span class="star" aria-label="favoriet"> ★</span>{/if}</span>
 					<span class="meta">
 						{#if r?.prep_minutes}<span>⏱ {r.prep_minutes} min</span>{/if}
 						<span>{kitchen.portions(p)} pers.</span>
-						{#if r && kitchen.dietOf(r)}<span class={['diet', kitchen.dietOf(r)]}>{dietName(kitchen.dietOf(r))}</span>{/if}
-						{#if r && kitchen.costPerPortion(r.id)}<span>{fmtEuro(kitchen.costPerPortion(r.id)!.cost * kitchen.portions(p))}</span>{/if}
+						{#if r && kitchen.dietOf(r, p.choices)}<span class={['diet', kitchen.dietOf(r, p.choices)]}>{dietName(kitchen.dietOf(r, p.choices))}</span>{/if}
+						{#if r && kitchen.costPerPortion(r.id, p.choices)}<span>{fmtEuro(kitchen.costPerPortion(r.id, p.choices)!.cost * kitchen.portions(p))}</span>{/if}
 					</span>
 					{#if p.cooked_at}
 						<span class="tag ok">✓ Gekookt</span>
@@ -237,8 +237,8 @@
 					</button>
 				{/each}
 				{#each sugg as x (x.r.id)}
-					<button class="sugg" onclick={() => planSuggestion(d, x.r)} disabled={busy === `s-${d}`}>
-						<span class="sname">{x.r.name}{#if kitchen.dietOf(x.r)}<span class={['badge', kitchen.dietOf(x.r)]}>{dietName(kitchen.dietOf(x.r))}</span>{/if}</span>
+					<button class="sugg" onclick={() => planSuggestion(d, x)} disabled={busy === `s-${d}`}>
+						<span class="sname">{x.r.name}{x.variant ? ` · ${x.variant}` : ''}{#if x.diet}<span class={['badge', x.diet]}>{dietName(x.diet)}</span>{/if}</span>
 						<span class="smeta">{[x.r.prep_minutes ? `⏱ ${x.r.prep_minutes} min` : '', x.stock.length ? `uit voorraad: ${x.stock.slice(0, 2).join(', ')}${x.stock.length > 2 ? ` +${x.stock.length - 2}` : ''}` : '', ...x.reasons.filter((rs) => rs !== 'alles in huis')].filter(Boolean).join(' · ')}</span>
 						{#if x.cost}<span class="sprice">{x.cost.complete ? '' : '± '}{fmtEuro(x.cost.cost * kitchen.portions({ eaters: null, guests: 0 }))}</span>{/if}
 					</button>
@@ -306,6 +306,7 @@
 	.acts { display: flex; gap: 8px; }
 	.small { min-height: 38px; padding: 0 14px; font-size: 14px; }
 	.btn.on { border-color: var(--green); color: var(--green-ink); background: var(--green-soft); }
+	.variant { font-weight: 500; color: var(--muted); }
 	.suggs { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 72px; }
 	.sugg { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
 	.sname { font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

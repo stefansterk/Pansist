@@ -96,7 +96,12 @@ export type Ingredient = {
 	qty: number | null;
 	unit: string | null;
 	sort: number;
+	/** Keuzegroep: ingrediënten met dezelfde waarde zijn alternatieven (kip of tofu). Leeg = altijd nodig. */
+	choice?: string | null;
 };
+
+/** Gekozen variant: keuzegroep → naam van het ingrediënt. */
+export type Choices = Record<string, string>;
 
 export type MealKind = 'recept' | 'restjes' | 'uit' | 'geen';
 export type MealPlan = {
@@ -112,6 +117,7 @@ export type MealPlan = {
 	guests: number;
 	cooked_at: string | null;
 	leftover_id?: string | null;
+	choices?: Choices | null;
 };
 
 export type HouseholdMember = { id: string; name: string; role: 'beheerder' | 'lid' };

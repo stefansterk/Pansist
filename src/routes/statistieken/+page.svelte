@@ -32,7 +32,7 @@
 	const from = $derived(addDaysISO(todayISO(), -days));
 	const past = $derived(kitchen.plans.filter((p) => p.date >= from && p.date <= todayISO() && p.meal === 'diner'));
 	const home = $derived(past.filter((p) => p.kind === 'recept' || p.kind === 'restjes'));
-	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r); }).length);
+	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
 	const out = $derived(past.filter((p) => p.kind === 'uit').length);
 	const cooks = $derived([...kitchen.members].map((m) => ({ m, n: past.filter((p) => p.cooks.includes(m.id)).length })).sort((a, b) => b.n - a.n));
 	const top = $derived.by(() => {

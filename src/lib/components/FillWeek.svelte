@@ -15,19 +15,19 @@
 	const label = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'short' });
 
 	function swap(i: number) {
-		const others = proposals.filter((_, j) => j !== i).map((p) => ({ date: p.date, recipe_id: p.recipe_id }));
+		const others = proposals.filter((_, j) => j !== i).map((p) => ({ date: p.date, recipe_id: p.recipe_id, choices: p.choices }));
 		const current = proposals[i];
 		const options = kitchen.suggestions(current.date, others, 12).filter((x) => !others.some((o) => o.recipe_id === x.r.id));
 		const idx = options.findIndex((x) => x.r.id === current.recipe_id);
 		const next = options[(idx + 1) % options.length];
-		if (next) proposals[i] = { ...current, recipe_id: next.r.id, reasons: next.reasons, keep: true };
+		if (next) proposals[i] = { ...current, recipe_id: next.r.id, reasons: next.reasons, choices: next.choices, keep: true };
 	}
 
 	async function save() {
 		busy = true;
 		error = '';
 		try {
-			for (const p of proposals.filter((x) => x.keep)) await kitchen.savePlan({ date: p.date, kind: 'recept', recipe_id: p.recipe_id, cooks: [], eaters: null, guests: 0 });
+			for (const p of proposals.filter((x) => x.keep)) await kitchen.savePlan({ date: p.date, kind: 'recept', recipe_id: p.recipe_id, choices: kitchen.slotsOf(p.recipe_id).length ? p.choices : null, cooks: [], eaters: null, guests: 0 });
 			onDone();
 		} catch (e) {
 			error = friendlyError(e);
@@ -50,8 +50,8 @@
 					<label class="keep"><input type="checkbox" bind:checked={p.keep} aria-label={`${label(p.date)} meenemen`} /></label>
 					<div class="txt">
 						<span class="day">{label(p.date)}</span>
-						<span class="name">{kitchen.recipe(p.recipe_id)?.name}</span>
-						<span class="why">{[kitchen.recipe(p.recipe_id) ? dietName(kitchen.dietOf(kitchen.recipe(p.recipe_id)!)) : '', ...p.reasons].filter(Boolean).join(' · ')}</span>
+						<span class="name">{kitchen.recipe(p.recipe_id)?.name}{kitchen.variantOf(p.recipe_id, p.choices) ? ` · ${kitchen.variantOf(p.recipe_id, p.choices)}` : ''}</span>
+						<span class="why">{[kitchen.recipe(p.recipe_id) ? dietName(kitchen.dietOf(kitchen.recipe(p.recipe_id)!, p.choices)) : '', ...p.reasons].filter(Boolean).join(' · ')}</span>
 					</div>
 					<button class="btn link" onclick={() => swap(i)}>Ander</button>
 				</li>

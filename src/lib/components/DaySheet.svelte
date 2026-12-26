@@ -3,7 +3,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
-	import { dietName, type MealKind, type MealPlan } from '#lib/types.js';
+	import { dietName, type Choices, type MealKind, type MealPlan } from '#lib/types.js';
 
 	let { date, presetRecipe = null, onDone }: { date: string; presetRecipe?: string | null; onDone: () => void } = $props();
 
@@ -41,7 +41,15 @@
 	const fair = $derived(kitchen.fairCook());
 	const portions = $derived(Math.max(1, eaters.length + guests));
 	const recipe = $derived(kitchen.recipe(recipeId));
-	const needs = $derived(recipeId ? kitchen.needs(recipeId, portions) : { needs: [], unknown: [] });
+	// Varianten: wat al gekozen was, anders het voorstel voor deze dag; aantikken wijzigt het.
+	const slots = $derived(recipeId ? kitchen.slotsOf(recipeId) : []);
+	let picked = $state<Choices>({});
+	const baseChoices = $derived(!recipeId ? {} : existing?.recipe_id === recipeId ? kitchen.resolve(recipeId, existing.choices) : kitchen.autoChoices(recipeId, date));
+	const choices = $derived(recipeId ? kitchen.resolve(recipeId, { ...baseChoices, ...picked }) : {});
+	const slotRows = $derived(slots.map((s) => ({ id: s.id, options: s.options.map((o) => ({ o, on: choices[s.id] === o.name, hits: kitchen.optionHits(o) })) })));
+	const slotAllergy = $derived(slotRows.flatMap((s) => s.options.filter((x) => x.on).flatMap((x) => x.hits.allergy)));
+	const variant = $derived(kitchen.variantOf(recipeId, choices));
+	const needs = $derived(recipeId ? kitchen.needs(recipeId, portions, choices) : { needs: [], unknown: [] });
 	const isPast = $derived(date <= todayISO());
 	const allIds = $derived(kitchen.members.map((m) => m.id));
 	const short = $derived(needs.needs.filter((n) => !pantry.covered(n.product_id, n.qty)));
@@ -62,6 +70,7 @@
 				date,
 				kind,
 				recipe_id: kind === 'recept' ? recipeId : null,
+				choices: kind === 'recept' && slots.length ? choices : null,
 				cooks: kind === 'recept' || kind === 'restjes' ? cooks : [],
 				eaters: everyone ? null : eaters,
 				guests,
@@ -93,10 +102,13 @@
 	async function cooked() {
 		busy = true;
 		error = '';
+		// Vastzetten wat op het scherm staat: tijdens het opslaan mag het voorstel niet meer veranderen.
+		const use = needs.needs;
+		const left = recipe && variant ? `${recipe.name} (${variant})` : (recipe?.name ?? '');
 		try {
-			const plan = await kitchen.savePlan({ id: existing?.id, date, kind: 'recept', recipe_id: recipeId, cooks, eaters: eaters.length === allIds.length ? null : eaters, guests, note: note.trim() || null });
-			await kitchen.markCooked(plan as MealPlan, needs.needs);
-			if (leftPortions > 0 && recipe) await kitchen.addLeftover(recipe.name, recipe.id, leftPortions);
+			const plan = await kitchen.savePlan({ id: existing?.id, date, kind: 'recept', recipe_id: recipeId, choices: slots.length ? choices : null, cooks, eaters: eaters.length === allIds.length ? null : eaters, guests, note: note.trim() || null });
+			await kitchen.markCooked(plan as MealPlan, use);
+			if (leftPortions > 0 && recipe) await kitchen.addLeftover(left, recipe.id, leftPortions);
 			onDone();
 		} catch (e) {
 			error = friendlyError(e);
@@ -149,8 +161,8 @@
 					<ul class="card plain pick">
 						{#each suggested as x (x.r.id)}
 							<li><button onclick={() => { recipeId = x.r.id; picking = false; }}>
-								<span class="name">✨ {x.r.name}</span>
-								<span class="sub" style="margin: 0">{[dietName(kitchen.dietOf(x.r)), ...x.reasons].join(' · ')}</span>
+								<span class="name">✨ {x.r.name}{kitchen.variantOf(x.r.id, x.choices) ? ` · ${kitchen.variantOf(x.r.id, x.choices)}` : ''}</span>
+								<span class="sub" style="margin: 0">{[dietName(kitchen.dietOf(x.r, x.choices)), ...x.reasons].join(' · ')}</span>
 							</button></li>
 						{/each}
 					</ul>
@@ -160,7 +172,7 @@
 					{#each options as r (r.id)}
 						<li><button onclick={() => { recipeId = r.id; picking = false; }}>
 							<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
-							<span class="sub" style="margin: 0">{[dietName(kitchen.dietOf(r)), r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.lastCooked(r.id) ? 'eerder gegeten' : null].filter(Boolean).join(' · ')}</span>
+							<span class="sub" style="margin: 0">{[kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.lastCooked(r.id) ? 'eerder gegeten' : null].filter(Boolean).join(' · ')}</span>
 						</button></li>
 					{:else}
 						<li class="sub">{kitchen.recipes.length ? 'Niets gevonden.' : 'Nog geen gerechten. Voeg ze toe onder Gerechten.'}</li>
@@ -170,10 +182,21 @@
 				<div class="chosen card">
 					<div>
 						<div class="name">{recipe.name}</div>
-						<div class="sub" style="margin: 0">{[dietName(kitchen.dietOf(recipe)), recipe.prep_minutes ? `${recipe.prep_minutes} min` : null].filter(Boolean).join(' · ')}</div>
+						<div class="sub" style="margin: 0">{[dietName(kitchen.dietOf(recipe, choices)), recipe.prep_minutes ? `${recipe.prep_minutes} min` : null].filter(Boolean).join(' · ')}</div>
 					</div>
 					<button class="btn link" onclick={() => (picking = true)}>Ander gerecht</button>
 				</div>
+				{#each slotRows as s (s.id)}
+					<fieldset>
+						<legend>Welke variant?</legend>
+						<div class="people" role="radiogroup" aria-label="Welke variant?">
+							{#each s.options as { o, on, hits } (o.id)}
+								<button role="radio" aria-checked={on} class={{ on }} onclick={() => (picked = { ...picked, [s.id]: o.name })}>{hits.allergy.length ? '⚠ ' : ''}{o.name}</button>
+							{/each}
+						</div>
+					</fieldset>
+				{/each}
+				{#if slotAllergy.length}<div class="note warnnote" role="alert">Let op: allergie voor {slotAllergy.join(', ')}</div>{/if}
 				{#if needs.needs.length}
 					{#if short.length}
 						<div class="note warnnote">Nog nodig: {short.map((n) => pantry.product(n.product_id)?.name).join(', ')}</div>

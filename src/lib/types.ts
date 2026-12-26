@@ -33,10 +33,10 @@ export type Batch = { id: string; household_id: string; product_id: string; qty:
 export const CATEGORIES: { id: Category; name: string; shelf: number | null }[] = [
 	{ id: 'groente', name: 'Groente & fruit', shelf: 5 },
 	{ id: 'brood', name: 'Brood', shelf: 4 },
-	{ id: 'vlees', name: 'Vlees & vis', shelf: 3 },
+	{ id: 'vlees', name: 'Vlees, vis & vega', shelf: 3 },
 	{ id: 'zuivel', name: 'Zuivel & eieren', shelf: 7 },
 	{ id: 'droog', name: 'Droge waren', shelf: null },
-	{ id: 'conserven', name: 'Conserven & sauzen', shelf: null },
+	{ id: 'conserven', name: 'Conserven, olie & sauzen', shelf: null },
 	{ id: 'diepvries', name: 'Diepvries', shelf: null },
 	{ id: 'drinken', name: 'Drinken', shelf: null },
 	{ id: 'snoep', name: 'Snoep & snacks', shelf: null },

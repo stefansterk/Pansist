@@ -1,4 +1,5 @@
 import type { Category, Diet, Unit } from './types';
+import { guessCategory, guessDiet } from './categorize';
 import { isGrade, type Grade } from './nutri';
 
 /** Een product zoals Open Food Facts het kent, omgezet naar onze velden. */
@@ -22,29 +23,6 @@ export type OffProduct = {
 const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags,nutriscore_grade';
 
 type Raw = Record<string, unknown>;
-
-function guessCategory(tags: string[]): Category {
-	const t = tags.join(' ');
-	const has = (...w: string[]) => w.some((x) => t.includes(x));
-	if (has('frozen')) return 'diepvries';
-	if (has('fruits', 'vegetables', 'fresh-')) return 'groente';
-	if (has('breads', 'bread')) return 'brood';
-	if (has('meats', 'fishes', 'seafood', 'poultry')) return 'vlees';
-	if (has('dairies', 'milks', 'cheeses', 'yogurts', 'eggs', 'butters')) return 'zuivel';
-	if (has('beverages', 'waters', 'juices', 'coffees', 'teas')) return 'drinken';
-	if (has('snacks', 'sweets', 'chocolates', 'biscuits', 'confectioneries')) return 'snoep';
-	if (has('sauces', 'canned', 'condiments', 'spreads')) return 'conserven';
-	if (has('cereals', 'pastas', 'rices', 'legumes', 'flours', 'oils')) return 'droog';
-	return 'overig';
-}
-
-function guessDiet(tags: string[], cat: Category): Diet {
-	if (tags.includes('en:vegan')) return 'vegan';
-	if (tags.includes('en:vegetarian')) return 'vega';
-	if (tags.includes('en:non-vegetarian') || cat === 'vlees') return tags.some((t) => /fish|seafood/.test(t)) ? 'vis' : 'vlees';
-	if (cat === 'zuivel') return 'vega';
-	return 'vegan';
-}
 
 function parseQuantity(r: Raw): { unit: Unit; pack: number } {
 	const q = Number(r.product_quantity);
@@ -74,7 +52,7 @@ export function parsePieces(quantity: string): number | null {
 }
 
 function normalize(r: Raw): OffProduct | null {
-	const name = String(r.product_name_nl || r.product_name || '').trim();
+	const name = String(r.product_name_nl || r.product_name || '').replace(/\s+/g, ' ').trim();
 	if (!name || !r.code) return null;
 	const brandsRaw = r.brands;
 	const brands = (Array.isArray(brandsRaw) ? brandsRaw : String(brandsRaw ?? '').split(','))
@@ -86,9 +64,9 @@ function normalize(r: Raw): OffProduct | null {
 	const storesRaw = r.stores;
 	const stores = (Array.isArray(storesRaw) ? storesRaw : String(storesRaw ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
 	const tags = [...((r.categories_tags as string[]) ?? []), ...((r.labels_tags as string[]) ?? []), ...((r.ingredients_analysis_tags as string[]) ?? [])];
-	const category = guessCategory(tags);
+	const category = guessCategory(tags, name);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend' };
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend' };
 }
 
 function packOf(r: Raw) {

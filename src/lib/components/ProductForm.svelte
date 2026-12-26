@@ -3,6 +3,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { CATEGORIES, DIETS, UNITS, type Product } from '#lib/types.js';
 	import { fmtQty } from '#lib/format.js';
+	import { categoryFromName, guessDiet } from '#lib/categorize.js';
 	import { canContribute } from '#lib/off.js';
 
 	type Draft = Partial<Product> & { name: string };
@@ -20,9 +21,14 @@
 	// Dieet volgt de soort, totdat iemand het zelf kiest (vlees → vlees, zuivel → vegetarisch).
 	// svelte-ignore state_referenced_locally
 	let dietTouched = $state(!isNew || !!initial.diet);
-	const dietFor = (c: string) => (c === 'vlees' ? 'vlees' : c === 'zuivel' ? 'vega' : 'vegan');
+	// Bij een nieuw product kiest de app de soort op basis van de naam, totdat iemand hem zelf kiest.
+	// svelte-ignore state_referenced_locally
+	let catTouched = $state(!isNew || (!!initial.category && initial.category !== 'overig'));
 	$effect(() => {
-		if (!dietTouched) f.diet = dietFor(f.category ?? 'overig');
+		if (!catTouched) f.category = categoryFromName(f.name ?? '') ?? 'overig';
+	});
+	$effect(() => {
+		if (!dietTouched) f.diet = guessDiet([], f.category ?? 'overig', f.name ?? '');
 	});
 
 	const autoShelf = $derived(CATEGORIES.find((c) => c.id === f.category)?.shelf ?? null);
@@ -78,7 +84,7 @@
 
 	<div class="field">
 		<label for="pf-cat">Soort</label>
-		<select id="pf-cat" class="input" bind:value={f.category}>
+		<select id="pf-cat" class="input" bind:value={f.category} onchange={() => (catTouched = true)}>
 			{#each CATEGORIES as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 		</select>
 	</div>

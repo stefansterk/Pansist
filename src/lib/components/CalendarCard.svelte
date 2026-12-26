@@ -3,6 +3,7 @@
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { supabase } from '#lib/supabase.js';
 	import Confirm from './Confirm.svelte';
+	import { toast } from '#lib/toast.svelte.js';
 
 	let token = $state<string | null>(null);
 	let loaded = $state(false);
@@ -71,10 +72,12 @@
 	const mobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad/.test(navigator.userAgent);
 
 	async function addTo(app: App) {
-		// De Outlook-app op telefoons kan zelf geen agenda-abonnement toevoegen: eerst uitleggen.
-		if ((app === 'outlook' || app === 'werk') && mobile && outlookHelp !== app) {
+		// Op telefoons kan het niet: de Outlook-app en Outlook in de telefoonbrowser hebben allebei geen
+		// scherm om een agenda toe te voegen (geprobeerd op Android). Dan de link naar een computer sturen.
+		if ((app === 'outlook' || app === 'werk') && mobile) {
 			outlookHelp = app;
 			outlookOpened = false;
+			await ensure();
 			return;
 		}
 		if (app === 'outlook') {
@@ -97,6 +100,23 @@
 		{ app: 'outlook', label: 'Outlook' },
 		...(apple ? [] : [{ app: 'apple' as App, label: 'Apple Agenda' }])
 	];
+
+	/** Opent het deelmenu van de telefoon, zodat je de link naar jezelf kunt mailen of appen. */
+	async function sendToComputer() {
+		const t = token;
+		if (!t || !outlookHelp) return;
+		const url = apps[outlookHelp](t);
+		if (navigator.share) {
+			try {
+				await navigator.share({ title: 'Pansist-avondeten toevoegen aan Outlook', text: 'Open deze link op je computer om het avondeten aan Outlook toe te voegen:', url });
+			} catch (e) {
+				if ((e as { name?: string })?.name !== 'AbortError') error = 'Delen lukte niet. Gebruik "Link kopiëren" onder Andere agenda-app.';
+			}
+			return;
+		}
+		await navigator.clipboard.writeText(url);
+		toast.show('Link gekopieerd');
+	}
 
 	async function copy() {
 		const t = await ensure();
@@ -123,13 +143,12 @@
 					<p style="margin: 0"><strong>Outlook is geopend in je browser.</strong> Log in en bevestig de agenda. Zag je na het inloggen alleen je mail? Tik dan hieronder; je bent nu ingelogd en komt direct bij de agenda uit.</p>
 					<button class="btn primary" onclick={() => addTo('outlookDirect')} disabled={busy}>Ik ben ingelogd, open de agenda</button>
 					<button class="btn" onclick={() => (outlookHelp = null)}>Klaar</button>
-					<p class="sub" style="margin: 0">Lukt het niet op je telefoon? Doe het één keer op een computer. De agenda komt dan ook in je Outlook-app te staan.</p>
 				{:else}
-					<p style="margin: 0"><strong>De Outlook-app kan zelf geen agenda toevoegen.</strong> Dat gaat één keer via je browser. Die weet niet dat je in de Outlook-app al ingelogd bent, dus Microsoft vraagt om je inlog. Gebruik hetzelfde account als in de app.</p>
-					<div class="two">
-						<button class="btn" onclick={() => (outlookHelp = null)}>Annuleren</button>
-						<button class="btn primary" onclick={() => addTo(outlookHelp!)} disabled={busy}>Verder naar Outlook</button>
-					</div>
+					<p style="margin: 0"><strong>Outlook toevoegen kan alleen op een computer.</strong> Op een telefoon heeft Outlook geen scherm om een agenda toe te voegen. Eén keer is genoeg: daarna hoort het avondeten ook in je Outlook-app te staan.</p>
+					<p style="margin: 0">Stuur de link naar jezelf en open hem op je computer. Of open daar Pansist en ga naar Meer → Avondeten in je agenda.</p>
+					<button class="btn primary" onclick={sendToComputer} disabled={busy || !token}>Link naar mezelf sturen</button>
+					<button class="btn" onclick={() => (outlookHelp = null)}>Sluiten</button>
+					<p class="sub" style="margin: 0">Stuur hem alleen naar jezelf: wie de link heeft, ziet jullie avondeten.</p>
 				{/if}
 			</div>
 		{/if}

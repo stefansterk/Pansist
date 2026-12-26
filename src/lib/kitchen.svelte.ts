@@ -6,6 +6,7 @@ import { auth } from './auth.svelte';
 import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
+import { onDeleted, without } from './live';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
@@ -91,7 +92,7 @@ class Kitchen {
 		this.channel?.unsubscribe();
 		const filter = `household_id=eq.${hh}`;
 		const apply = <T extends { id: string }>(list: T[], ev: { eventType: string; new: unknown; old: unknown }, norm: (x: T) => T = (x) => x): T[] => {
-			if (ev.eventType === 'DELETE') return list.filter((x) => x.id !== (ev.old as T).id);
+			if (ev.eventType === 'DELETE') return without(list, (ev.old as T).id);
 			const row = norm(ev.new as T);
 			const i = list.findIndex((x) => x.id === row.id);
 			if (i === -1) return [...list, row];
@@ -99,8 +100,12 @@ class Kitchen {
 			c[i] = row;
 			return c;
 		};
-		this.channel = supabase
-			.channel(`kitchen-${hh}`)
+		this.channel = onDeleted(supabase.channel(`kitchen-${hh}`), {
+			recipes: (id) => (this.allRecipes = without(this.allRecipes, id)),
+			recipe_ingredients: (id) => (this.ingredients = without(this.ingredients, id)),
+			meal_plans: (id) => (this.plans = without(this.plans, id)),
+			leftovers: (id) => (this.leftovers = without(this.leftovers, id))
+		})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipes', filter }, (ev) => {
 				this.allRecipes = apply(this.allRecipes, ev);
 				if (ev.eventType === 'UPDATE') this.refetchIngredients((ev.new as Recipe).id);
@@ -120,8 +125,7 @@ class Kitchen {
 
 	/**
 	 * Ingrediënten van één gerecht opnieuw ophalen na een wijziging op een ander apparaat of via de eigen AI.
-	 * Supabase meldt verwijderde regels niet live (die melding bevat alleen het id, dus ons filter houdt hem tegen);
-	 * zonder dit staan oude en nieuwe ingrediënten samen op de boodschappenlijst.
+	 * Zo klopt de boodschappenlijst ook als een melding van een verwijderde of nieuwe regel gemist is.
 	 */
 	private refetching = new Map<string, ReturnType<typeof setTimeout>>();
 	private refetchIngredients(rid: string) {

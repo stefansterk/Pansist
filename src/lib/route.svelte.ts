@@ -5,6 +5,7 @@ import { pantry } from './pantry.svelte';
  * Looproute leren. Tijdens het winkelen onthoudt de app in welke volgorde de afdelingen worden
  * afgevinkt. Na drie afdelingen schuift de geleerde volgorde van die winkel een stukje op naar wat
  * je deze keer deed; één afwijkende keer verandert de lijst dus niet meteen helemaal.
+ * Een volgorde die iemand zelf heeft gezet (route.vast) blijft staan zoals hij is.
  * Een nieuwe ronde begint als er 45 minuten niets is afgevinkt bij die winkel.
  */
 type Trip = { start: number; last: number; seq: Category[]; base: Record<string, number> };
@@ -51,9 +52,33 @@ class Routes {
 		return !!r && Object.keys(r).length >= 3;
 	}
 
+	/** Zelf ingesteld, dus afvinken past hem niet aan. */
+	fixed(storeId: string | null | undefined): boolean {
+		return !!(storeId && pantry.store(storeId)?.route?.vast);
+	}
+
+	async setOrder(storeId: string, order: Category[]) {
+		const st = pantry.store(storeId);
+		if (!st) return;
+		this.forget(storeId);
+		const route = Object.fromEntries(order.map((c, i) => [c, Math.round((i / Math.max(1, order.length - 1)) * 1000) / 1000]));
+		await pantry.saveStore({ id: st.id, name: st.name, route: { ...route, vast: 1 } });
+	}
+
+	/** De lopende ronde vergeten, zodat die de nieuwe volgorde niet alsnog overschrijft. */
+	private forget(storeId: string) {
+		clearTimeout(this.timers[storeId]);
+		delete this.trips[storeId];
+		try {
+			localStorage.setItem(KEY, JSON.stringify(this.trips));
+		} catch {
+			/* privé-venster */
+		}
+	}
+
 	record(storeId: string | null | undefined, c: Category) {
 		const st = storeId ? pantry.store(storeId) : undefined;
-		if (!st || st.kind !== 'winkel') return;
+		if (!st || st.kind !== 'winkel' || st.route?.vast) return;
 		const now = Date.now();
 		let t = this.trips[st.id];
 		if (!t || now - t.last > GAP) t = { start: now, last: now, seq: [], base: { ...(st.route ?? {}) } };
@@ -70,15 +95,15 @@ class Routes {
 		clearTimeout(this.timers[st.id]);
 		this.timers[st.id] = setTimeout(() => {
 			const cur = pantry.store(st.id);
-			if (cur) pantry.saveStore({ ...cur, route }).catch(() => {});
+			if (cur && !cur.route?.vast) pantry.saveStore({ id: cur.id, name: cur.name, route }).catch(() => {});
 		}, 2500);
 	}
 
 	async reset(storeId: string) {
 		const st = pantry.store(storeId);
 		if (!st) return;
-		delete this.trips[storeId];
-		await pantry.saveStore({ ...st, route: {} });
+		this.forget(storeId);
+		await pantry.saveStore({ id: st.id, name: st.name, route: {} });
 	}
 }
 

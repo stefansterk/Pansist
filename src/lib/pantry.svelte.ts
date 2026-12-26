@@ -7,6 +7,7 @@ import type { Batch, Price, Product, Store, Used } from './types';
 import { CATEGORIES } from './types';
 import { addDaysISO, daysUntil, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
+import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
@@ -82,7 +83,7 @@ class Pantry {
 		this.channel?.unsubscribe();
 		const filter = `household_id=eq.${hh}`;
 		const apply = <T extends { id: string }>(list: T[], ev: { eventType: string; new: unknown; old: unknown }, norm: (x: T) => T = (x) => x): T[] => {
-			if (ev.eventType === 'DELETE') return list.filter((x) => x.id !== (ev.old as T).id);
+			if (ev.eventType === 'DELETE') return without(list, (ev.old as T).id);
 			const row = norm(ev.new as T);
 			const i = list.findIndex((x) => x.id === row.id);
 			if (i === -1) return [...list, row];
@@ -90,8 +91,12 @@ class Pantry {
 			copy[i] = row;
 			return copy;
 		};
-		this.channel = supabase
-			.channel(`pantry-${hh}`)
+		this.channel = onDeleted(supabase.channel(`pantry-${hh}`), {
+			stores: (id) => (this.stores = without(this.stores, id)),
+			products: (id) => (this.products = without(this.products, id)),
+			product_prices: (id) => (this.prices = without(this.prices, id)),
+			pantry_batches: (id) => (this.batches = without(this.batches, id))
+		})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'stores', filter }, (ev) => (this.stores = apply(this.stores, ev)))
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter }, (ev) =>
 				(this.products = apply(this.products, ev, (x: Product) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) })))

@@ -7,6 +7,7 @@ import { pantry } from './pantry.svelte';
 import { kitchen } from './kitchen.svelte';
 import { addDaysISO, daysUntil, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
+import { onDeleted, without } from './live';
 
 export type ShoppingItem = {
 	id: string;
@@ -115,17 +116,19 @@ class Shopping {
 	private subscribe(hh: string) {
 		if (!supabase) return;
 		this.channel?.unsubscribe();
-		this.channel = supabase
-			.channel(`shopping-${hh}`)
+		this.channel = onDeleted(supabase.channel(`shopping-${hh}`), {
+			shopping_items: (id) => (this.items = without(this.items, id)),
+			shopping_trips: (id) => (this.trips = without(this.trips, id))
+		})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_items', filter: `household_id=eq.${hh}` }, (ev) => {
-				if (ev.eventType === 'DELETE') this.items = this.items.filter((x) => x.id !== (ev.old as ShoppingItem).id);
+				if (ev.eventType === 'DELETE') this.items = without(this.items, (ev.old as ShoppingItem).id);
 				else {
 					const row = { ...(ev.new as ShoppingItem), qty: (ev.new as ShoppingItem).qty === null ? null : Number((ev.new as ShoppingItem).qty) };
 					this.items = this.items.some((x) => x.id === row.id) ? this.items.map((x) => (x.id === row.id ? row : x)) : [...this.items, row];
 				}
 			})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_trips', filter: `household_id=eq.${hh}` }, (ev) => {
-				if (ev.eventType === 'DELETE') this.trips = this.trips.filter((x) => x.id !== (ev.old as Trip).id);
+				if (ev.eventType === 'DELETE') this.trips = without(this.trips, (ev.old as Trip).id);
 				else this.putTrip(ev.new as Trip);
 			})
 			.subscribe();
@@ -353,6 +356,23 @@ class Shopping {
 		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: date, delivery_plan: { date, picks: [...picks, ...rest(old?.picks)], skips: [...skips, ...rest(old?.skips)], ...(slot ? { slot } : {}) } });
 		return moved;
 	}
+	/**
+	 * De bestelling is bij de winkel geplaatst: wat erin zit is onderweg, wat er niet in zit gaat terug naar de gewone winkel.
+	 * Pansist bestelt zelf niets; dit is alleen wat iemand hier aangeeft.
+	 */
+	async placeOrder(st: Store, date: string, ordered: Line[], not: Line[]) {
+		this.hh();
+		for (const l of ordered) await this.order(l, st.id, date);
+		const ids = (ls: { product_id: string | null }[]) => ls.map((l) => l.product_id).filter((x): x is string => !!x);
+		const cur = pantry.store(st.id);
+		const plan = (cur && this.planOf(cur)) ?? { date, picks: ids(this.basketOf(st.id, date)), skips: [] };
+		const gone = ids(not).filter((id) => plan.picks.includes(id));
+		await pantry.saveStore({ id: st.id, name: st.name, chosen_delivery: date, delivery_plan: { ...plan, picks: plan.picks.filter((x) => !gone.includes(x)), skips: [...plan.skips, ...gone.filter((x) => !plan.skips.includes(x))], placed: true } });
+	}
+	async unplace(st: Store) {
+		const cur = pantry.store(st.id);
+		if (cur?.delivery_plan) await pantry.saveStore({ id: cur.id, name: cur.name, delivery_plan: { ...cur.delivery_plan, placed: false } });
+	}
 	/** Eén product toch zelf halen. */
 	async skipPick(l: Line) {
 		const st = pantry.store(l.store_id);
@@ -369,7 +389,8 @@ class Shopping {
 	/** De deadline is voorbij en niet alles is als besteld afgevinkt. */
 	missedOf(st: Store): { store: Store; date: string; lines: Line[] } | null {
 		const plan = st.kind === 'bezorg' ? st.delivery_plan : null;
-		if (!plan || plan.date < addDaysISO(todayISO(), -2) || this.deliveryOptions(st).some((o) => o.date === plan.date)) return null;
+		// Al besteld: wat er daarna nog bij kwam, haal je gewoon zelf.
+		if (!plan || plan.placed || plan.date < addDaysISO(todayISO(), -2) || this.deliveryOptions(st).some((o) => o.date === plan.date)) return null;
 		const lines = this.compute({ store: st.id, date: plan.date, has: (p) => plan.picks.includes(p.id) && this.canBring(st, p) }).filter((l) => l.store_id === st.id && !l.later && !(l.due && l.due < plan.date));
 		return lines.length ? { store: st, date: plan.date, lines } : null;
 	}
@@ -419,7 +440,7 @@ class Shopping {
 			const basket = d ? this.basketOf(st.id, d.date).length : 0;
 			const missed = this.missedOf(st);
 			if (missed) out.push({ store: st, kind: 'voorbij', date: missed.date, open: missed.lines.length, basket: 0 });
-			if (d && d.deadline.getTime() - Date.now() < 24 * 3600000 && open + basket > 0) out.push({ store: st, kind: 'deadline', date: d.date, deadline: d.deadline, open, basket });
+			if (d && d.deadline.getTime() - Date.now() < 24 * 3600000 && (open > 0 || (basket > 0 && !this.planOf(st)?.placed))) out.push({ store: st, kind: 'deadline', date: d.date, deadline: d.deadline, open, basket });
 			for (const o of this.orders) if (o.store_id === st.id && o.date <= todayISO()) out.push({ store: st, kind: 'bezorgd', date: o.date, open: 0, basket: o.items.length });
 		}
 		return out;

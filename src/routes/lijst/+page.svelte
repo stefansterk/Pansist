@@ -3,6 +3,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import DeliveryAlerts from '#lib/components/DeliveryAlerts.svelte';
+	import RouteOrder from '#lib/components/RouteOrder.svelte';
 	import FillOrder from '#lib/components/FillOrder.svelte';
 	import PlanDelivery from '#lib/components/PlanDelivery.svelte';
 	import AskPrice from '#lib/components/AskPrice.svelte';
@@ -70,12 +71,8 @@
 			.filter((g) => g.items.length)
 			.sort((a, b) => (activeStore ? routes.pos(activeStore.id, a.id) - routes.pos(activeStore.id, b.id) : 0))
 	);
+	let routeOpen = $state(false);
 	const routeLearned = $derived(activeStore?.kind === 'winkel' && routes.learned(activeStore.id));
-	async function resetRoute() {
-		if (!activeStore) return;
-		await run('route', () => routes.reset(activeStore!.id));
-		toast.show('Volgorde gewist; de app leert hem opnieuw');
-	}
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const suggestions = $derived(text.trim().length < 2 ? [] : pantry.products.filter((p) => norm(p.name).includes(norm(text.trim()))).slice(0, 5));
@@ -184,6 +181,23 @@
 		const got = ordered ? m.lines.filter((l) => !notOrdered.includes(l.key)) : [];
 		await run('missed', () => shopping.settleMissed(m.store, m.date, got));
 		if (!error) toast.show(got.length ? `${got.length} onderweg met ${m.store.name}` : 'Alles staat bij je gewone winkels');
+	}
+	// Bestelling bij de winkel zelf afgerond
+	const placed = $derived(!!activePlan?.placed);
+	let placeOpen = $state(false);
+	let placeLines = $state<Line[]>([]);
+	function askPlaced() {
+		placeLines = [...orderLines];
+		notOrdered = [];
+		placeOpen = true;
+	}
+	async function placeOrder() {
+		const st = activeStore;
+		const d = activeDelivery;
+		if (!st || !d) return;
+		placeOpen = false;
+		await run('place', () => shopping.placeOrder(st, d.date, placeLines.filter((l) => !notOrdered.includes(l.key)), placeLines.filter((l) => notOrdered.includes(l.key))));
+		if (!error) toast.show(`Genoteerd: besteld bij ${st.name}, komt ${fmtDate(d.date)}`);
 	}
 	async function copyList() {
 		const text = orderLines.map((l) => [qtyText(l), l.name].filter(Boolean).join(' ')).join('\n');
@@ -415,21 +429,24 @@
 		{#if activeStore?.kind === 'bezorg'}
 			<div class="card delivery">
 				{#if activeDelivery}
-					<div><strong>{activeStore.name}</strong> bezorgt <strong>{fmtDate(activeDelivery.date)}</strong>{activePlan?.slot ? `, ${activePlan.slot}` : ''} · bestellen vóór {fmtDeadline(activeDelivery.deadline)}</div>
-					{#if activeStore.min_order}
+					<div><strong>{activeStore.name}</strong> bezorgt <strong>{fmtDate(activeDelivery.date)}</strong>{activePlan?.slot ? `, ${activePlan.slot}` : ''} · {placed && !orderLines.length ? 'aanpassen' : 'bestellen'} vóór {fmtDeadline(activeDelivery.deadline)}</div>
+					{#if placed}<div class="placed" role="status">{orderLines.length ? `Besteld. Daarna ${orderLines.length === 1 ? 'kwam er 1 product' : `kwamen er ${orderLines.length} producten`} bij: pas je bestelling bij ${activeStore.name} nog aan, of haal het zelf.` : '✓ Besteld. Het komt in je voorraad als je aangeeft dat het bezorgd is.'}</div>{/if}
+					{#if activeStore.min_order && !(placed && !orderLines.length)}
 						<div class="sub" style="margin: 0">In je mandje {fmtEuro(basketSum)}, met de rest van de lijst ± {fmtEuro(orderSum)}. Minimum {fmtEuro(activeStore.min_order)}{orderShort > 0 ? `: nog ${fmtEuro(orderShort)}` : ' ✓'}</div>
 						<progress max={activeStore.min_order} value={Math.min(orderSum, activeStore.min_order)} aria-label="Tot het minimum"></progress>
 					{/if}
-					{#if undecided.length}<button class="can" onclick={() => (planOpen = true)}>{undecided.length === 1 ? '1 nieuw product kan' : `${undecided.length} nieuwe producten kunnen`} ook mee <span aria-hidden="true">›</span></button>{/if}
+					{#if undecided.length && !placed}<button class="can" onclick={() => (planOpen = true)}>{undecided.length === 1 ? '1 nieuw product kan' : `${undecided.length} nieuwe producten kunnen`} ook mee <span aria-hidden="true">›</span></button>{/if}
 					{#if !activePlan}<button class="btn primary" onclick={() => (planOpen = true)}>Bezorging plannen</button>{/if}
+					{#if (activePlan || activeBasket.length) && (activeBasket.length || orderLines.length) && !(placed && !orderLines.length)}<button class="btn primary" onclick={askPlaced} disabled={busy === 'place'}>{placed ? 'Ook besteld' : 'Ik heb besteld'}</button>{/if}
 					<div class="dbtns">
 						{#if activePlan}<button onclick={() => (planOpen = true)}>Planning aanpassen</button>{/if}
 						{#if orderLines.length > 1}<button onclick={allInBasket} disabled={busy === 'basket'}>Alles in mandje</button>{/if}
 						{#if orderLines.length}<button onclick={copyList}>Lijst kopiëren</button>{/if}
 						{#if activeStore.min_order}<button onclick={() => (fillOpen = true)}>Aanvullen</button>{/if}
+						{#if placed}<button onclick={() => run('place', () => shopping.unplace(activeStore!))} disabled={busy === 'place'}>Toch niet besteld</button>{/if}
 						{#if activePlan || chosenDay || activeBasket.length}<button class="rm" onclick={() => (cancelOpen = true)}>Annuleren</button>{/if}
 					</div>
-					<div class="sub" style="margin: 0">{activePlan || orderLines.length ? `Vink aan wat je in het mandje van ${activeStore.name} doet. Het gaat pas in je voorraad als het bezorgd is.` : `Kies de bezorgdag en kijk na wat er mee mag. Pansist bestelt zelf niets bij ${activeStore.name}.`}</div>
+					{#if !placed || orderLines.length}<div class="sub" style="margin: 0">{activePlan || orderLines.length ? `Vink aan wat je in het mandje van ${activeStore.name} doet. Het gaat pas in je voorraad als het bezorgd is.` : `Kies de bezorgdag en kijk na wat er mee mag. Pansist bestelt zelf niets bij ${activeStore.name}.`}</div>{/if}
 				{:else}
 					<div>Stel onder <strong>Meer → Winkels</strong> de bezorgdagen van {activeStore.name} in, dan houdt Pansist de bestelling en de deadline bij.</div>
 				{/if}
@@ -480,9 +497,9 @@
 		{#if activeStore?.kind === 'winkel' && groups.length > 1}
 			<p class="route sub">
 				{#if routeLearned}
-					Op volgorde van jullie looproute bij {activeStore.name}. <button class="linkish" onclick={resetRoute} disabled={busy === 'route'}>Opnieuw leren</button>
+					Op volgorde van jullie {routes.fixed(activeStore.id) ? 'eigen indeling' : 'looproute'} bij {activeStore.name}. <button class="linkish" onclick={() => (routeOpen = true)}>Aanpassen</button>
 				{:else}
-					Vink af in de volgorde waarin je door de winkel loopt; de lijst leert die volgorde.
+					Vink af in de volgorde waarin je door de winkel loopt; de lijst leert die volgorde. <button class="linkish" onclick={() => (routeOpen = true)}>Zelf instellen</button>
 				{/if}
 			</p>
 		{/if}
@@ -678,6 +695,28 @@
 
 <Confirm bind:open={cancelOpen} title="Bezorging annuleren?" text={`De producten gaan terug naar je gewone winkels.${activeBasket.length ? ` Ook wat al in je mandje zit (${activeBasket.length}). Annuleer de bestelling zelf bij ${activeStore?.name}.` : ''}`} confirmLabel="Ja, annuleren" cancelLabel="Nee, terug" danger onConfirm={cancelDelivery} />
 
+<Sheet bind:open={placeOpen} title={`Besteld bij ${activeStore?.name ?? ''}?`}>
+	{#if activeStore && activeDelivery}
+		<div class="stack">
+			{#if activeBasket.length}<p style="margin: 0">{activeBasket.length === 1 ? '1 product zit' : `${activeBasket.length} producten zitten`} al in je mandje.</p>{/if}
+			{#if placeLines.length}
+				<p style="margin: 0">Dit had je nog niet afgevinkt. Haal het vinkje weg bij wat niet in je bestelling zit; dat haal je dan zelf.</p>
+				<div class="card">
+					{#each placeLines as l (l.key)}
+						<label class={['got', notOrdered.includes(l.key) && 'no']}><input type="checkbox" checked={!notOrdered.includes(l.key)} onchange={() => (notOrdered = notOrdered.includes(l.key) ? notOrdered.filter((x) => x !== l.key) : [...notOrdered, l.key])} />{l.name}</label>
+					{/each}
+				</div>
+			{/if}
+			<p class="sub" style="margin: 0">Rond de bestelling eerst af bij {activeStore.name}. Pansist noteert dit alleen en bestelt niets.</p>
+			<button class="btn primary" onclick={placeOrder}>Ja, besteld voor {fmtDate(activeDelivery.date)}</button>
+		</div>
+	{/if}
+</Sheet>
+
+<Sheet bind:open={routeOpen} title={`Volgorde bij ${activeStore?.name ?? ''}`}>
+	{#if activeStore && routeOpen}<RouteOrder store={activeStore} onDone={(m) => { routeOpen = false; toast.show(m); }} />{/if}
+</Sheet>
+
 <Sheet bind:open={missedOpen} title="Wat heb je besteld?">
 	{#if missed}
 		<div class="stack">
@@ -794,6 +833,7 @@
 	.dbtns .rm { color: var(--danger); border-color: transparent; background: none; }
 	.can { min-height: 44px; padding: 0 14px; border-radius: 12px; border: none; background: var(--green-soft); color: var(--green-ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
 	.missed { border-color: var(--yellow); }
+	.placed { font-weight: 600; color: var(--green-ink); }
 	.choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 	.choose .late { margin-right: 100%; white-space: nowrap; }
 	.choose button { min-height: 40px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }

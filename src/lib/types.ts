@@ -6,9 +6,9 @@ export type Category =
 	| 'groente' | 'brood' | 'vlees' | 'zuivel' | 'droog' | 'conserven'
 	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'overig';
 
-export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null; /** Wie de volgende boodschappen bij deze winkel haalt. */ shoppers?: string[]; /** Afdelingen die een bezorgwinkel levert; leeg = alles. */ delivers?: Category[] | null; delivery_plan?: DeliveryPlan | null };
+export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; /** Afdeling → plek van 0 (vooraan) tot 1; vast = 1 als iemand de volgorde zelf heeft gezet. */ route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null; /** Wie de volgende boodschappen bij deze winkel haalt. */ shoppers?: string[]; /** Afdelingen die een bezorgwinkel levert; leeg = alles. */ delivers?: Category[] | null; delivery_plan?: DeliveryPlan | null };
 /** Geplande bezorging: welke producten van andere winkels mee mogen, en welke je liever zelf haalt. */
-export type DeliveryPlan = { date: string; picks: string[]; skips: string[]; /** Tijdvak, vrij in te vullen. */ slot?: string };
+export type DeliveryPlan = { date: string; picks: string[]; skips: string[]; /** Tijdvak, vrij in te vullen. */ slot?: string; /** De bestelling is bij de winkel zelf afgerond. */ placed?: boolean };
 
 export type Product = {
 	id: string;

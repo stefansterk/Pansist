@@ -614,9 +614,9 @@
 	.day .xrow, .day .get { margin-top: -4px; padding: 0 16px 4px 76px; }
 	.day .get { width: 100%; }
 
-	/* De keuzes onder een open dag zijn losse knoppen, met de rest even ver ingesprongen als de naam van het gerecht. */
-	.picks { display: flex; flex-direction: column; gap: 8px; padding: 2px 16px 14px 76px; }
-	.today .picks { margin: 8px 0 -4px; padding: 0 0 0 60px; }
+	/* De keuzes onder een open dag zijn losse knoppen over de volle breedte. */
+	.picks { display: flex; flex-direction: column; gap: 8px; padding: 2px 16px 14px; }
+	.today .picks { margin: 8px 0 -4px; padding: 0; }
 	.picks > * { width: 100%; padding: 9px 12px; border: 1px solid var(--pick-line); border-radius: 12px; background: var(--pick); color: var(--ink); text-align: left; cursor: pointer; }
 	.picks > *:active { background: var(--green-soft); border-color: var(--green); }
 	.picks { --pick: var(--bg); --pick-line: color-mix(in srgb, var(--ink) 14%, transparent); }

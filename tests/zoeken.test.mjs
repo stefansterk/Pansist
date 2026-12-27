@@ -1,10 +1,10 @@
 // Zoekresultaten op volgorde, en allergieën erbij. Draaien: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allergyNote, nameScore, rankResults } from '../src/lib/searchRank.ts';
+import { allergyNote, kindMatch, nameScore, rankResults } from '../src/lib/searchRank.ts';
 
 let n = 0;
-const o = (name, x = {}) => ({ code: String(++n), name, brand: null, unit: 'ml', pack: 1000, packKnown: true, image: 'x', allergens: [], traces: [], marks: [], store: '', ...x });
+const o = (name, x = {}) => ({ code: String(++n), name, brand: null, category: 'overig', unit: 'ml', pack: 1000, packKnown: true, image: 'x', allergens: [], traces: [], marks: [], store: '', ...x });
 const names = (l) => l.map((x) => x.name);
 const rank = (l, q, al = []) => rankResults(l, q, (x) => x.store === 'ah', al);
 
@@ -50,4 +50,23 @@ test('bij dubbele blijft de allergiewaarschuwing staan', () => {
 	const r = rank(l, 'reep', ['pinda']);
 	assert.equal(r.length, 1);
 	assert.equal(allergyNote(r[0], ['pinda']).level, 'bevat');
+});
+test('zoeken op melk bij Albert Heijn: eerst melk, dan pas chocolade', () => {
+	const ah = { brand: 'Albert Heijn', store: 'ah' };
+	const l = [
+		o('Melk', { ...ah, category: 'snoep', unit: 'g', pack: 200 }), o('Melk', { ...ah, category: 'snoep', unit: 'g', pack: 100 }),
+		o('Melk Vlokken', { brand: 'De Ruijter', store: 'ah', category: 'conserven', unit: 'g', pack: 200 }), o('Delicata Melk met pistachevulling', { brand: 'Delicata', store: 'ah', category: 'snoep', unit: 'g', pack: 180 }),
+		o('Volle melk', { brand: 'De Zaanse Hoeve', store: 'ah', category: 'zuivel' }), o('XXL melk', { brand: 'Venz', store: 'ah', category: 'conserven', unit: 'g', pack: 380 }),
+		o('Wafelkoekjes Melk', { ...ah, category: 'snoep', unit: 'g', pack: 125 }), o('Boerderijzuivel Volle Melk', { ...ah, category: 'zuivel' }), o('Melk chocopasta', { ...ah, category: 'conserven', unit: 'st', pack: 1, packKnown: false })
+	];
+	assert.deepEqual(names(rank(l, 'Melk')).slice(0, 2), ['Volle melk', 'Boerderijzuivel Volle Melk']);
+});
+test('soort telt alleen als we die kennen', () => {
+	assert.equal(kindMatch('melk', { category: 'zuivel', unit: 'ml' }), 'past');
+	assert.equal(kindMatch('melk', { category: 'zuivel', unit: 'g' }), 'ver', 'gram: een reep zonder soort bij Open Food Facts');
+	assert.equal(kindMatch('melk', { category: 'overig', unit: 'st' }), null);
+	assert.equal(kindMatch('iets onbekends', { category: 'snoep', unit: 'g' }), null);
+	assert.equal(kindMatch('tomaten', { category: 'conserven', unit: 'g' }), 'beetje');
+	assert.equal(kindMatch('melkchocolade', { category: 'snoep', unit: 'g' }), 'past', 'wie chocolade zoekt, krijgt chocolade');
+	assert.equal(kindMatch('paprika', { category: 'snoep', unit: 'g' }), 'ver', 'geen chips');
 });

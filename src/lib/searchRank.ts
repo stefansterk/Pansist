@@ -1,7 +1,8 @@
 import { allergyHits } from './allergens.ts';
+import { categoryFromName } from './categorize.ts';
 
 /** Wat we van een zoekresultaat nodig hebben om het op volgorde te zetten. */
-type Hit = { code: string; name: string; brand: string | null; unit: string; pack: number; packKnown: boolean; image: string | null; allergens: string[] | null; traces: string[] | null; marks: string[] };
+type Hit = { code: string; name: string; brand: string | null; category: string; unit: string; pack: number; packKnown: boolean; image: string | null; allergens: string[] | null; traces: string[] | null; marks: string[] };
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 /** Huismerken staan vaak voor de naam: "AH Halfvolle melk" is gewoon halfvolle melk. */
@@ -21,9 +22,28 @@ export function nameScore(query: string, name: string, brand: string | null): nu
 	if (miss) return -10 * miss;
 	const extra = Math.min(16, 2 * Math.max(0, words.length - q.length));
 	if (n === text) return 60;
-	if (n.startsWith(text + ' ')) return 40 - extra;
+	// In het Nederlands staat waar het om gaat achteraan: volle melk is melk, melk chocopasta niet.
+	if (n.endsWith(' ' + text)) return 40 - extra;
+	if (n.startsWith(text + ' ')) return 34 - extra;
 	return (q.every((w) => words.includes(w) || plain(brand ?? '').includes(w)) ? 34 : 12) - extra;
 }
+
+/** Soorten die in de winkel dicht bij elkaar liggen; daar zegt een andere soort weinig. */
+const NEAR: Record<string, string[]> = { zuivel: ['drinken'], drinken: ['zuivel'], groente: ['conserven'], conserven: ['droog', 'groente'], droog: ['conserven'] };
+/**
+ * Is dit een ander soort product dan waar iemand naar zoekt? Wie "melk" typt, wil melk en geen chocoladereep die "Melk" heet.
+ * ver = ander schap, een beetje = kan nog kloppen.
+ */
+export function kindMatch(query: string, o: Pick<Hit, 'category' | 'unit'>): 'past' | 'beetje' | 'ver' | null {
+	const want = categoryFromName(query);
+	if (!want || o.category === 'overig') return null;
+	// Melk, sap en olie zijn vloeibaar: staat er gram op de verpakking, dan is het iets anders.
+	if (/(melk|sap|water|cola|bier|wijn|limonade)$/.test(plain(query)) && o.unit === 'g') return 'ver';
+	if (o.category === want) return 'past';
+	if (o.category === 'diepvries' || NEAR[want]?.includes(o.category)) return 'beetje';
+	return 'ver';
+}
+const KIND = { past: 12, beetje: 0, ver: -35 };
 
 export type AllergyNote = { level: 'bevat' | 'sporen' | 'onbekend'; text: string };
 /**
@@ -48,7 +68,7 @@ export function allergyNote(o: Pick<Hit, 'name' | 'allergens' | 'traces' | 'mark
 export function rankResults<T extends Hit>(list: T[], query: string, ownStore: (o: T) => boolean, allergies: string[] = []): T[] {
 	const scored = list.map((o, i) => ({
 		o,
-		s: nameScore(query, o.name, o.brand) + (ownStore(o) ? 25 : 0) + (o.packKnown ? 10 : 0) + (o.image ? 6 : 0) - (allergyNote(o, allergies)?.level === 'bevat' ? 60 : 0) - Math.min(15, i * 0.3)
+		s: nameScore(query, o.name, o.brand) + KIND[kindMatch(query, o) ?? 'beetje'] + (ownStore(o) ? 25 : 0) + (o.packKnown ? 10 : 0) + (o.image ? 6 : 0) - (allergyNote(o, allergies)?.level === 'bevat' ? 1000 : 0) - Math.min(15, i * 0.3)
 	}));
 	scored.sort((a, b) => b.s - a.s);
 	// Hetzelfde product staat er soms een paar keer in, met een andere barcode of zonder foto. De beste blijft over,

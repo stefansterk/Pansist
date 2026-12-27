@@ -8,10 +8,10 @@
 	import OffPhotos from './OffPhotos.svelte';
 	import { fmtQty } from '#lib/format.js';
 	import { matching } from '#lib/matchOrder.js';
-	import type { Product } from '#lib/types.js';
+	import { CATEGORIES, type Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
 	import QuickProduct from './QuickProduct.svelte';
-	import { allergyNote, rankResults, type AllergyNote } from '#lib/searchRank.js';
+	import { allergyNote, kindMatch, rankResults, type AllergyNote } from '#lib/searchRank.js';
 	import Scanner from './Scanner.svelte';
 	import WeighedScan from './WeighedScan.svelte';
 	import { kitchen } from '#lib/kitchen.svelte.js';
@@ -279,7 +279,7 @@
 					{#if o.image}<img src={o.image} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
 					<span class="txt">
 						<span class="name">{o.name}</span>
-						<span class="meta">{#if o.nutriscore !== 'onbekend'}<span class="ns"><Nutri grade={o.nutriscore} /></span>{/if}{#if o.organic}<span class="bio">bio</span>{' '}{/if}{[o.brand, o.packKnown ? fmtQty(o.unit, o.pack) : 'inhoud onbekend', matchStore(o, pantry.stores)?.name !== o.brand && matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
+						<span class="meta">{#if o.nutriscore !== 'onbekend'}<span class="ns"><Nutri grade={o.nutriscore} /></span>{/if}{#if o.organic}<span class="bio">bio</span>{' '}{/if}{[o.brand, o.packKnown ? fmtQty(o.unit, o.pack) : 'inhoud onbekend', !filterStore && matchStore(o, pantry.stores)?.name !== o.brand && matchStore(o, pantry.stores)?.name, kindMatch(searched, o) === 'ver' && CATEGORIES.find((c) => c.id === o.category)?.name.toLowerCase()].filter(Boolean).join(' · ')}</span>
 						{#if al}<span class={['al', al.level]}>{al.text}</span>{/if}
 					</span>
 				</button>

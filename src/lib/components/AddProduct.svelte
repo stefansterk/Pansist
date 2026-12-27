@@ -18,12 +18,13 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 
 	/** onOpen: bestaand product openen; onDone: nieuw product opgeslagen */
-	let { onOpen, onDone, askStock = true }: { onOpen: (p: Product) => void; onDone: (p: Product) => void; askStock?: boolean } = $props();
+	let { onOpen, onDone, askStock = true, query = '' }: { onOpen: (p: Product) => void; onDone: (p: Product) => void; askStock?: boolean; /** Meteen hierop zoeken. */ query?: string } = $props();
 
 	let mode = $state<'search' | 'scan' | 'form' | 'photos' | 'gewogen'>('search');
 	let savedProduct = $state<Product | null>(null);
 	let sharing = $state<Promise<string>>(Promise.resolve('failed'));
-	let q = $state('');
+	// svelte-ignore state_referenced_locally
+	let q = $state(query);
 	let offResults = $state<OffProduct[]>([]);
 	let offBusy = $state(false);
 	let offError = $state('');
@@ -68,6 +69,9 @@
 			}
 		}, 400);
 	}
+
+	// svelte-ignore state_referenced_locally
+	if (query) onInput();
 
 	function fromOff(o: OffProduct) {
 		const existing = pantry.products.find((p) => p.barcode === o.code);

@@ -6,9 +6,11 @@
 	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, splitIngredients } from '#lib/ingredients.js';
 	import { UNITS, findProducts, readQty, showQty, stepQty, usualAmount } from '#lib/amounts.js';
 	import { fmtStock } from '#lib/format.js';
-	import { DIETS, type Diet, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
+	import { DIETS, type Diet, type Product, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
 	import Choice from './Choice.svelte';
+	import Sheet from './Sheet.svelte';
+	import AddProduct from './AddProduct.svelte';
 	import { BASES, PROTEINS, baseOf, proteinOf, type Base, type Protein } from '#lib/variety.js';
 
 	type Row = { key: number; qty: number | null; unit: string | null; name: string; product_id: string | null; choice: string | null };
@@ -140,6 +142,21 @@
 		q = '';
 	}
 	const loose = () => pick(looking.charAt(0).toUpperCase() + looking.slice(1), null);
+	/** Nog niet bij jullie producten: opzoeken in Open Food Facts. Het gekozen product komt meteen bij Voorraad te staan. */
+	let shopOpen = $state(false);
+	let shopFor = $state('');
+	function lookUp(text: string) {
+		shopFor = text.trim();
+		shopOpen = true;
+	}
+	function chosen(p: Product) {
+		shopOpen = false;
+		// Vanuit een open ingrediënt: alleen koppelen. Anders gaat het verder zoals bij een product uit de lijst.
+		if (panel) {
+			panel.product_id = p.id;
+			if (!panel.qty.trim()) panel.unit = p.unit;
+		} else pick(p.name, p.id);
+	}
 	/** Klaar voor het volgende: het veld leeg en het toetsenbord blijft open. */
 	function again() {
 		q = '';
@@ -284,6 +301,7 @@
 		</div>
 		{#if p.key !== null || !p.product_id}
 			<div class="from"><span>Uit voorraad</span><Choice small label="Product uit je voorraad" bind:value={p.product_id} options={productOptions} /></div>
+			{#if !p.product_id}<button type="button" class="link look" onclick={() => lookUp(p.name)}>Zoek in Open Food Facts</button>{/if}
 		{/if}
 		{#if !p.qty.trim()}<p class="hint">Zonder hoeveelheid telt het niet mee voor je boodschappen.</p>{:else if badQty}<p class="hint warn">Dit getal herken ik niet. Typ bijvoorbeeld 1,5 of 1/2.</p>{/if}
 		<div class="do">
@@ -355,6 +373,7 @@
 							{const have = $derived(pantry.stockOf(p.id))}
 							<button type="button" onclick={() => pick(p.name, p.id)}><span class="nm">{p.name}{#if p.brand}<span class="prod">{' · '}{p.brand}</span>{/if}</span><span class="hint">{have > 0 ? fmtStock(p, have) : 'niet in huis'}</span></button>
 						{/each}
+						<button type="button" class="new" onclick={() => lookUp(looking)}>Zoek "{looking}" in Open Food Facts</button>
 						<button type="button" class="new" onclick={loose}>"{looking}" zo toevoegen</button>
 					</div>
 				{:else if !rows.length}
@@ -397,6 +416,9 @@
 		<button class="btn primary" disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
 	</div>
 </form>
+
+<!-- Buiten het formulier: het productvenster heeft een eigen formulier. -->
+<Sheet bind:open={shopOpen} title="Product zoeken"><AddProduct query={shopFor} onOpen={chosen} onDone={chosen} /></Sheet>
 
 <style>
 	/* Extra ruimte om het zoekveld naar boven te kunnen schuiven. */
@@ -447,6 +469,7 @@
 	.do .btn { padding: 0 8px; }
 	.del { color: var(--danger); }
 	.amount > .link { align-self: flex-start; margin: -6px 0 -8px; }
+	.amount > .look { margin: -10px 0; }
 	.warn { color: var(--danger); }
 	.paste { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
 	.paste textarea { height: auto; padding: 12px 14px; font-size: 16px; line-height: 1.5; resize: none; }

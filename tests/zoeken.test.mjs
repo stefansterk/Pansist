@@ -70,3 +70,7 @@ test('soort telt alleen als we die kennen', () => {
 	assert.equal(kindMatch('melkchocolade', { category: 'snoep', unit: 'g' }), 'past', 'wie chocolade zoekt, krijgt chocolade');
 	assert.equal(kindMatch('paprika', { category: 'snoep', unit: 'g' }), 'ver', 'geen chips');
 });
+test('zoek je precies iets wat niet mag, dan staat het boven wat er niets mee te maken heeft', () => {
+	const l = [o('Halfvolle melk', { store: 'ah', category: 'zuivel' }), o('Amandelmelk', { allergens: ['noten'], category: 'zuivel' }), o('Amandelmelk zonder suiker', { category: 'zuivel' })];
+	assert.deepEqual(names(rank(l, 'amandelmelk', ['noten'])), ['Amandelmelk zonder suiker', 'Amandelmelk', 'Halfvolle melk']);
+});

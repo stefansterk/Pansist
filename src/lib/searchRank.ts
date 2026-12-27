@@ -64,11 +64,13 @@ export function allergyNote(o: Pick<Hit, 'name' | 'allergens' | 'traces' | 'mark
 	return o.allergens === null ? { level: 'onbekend', text: 'allergenen niet ingevuld' } : null;
 }
 
-/** Beste resultaten eerst: passende naam, eigen winkel, volledige gegevens. Wat jullie niet mogen, staat onderaan. */
+/** Beste resultaten eerst: passende naam, eigen winkel, volledige gegevens. Wat jullie niet mogen, staat onder de rest die past. */
 export function rankResults<T extends Hit>(list: T[], query: string, ownStore: (o: T) => boolean, allergies: string[] = []): T[] {
+	// Eerst wat past, dan wat past maar niet mag, en pas daarna wat er weinig mee te maken heeft.
+	const tier = (o: T) => (nameScore(query, o.name, o.brand) < 0 ? 2 : 0) + (allergyNote(o, allergies)?.level === 'bevat' ? 1 : 0);
 	const scored = list.map((o, i) => ({
 		o,
-		s: nameScore(query, o.name, o.brand) + KIND[kindMatch(query, o) ?? 'beetje'] + (ownStore(o) ? 25 : 0) + (o.packKnown ? 10 : 0) + (o.image ? 6 : 0) - (allergyNote(o, allergies)?.level === 'bevat' ? 1000 : 0) - Math.min(15, i * 0.3)
+		s: nameScore(query, o.name, o.brand) + KIND[kindMatch(query, o) ?? 'beetje'] + (ownStore(o) ? 25 : 0) + (o.packKnown ? 10 : 0) + (o.image ? 6 : 0) - 1000 * tier(o) - Math.min(15, i * 0.3)
 	}));
 	scored.sort((a, b) => b.s - a.s);
 	// Hetzelfde product staat er soms een paar keer in, met een andere barcode of zonder foto. De beste blijft over,

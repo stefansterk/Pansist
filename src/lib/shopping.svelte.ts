@@ -8,6 +8,7 @@ import { kitchen } from './kitchen.svelte';
 import { addDaysISO, daysUntil, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
+import { rhythmOf, type Rhythm } from './rhythm';
 
 export type ShoppingItem = {
 	id: string;
@@ -69,6 +70,27 @@ type Route = { store: string; date: string; has: (p: Product) => boolean };
 
 export type DeliveryAlert = { store: Store; kind: 'deadline' | 'bezorgd' | 'voorbij'; date: string; deadline?: Date; open: number; basket: number };
 
+/** Iets wat jullie steeds opnieuw zelf op de lijst zetten. */
+export type Usual = Rhythm & { key: string; product_id: string | null; name: string; qty: number | null; unit: string | null; store_id: string | null };
+type Bought = Pick<ShoppingItem, 'id' | 'product_id' | 'name' | 'qty' | 'unit' | 'store_id' | 'source' | 'checked_at' | 'alt_for_store'>;
+/** De dag op de klok hier, niet in UTC. */
+const localDay = (at: string) => new Date(at).toLocaleDateString('sv-SE');
+const nameKey = (s: string) => s.trim().toLowerCase();
+const readLocal = <T,>(key: string, empty: T): T => {
+	try {
+		return JSON.parse(localStorage.getItem(key) ?? 'null') ?? empty;
+	} catch {
+		return empty;
+	}
+};
+const writeLocal = (key: string, v: unknown) => {
+	try {
+		localStorage.setItem(key, JSON.stringify(v));
+	} catch {
+		// geen opslag: dan geldt het tot de app sluit
+	}
+};
+
 type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; at: string };
 
 class Shopping {
@@ -77,6 +99,12 @@ class Shopping {
 	pending = $state<Pending[]>([]);
 	trips = $state<Trip[]>([]);
 	online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
+	/** Zelf toegevoegde en gekochte boodschappen van het afgelopen halfjaar, om vaste boodschappen te herkennen. */
+	private history = $state<Bought[]>([]);
+	/** Voorstel overgeslagen tot deze datum, op dit apparaat. */
+	private snoozed = $state<Record<string, string>>({});
+	/** Afgevinkt tot dit moment is uit beeld gehaald, op dit apparaat. De aankopen zelf blijven bewaard. */
+	private hiddenUntil = $state('');
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
@@ -93,6 +121,9 @@ class Shopping {
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		this.pending = this.readPending();
+		this.snoozed = readLocal(`pansist-overslaan-${hh}`, {});
+		this.hiddenUntil = readLocal(`pansist-afgevinkt-${hh}`, '');
+		this.loadHistory(hh);
 		const since = new Date(Date.now() - 36 * 3600000).toISOString();
 		const [{ data, error }, tr] = await Promise.all([
 			supabase.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at'),
@@ -112,6 +143,13 @@ class Shopping {
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
 		this.flush();
+	}
+
+	/** Los van de lijst zelf: lukt dit niet, dan zijn er alleen geen voorstellen. */
+	private async loadHistory(hh: string) {
+		const from = new Date(Date.now() - 180 * 86400000).toISOString();
+		const { data } = await supabase!.from('shopping_items').select('id, product_id, name, qty, unit, store_id, source, checked_at, alt_for_store').eq('source', 'handmatig').gte('checked_at', from).order('checked_at', { ascending: false }).limit(1000);
+		if (data && this.household === hh) this.history = data as Bought[];
 	}
 
 	private subscribe(hh: string) {
@@ -150,6 +188,7 @@ class Shopping {
 		this.household = '';
 		this.items = [];
 		this.trips = [];
+		this.history = [];
 	}
 
 	// ---------- de lijst berekenen ----------
@@ -275,6 +314,42 @@ class Shopping {
 			out.push({ key: `m-${i.id}`, product_id: i.product_id, name: p?.name ?? i.name, qty: i.qty ?? (p ? p.pack : null), unit: p ? p.unit : i.unit, store_id: i.store_id ?? p?.store_id ?? null, category: p?.category ?? 'overig', reasons: [i.alt_for_store ? `niet op voorraad bij ${pantry.store(i.alt_for_store)?.name ?? 'de andere winkel'}` : 'zelf toegevoegd'], later: null, needBy: today, due: i.product_id ? dueOf(i.product_id) : null, manual: i });
 		}
 		return out;
+	}
+
+	/**
+	 * Vaste boodschappen die weer aan de beurt zijn. Alleen wat jullie zelf steeds op de lijst zetten:
+	 * wat voor een gerecht nodig is of een minimum heeft, komt er al vanzelf op.
+	 */
+	usual(lines: Line[]): Usual[] {
+		const today = todayISO();
+		const all = new Map<string, Bought>();
+		for (const i of [...this.history, ...this.items]) if (i.checked_at && i.source === 'handmatig' && !i.alt_for_store) all.set(i.id, i);
+		const groups = new Map<string, Bought[]>();
+		for (const i of all.values()) {
+			// Een los woord dat nu een product is, hoort bij dat product.
+			const p = i.product_id ? pantry.product(i.product_id) : pantry.products.find((x) => nameKey(x.name) === nameKey(i.name));
+			if (i.product_id && !p) continue;
+			const key = p?.id ?? nameKey(i.name);
+			groups.set(key, [...(groups.get(key) ?? []), i]);
+		}
+		const onList = new Set([...lines.flatMap((l) => [l.product_id ?? '', nameKey(l.name)]), ...this.items.filter((i) => i.ordered_at && !i.checked_at).flatMap((i) => [i.product_id ?? '', nameKey(i.name)])]);
+		const out: Usual[] = [];
+		for (const [key, list] of groups) {
+			const p = pantry.product(key);
+			if (p && p.min_qty > 0) continue;
+			if ((this.snoozed[key] ?? '') > today) continue;
+			const last = list.reduce((a, b) => (a.checked_at! > b.checked_at! ? a : b));
+			if (onList.has(key) || onList.has(nameKey(p?.name ?? last.name))) continue;
+			const r = rhythmOf(list.map((i) => localDay(i.checked_at!)), today);
+			if (r?.due) out.push({ ...r, key, product_id: p?.id ?? null, name: p?.name ?? last.name, qty: last.product_id || !p ? (last.qty === null ? null : Number(last.qty)) : null, unit: p?.unit ?? last.unit, store_id: pantry.store(last.store_id) ? last.store_id : null });
+		}
+		return out.sort((a, b) => b.ago / b.every - a.ago / a.every || a.name.localeCompare(b.name, 'nl'));
+	}
+	/** Nu niet: pas later weer vragen. Geeft de vorige stand terug voor ongedaan maken. */
+	snooze(u: Usual, until: string | null = addDaysISO(todayISO(), Math.max(3, Math.round(u.every / 2)))) {
+		const { [u.key]: _, ...rest } = this.snoozed;
+		this.snoozed = until ? { ...rest, [u.key]: until } : rest;
+		writeLocal(`pansist-overslaan-${this.hh()}`, this.snoozed);
 	}
 
 	/** Tijdens een ronde blijft de lijst van die winkel staan: niets verdwijnt en geen aantal gaat vanzelf omlaag. */
@@ -509,7 +584,7 @@ class Shopping {
 		const unchecks = new Set(this.pending.filter((p) => p.kind === 'uncheck').map((p) => p.itemId));
 		// Na het afronden van een ronde hoeft het afgevinkte van die winkel niet meer in beeld.
 		const closed = (i: ShoppingItem) => this.trips.some((t) => t.finished_at && t.store_id === i.store_id && i.checked_at! >= t.started_at && i.checked_at! <= t.finished_at);
-		const list = this.items.filter((i) => i.checked_at && !unchecks.has(i.id) && !closed(i)).map((item) => ({ item, pending: false }));
+		const list = this.items.filter((i) => i.checked_at && Date.parse(i.checked_at) > (Date.parse(this.hiddenUntil) || 0) && !unchecks.has(i.id) && !closed(i)).map((item) => ({ item, pending: false }));
 		for (const p of this.pending) {
 			if (p.kind === 'buy' && p.line) list.push({ item: { id: p.id, household_id: '', product_id: p.line.product_id, name: p.line.name, qty: p.line.qty, unit: null, store_id: p.line.store_id, source: 'auto', checked_at: p.at, checked_by: null, created_at: p.at }, pending: true });
 			if (p.kind === 'check') {
@@ -538,6 +613,7 @@ class Shopping {
 			.single();
 		if (error) throw error;
 		if (!this.items.some((x) => x.id === data.id)) this.items = [...this.items, { ...(data as ShoppingItem), qty: data.qty === null ? null : Number(data.qty) }];
+		return data.id as string;
 	}
 
 	async moveManual(id: string, store_id: string | null) {
@@ -805,13 +881,11 @@ class Shopping {
 		if (p && item.qty) await pantry.addPrice(p.id, item.store_id ?? p.store_id, Math.round((total / (item.qty / p.pack)) * 100) / 100);
 	}
 
-	async clearDone() {
-		this.hh();
-		const ids = this.items.filter((i) => i.checked_at).map((i) => i.id);
-		if (!ids.length) return;
-		const { error } = await supabase!.from('shopping_items').delete().in('id', ids);
-		if (error) throw error;
-		this.items = this.items.filter((i) => !i.checked_at);
+	/** Uit beeld, niet weg: de aankopen tellen mee voor de statistieken en de vaste boodschappen. */
+	hideDone() {
+		const last = this.items.reduce((m, i) => (i.checked_at && Date.parse(i.checked_at) > m ? Date.parse(i.checked_at) : m), Date.now());
+		this.hiddenUntil = new Date(last).toISOString();
+		writeLocal(`pansist-afgevinkt-${this.hh()}`, this.hiddenUntil);
 	}
 
 	// ---------- zonder internet ----------

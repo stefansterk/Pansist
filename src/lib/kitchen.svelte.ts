@@ -11,6 +11,8 @@ import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
+import { fitsRest, restsOf, type Rest, type Use } from './rests';
+import { isLoose } from './packs';
 import { addDaysISO, daysUntil } from './format';
 import { allergyHits, counted } from './allergens';
 
@@ -551,8 +553,33 @@ class Kitchen {
 		return out.sort((a, b) => a.expires.localeCompare(b.expires));
 	}
 
+	/** Hoeveel dagen een vers product goed blijft; null voor wat niet vers is of los gewogen wordt. */
+	private freshDays(pid: string): number | null {
+		const p = pantry.product(pid);
+		const d = p && !isLoose(p) ? pantry.shelfDays(p) : null;
+		return d && d <= 7 ? d : null;
+	}
+	/** Verse pakken die door de planning opengaan en niet leeg raken. Het avondeten op deze dag zelf telt niet mee: dat wordt nu gekozen. */
+	restsAround(date: string, extraPlanned: Planned[] = []): Map<string, Rest> {
+		const today = todayISO();
+		const uses: Use[] = [];
+		const put = (d: string, rid: string, portions: number, choices?: Choices | null) => {
+			for (const n of this.needs(rid, portions, choices).needs) if (this.freshDays(n.product_id)) uses.push({ date: d, pid: n.product_id, qty: n.qty });
+		};
+		for (const p of this.live) {
+			if (p.kind !== 'recept' || !p.recipe_id || p.cooked_at || p.date < today || (p.date === date && p.meal === 'diner')) continue;
+			put(p.date, p.recipe_id, this.cookPortions(p), p.choices);
+		}
+		for (const e of extraPlanned) if (e.date !== date) put(e.date, e.recipe_id, this.usualPortions, e.choices);
+		return restsOf(uses, (pid) => { const p = pantry.product(pid); return p ? { stock: pantry.usableOf(pid), pack: p.pack, days: this.freshDays(pid) ?? 0 } : null; });
+	}
+	/** Zoveel porties als er op een gewone dag gekookt worden. */
+	get usualPortions() {
+		return this.portions({ eaters: null, guests: 0 });
+	}
+
 	/** Waarom en hoe sterk een gerecht past op een dag. Hoger = beter. */
-	score(r: Recipe, date: string, extraPlanned: Planned[] = []) {
+	score(r: Recipe, date: string, extraPlanned: Planned[] = [], rests = this.restsAround(date, extraPlanned)) {
 		const choices = this.autoChoices(r.id, date, extraPlanned);
 		const reasons: string[] = [];
 		let s = 0;
@@ -580,10 +607,18 @@ class Kitchen {
 			.map((n) => pantry.product(n.product_id))
 			.map((p) => p && [p, ...pantry.subsFor(p)].find((x) => expiring.includes(x.id))?.name)
 			.filter(Boolean);
-		if (uses.length) { s += 6 * uses.length; reasons.push(`gebruikt ${uses.join(', ')}`); }
+		if (uses.length) { s += 6 * uses.length; reasons.unshift(`gebruikt ${uses.join(', ')}`); }
 		// Een open pak van iets vers: fijn als dat meteen opgaat
-		const rest = uses.length ? undefined : needs.map((n) => pantry.product(n.product_id)).find((p) => p && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 && pantry.openOf(p));
+		const rest = uses.length ? undefined : needs.map((n) => pantry.product(n.product_id)).find((p) => p && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 && pantry.openOf(p) && rests.get(p.id)?.rest !== 0);
 		if (rest) { s += 3; reasons.push(`past bij je open pak ${rest.name.toLowerCase()}`); }
+		// Een vers pak dat voor een ander gerecht opengaat: samen maken ze het op
+		const share = this.needs(r.id, this.usualPortions, choices).needs.filter((n) => fitsRest(rests.get(n.product_id), n.qty, date, this.freshDays(n.product_id) ?? 0));
+		if (share.length) {
+			s += 4 + Math.min(2, share.length - 1);
+			const p = pantry.product(share[0].product_id)!;
+			const on = rests.get(p.id)!.date!;
+			reasons.unshift(`deelt ${p.name.toLowerCase()} met ${on === todayISO() ? 'vandaag' : new Date(on + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}`);
+		}
 		// Vega-doel voor de week van deze dag
 		const d = this.dietOf(r, choices);
 		const weekStart = addDaysISO(date, -((new Date(date + 'T12:00:00').getDay() + 6) % 7));
@@ -629,10 +664,11 @@ class Kitchen {
 
 	/** Voorstellen voor het avondeten, beste eerst. fits: extra eis, bijvoorbeeld alleen plantaardig. */
 	suggestions(date: string, extraPlanned: Planned[] = [], { limit = 3, min = 1, all = false, fits = () => true }: { limit?: number; min?: number; all?: boolean; fits?: (r: Recipe) => boolean } = {}) {
+		const rests = this.restsAround(date, extraPlanned);
 		const list = this.recipes
 			.filter((r) => (r.meal_type ?? 'diner') === 'diner' && fits(r))
 			.sort((a, b) => a.name.localeCompare(b.name))
-			.map((r) => ({ r, ...this.score(r, date, extraPlanned), used: extraPlanned.some((e) => e.recipe_id === r.id) }));
+			.map((r) => ({ r, ...this.score(r, date, extraPlanned, rests), used: extraPlanned.some((e) => e.recipe_id === r.id) }));
 		return rank(list, this.prefs.no_repeat_days, { min, all }).slice(0, limit);
 	}
 

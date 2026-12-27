@@ -26,6 +26,7 @@
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
+	import UsualCard from '#lib/components/UsualCard.svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -596,6 +597,8 @@
 			</section>
 		{/if}
 
+		{#if !whenOn}<UsualCard lines={all} {store} />{/if}
+
 		{#if priced > 0}
 			<div class="total"><span>Geschat{priced < visibleLines.length ? ` (${priced} van ${visibleLines.length} met prijs)` : ''}</span><strong>{fmtEuro(total)}</strong></div>
 		{/if}
@@ -662,7 +665,7 @@
 						</li>
 					{/each}
 				</ul>
-				<button class="btn link" onclick={() => run('clear', () => shopping.clearDone())}>Afgevinkte lijst wissen</button>
+				<button class="btn link" onclick={() => { shopping.hideDone(); showDone = false; }}>Afgevinkte lijst verbergen</button>
 			{/if}
 		{/if}
 	{/if}

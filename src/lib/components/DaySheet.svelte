@@ -311,7 +311,7 @@
 			{/each}
 		</ul>
 		<div class="leftover">
-			<span><strong>Restjes over?</strong><br /><span class="sub" style="margin: 0">Komen bij Voorraad en als voorstel in de week</span></span>
+			<span><strong>Restjes over?</strong></span>
 			<div class="lstep">
 				<button class="pm" onclick={() => (leftPortions = Math.max(0, leftPortions - 1))} aria-label="Eén portie minder">−</button>
 				<output>{leftPortions} {leftPortions === 1 ? 'portie' : 'porties'}</output>
@@ -376,7 +376,7 @@
 							<span class="sub" style="margin: 0"><DishFacts minutes={r.prep_minutes} diets={kitchen.dietsOf(r)} />{after(!!(r.prep_minutes || kitchen.dietsOf(r).length), [priceOf(r.id), alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : null])}{#if !alreadyOn(r.id) && kitchen.gapFor(r.id, date).ago !== null}{' · '}<Ago days={kitchen.gapFor(r.id, date).ago!} soon={kitchen.gapFor(r.id, date).ago! < kitchen.prefs.no_repeat_days} />{/if}</span>
 						</button></li>
 					{:else}
-						<li class="sub">{q.trim() ? 'Niets gevonden.' : dinner ? 'Nog geen gerechten.' : `Nog geen recepten voor ${MEAL_NAMES[meal].toLowerCase()}. Maak er een, of zoek een ander gerecht op naam.`}</li>
+						<li class="sub">{q.trim() ? 'Niets gevonden.' : dinner ? 'Nog geen gerechten.' : `Nog geen recepten voor ${MEAL_NAMES[meal].toLowerCase()}.`}</li>
 					{/each}
 				</ul>
 				<button class="btn" onclick={() => (making = true)}>+ Nieuw recept voor {MEAL_NAMES[meal].toLowerCase()}</button>
@@ -416,7 +416,6 @@
 			<div class="people" role="group" aria-label="Reden">
 				{#each REASONS as x (x)}<button class={{ on: note === x }} aria-pressed={note === x} onclick={() => (note = note === x ? '' : x)}>{x}</button>{/each}
 			</div>
-			<p class="sub" style="margin: 0">Telt niet mee voor de boodschappen.</p>
 		{/if}
 
 		{#if kind === 'restjes'}
@@ -430,7 +429,7 @@
 					</div>
 				</fieldset>
 			{:else}
-				<p class="sub" style="margin: 0">Geen bewaarde restjes. Na het koken kun je aangeven hoeveel er over is.</p>
+				<p class="sub" style="margin: 0">Geen bewaarde restjes.</p>
 			{/if}
 		{/if}
 
@@ -456,7 +455,7 @@
 			<div class="guests">{@render more()}</div>
 		{:else if kind !== 'geen'}
 			<fieldset>
-				<legend>Wie eet mee? <span class="sub">({portions} {portions === 1 ? 'portie' : 'porties'})</span></legend>
+				<legend>Wie eet mee?{#if kind !== 'uit'}{' '}<span class="sub">({portions} {portions === 1 ? 'portie' : 'porties'})</span>{/if}</legend>
 				<div class="people">
 					{#each kitchen.members as m (m.id)}
 						<button role="checkbox" aria-checked={eaters.includes(m.id)} class={{ on: eaters.includes(m.id) }} onclick={() => (eaters = toggle(eaters, m.id))}><Avatar id={m.id} size={22} />{m.name}</button>
@@ -480,7 +479,7 @@
 		{#if kind === 'recept' && recipe && isPast}
 			{#if existing?.cooked_at}
 				<button class="btn" onclick={() => act(() => kitchen.undoCooked(existing!))} disabled={busy}>{dinner ? 'Gekookt' : 'Gemaakt'} ✓ · ongedaan maken</button>
-				<p class="sub" style="margin: 0">{existing.used?.length ? 'De ingrediënten gaan dan terug in je voorraad. Bewaarde restjes blijven staan.' : 'Er was niets afgeboekt, dus je voorraad verandert niet.'}</p>
+				{#if existing.used?.length}<p class="sub" style="margin: 0">De ingrediënten gaan dan terug in je voorraad.</p>{/if}
 			{:else}
 				{#if date === todayISO()}<button class="btn" onclick={startCooking} disabled={busy}>{existing?.cooking_at ? 'Verder koken' : 'Start koken'}</button>{/if}
 				<button class="btn" onclick={() => (cookStep = true)} disabled={busy}>{dinner ? 'Gekookt' : 'Gemaakt'}: ingrediënten afboeken</button>

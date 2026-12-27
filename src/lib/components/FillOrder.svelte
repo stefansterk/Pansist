@@ -33,7 +33,7 @@
 </script>
 
 <div class="stack">
-	<p style="margin: 0">{short > 0 ? `Nog ongeveer ${fmtEuro(short)} tot het minimum van ${store.name}.` : `Je zit boven het minimum van ${store.name}.`} Dit zijn alleen lang houdbare producten, zodat je niets bestelt wat bederft.</p>
+	<p style="margin: 0">{short > 0 ? `Nog ongeveer ${fmtEuro(short)} tot het minimum van ${store.name}.` : `Je zit boven het minimum van ${store.name}.`} Dit zijn alleen lang houdbare producten.</p>
 	<ul class="card list">
 		{#each rows as { p, st, price, own } (p.id)}
 			<li>

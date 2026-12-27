@@ -76,7 +76,6 @@
 
 	// Per rij: is het een alternatief ("of") bij de rij erboven?
 	const view = $derived(rows.map((r, i) => ({ r, or: !!r.choice && rows[i - 1]?.choice === r.choice })));
-	const hasVariants = $derived(view.some((v) => v.or));
 
 	const productOptions = $derived([{ id: null, name: 'Niet gekoppeld' }, ...[...pantry.products].sort((a, b) => a.name.localeCompare(b.name, 'nl')).map((p) => ({ id: p.id, name: p.name, hint: [p.brand, pantry.isBio(p) && 'biologisch'].filter(Boolean).join(', ') }))]);
 	const names = $derived(rows.map((r) => r.name));
@@ -400,7 +399,6 @@
 			</div>
 		{/if}
 		<p class={['hint', 'said', !added && 'sr-only']} role="status">{added}</p>
-		{#if hasVariants}<p class="hint said">Bij het plannen kies je welke variant het wordt.</p>{/if}
 	</section>
 
 	<section class="card">
@@ -421,7 +419,7 @@
 						<div class="field"><label for="rf-base">Basis</label><Choice id="rf-base" label="Basis" bind:value={base} options={[{ id: '' as const, name: autoBase ? `${autoBase} (auto)` : 'Automatisch' }, ...BASES]} /></div>
 						<div class="field"><label for="rf-prot">Eiwit</label><Choice id="rf-prot" label="Eiwit" bind:value={protein} options={[{ id: '' as const, name: autoProtein ? `${autoProtein} (auto)` : 'Automatisch' }, ...PROTEINS]} /></div>
 					</div>
-					<p class="hint">Voor afwisseling: Pansist stelt liever niet twee dagen achter elkaar dezelfde basis of hetzelfde eiwit voor.</p>
+					<p class="hint">Voor afwisseling in de voorstellen.</p>
 				{/if}
 				<div class="field"><label for="rf-src">Link naar het recept</label><input id="rf-src" class="input" type="url" inputmode="url" bind:value={source} placeholder="https://" /></div>
 			</div>

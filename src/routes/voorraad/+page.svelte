@@ -126,8 +126,8 @@
 			<div class="card expcard">
 				{#if expired.length}<div><strong class="exp">Over datum:</strong> {#each expired as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum')}>{p.name.toLowerCase()}</button>{/each}</div>{/if}
 				{#if soonList.length}<div><strong class="soon">Bijna over datum:</strong> {#each soonList as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum')}>{p.name.toLowerCase()}</button> ({fmtDate(pantry.nextExpiry(p.id)!)}){/each}</div>{/if}
-				<p class="sub" style="margin: 0">Voorstellen zetten gerechten die dit opmaken bovenaan. Over datum telt niet mee als voorraad.</p>
 				{#if expired.length}
+					<p class="sub" style="margin: 0">Over datum telt niet mee als voorraad.</p>
 					<div class="two">
 						<button class="btn" onclick={() => bulk((id) => pantry.discardExpired(id), expired.map((p) => p.id), 'Weggegooid')}>Weggegooid</button>
 						<button class="btn" onclick={() => bulk((id) => pantry.extendExpiry(id, 2), expired.map((p) => p.id), 'Houdbaarheid 2 dagen verlengd')}>Nog goed? +2 dagen</button>

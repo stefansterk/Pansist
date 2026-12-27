@@ -273,7 +273,7 @@
 			<div class="homes" role="radiogroup" aria-labelledby="wissel">
 				{#each auth.households as h (h.id)}<button role="radio" aria-checked={h.id === auth.household?.id} class={{ on: h.id === auth.household?.id }} disabled={busy} onclick={() => switchTo(h.id)}>{h.name}</button>{/each}
 			</div>
-			<p class="sub" style="margin: 0">De app laat er één tegelijk zien. Dit geldt alleen op dit apparaat.</p>
+			<p class="sub" style="margin: 0">Geldt alleen op dit apparaat.</p>
 		</section>
 	{/if}
 
@@ -376,7 +376,7 @@
 	{#if kitchen.members.length > 1 && auth.canEdit}
 		<section class="card stack" aria-labelledby="aanwijzen">
 			<h2 id="aanwijzen">Wie mag de app aanwijzen?</h2>
-			<p class="sub" style="margin: 0">Bij Week vullen en Eerlijk kiezen verdeelt Pansist het koken en de boodschappen over deze leden. Zelf iemand kiezen kan altijd.</p>
+			<p class="sub" style="margin: 0">Bij Week vullen en Eerlijk kiezen verdeelt Pansist het koken en de boodschappen over deze leden.</p>
 			<div>
 				{#each members.filter((x) => x.role !== 'lijst') as m (m.id)}
 					<label class="pick"><span>{m.name}</span><input type="checkbox" checked={m.auto_pick} onchange={(e) => setPick(m, e.currentTarget.checked)} disabled={busy} /></label>

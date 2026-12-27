@@ -51,7 +51,7 @@
 <main class="page stack">
 	<a class="back" href={resolve('/meer/ai')}>‹ Eigen AI</a>
 	<h1>Veranderd door je AI</h1>
-	<p class="sub" style="margin: 0">Wat de AI van jou of een huisgenoot in Pansist heeft gedaan. Dit blijft 90 dagen staan.</p>
+	<p class="sub" style="margin: 0">Blijft 90 dagen staan.</p>
 
 	{#if aiChanges.error}
 		<p class="error" role="alert">{aiChanges.error}</p>
@@ -59,7 +59,7 @@
 	{:else if !aiChanges.loaded}
 		<p class="sub">Laden…</p>
 	{:else if !aiChanges.list.length}
-		<div class="card"><p class="sub" style="margin: 0">Nog niets. Zodra je AI iets toevoegt, wijzigt, plant of verwijdert, zie je het hier.</p></div>
+		<div class="card"><p class="sub" style="margin: 0">Nog niets.</p></div>
 	{/if}
 
 	{#each blocks as s (s.id)}

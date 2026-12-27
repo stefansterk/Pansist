@@ -49,7 +49,7 @@
 <section class="card stack" aria-labelledby="planning">
 	<h2 id="planning" class={{ "sr-only": !showTitle }}>Koken en planning</h2>
 	<div class="row">
-		<div><div class="lbl">Vega-dagen per week</div><div class="sub" style="margin: 0">Voorstellen houden hier rekening mee</div></div>
+		<div><div class="lbl">Vega-dagen per week</div></div>
 		<div class="step">
 			<button class="pm" onclick={() => set({ veg_target: Math.max(0, p.veg_target - 1) })} disabled={busy} aria-label="Eén vega-dag minder">−</button>
 			<output>{p.veg_target}</output>
@@ -57,7 +57,7 @@
 		</div>
 	</div>
 	<div class="row">
-		<div><div class="lbl">Niet herhalen binnen</div><div class="sub" style="margin: 0">Daarna mag een gerecht weer in de voorstellen. Eerder alleen als er niets anders is</div></div>
+		<div><div class="lbl">Niet herhalen binnen</div></div>
 		<div class="step">
 			<button class="pm" onclick={() => set({ no_repeat_days: Math.max(0, p.no_repeat_days - 1) })} disabled={busy} aria-label="Eén dag minder">−</button>
 			<output>{p.no_repeat_days} d</output>
@@ -65,19 +65,19 @@
 		</div>
 	</div>
 	<label class="row">
-		<div><div class="lbl">Doordeweeks liever snel</div><div class="sub" style="margin: 0">Ma t/m do gerechten tot 30 minuten voorstellen</div></div>
+		<div><div class="lbl">Doordeweeks liever snel</div><div class="sub" style="margin: 0">Ma t/m do, tot 30 minuten</div></div>
 		<input type="checkbox" class="toggle" checked={p.quick_weekdays} onchange={(e) => set({ quick_weekdays: e.currentTarget.checked })} disabled={busy} />
 	</label>
 	<label class="row">
-		<div><div class="lbl">Liever volkoren</div><div class="sub" style="margin: 0">Volkoren pasta, brood en zilvervliesrijst gaan voor</div></div>
+		<div><div class="lbl">Liever volkoren</div></div>
 		<input type="checkbox" class="toggle" checked={p.prefer_wholegrain} onchange={(e) => set({ prefer_wholegrain: e.currentTarget.checked })} disabled={busy} />
 	</label>
 	<label class="row">
-		<div><div class="lbl">Week vullen kiest een kok</div><div class="sub" style="margin: 0">Eerlijk verdeeld. Wie meedoet, stel je in bij Huishouden</div></div>
+		<div><div class="lbl">Week vullen kiest een kok</div><div class="sub" style="margin: 0">Wie meedoet, stel je in bij Huishouden</div></div>
 		<input type="checkbox" class="toggle" checked={p.auto_cook} onchange={(e) => set({ auto_cook: e.currentTarget.checked })} disabled={busy} />
 	</label>
 	<div class="row">
-		<div><div class="lbl">Restjes in de koelkast</div><div class="sub" style="margin: 0">Zo lang blijven ze goed; de vriezer is 90 dagen</div></div>
+		<div><div class="lbl">Restjes in de koelkast</div><div class="sub" style="margin: 0">In de vriezer 90 dagen</div></div>
 		<div class="step">
 			<button class="pm" onclick={() => set({ fridge_days: Math.max(1, p.fridge_days - 1) })} disabled={busy} aria-label="Eén dag korter">−</button>
 			<output>{p.fridge_days} d</output>
@@ -96,7 +96,7 @@
 		<input type="time" class="input time" value={p.dinner_time.slice(0, 5)} onchange={(e) => e.currentTarget.value && set({ dinner_time: e.currentTarget.value })} disabled={busy} />
 	</label>
 	<div class="row">
-		<div><div class="lbl">Eten duurt</div><div class="sub" style="margin: 0">Zo lang staat het in de agenda</div></div>
+		<div><div class="lbl">Eten duurt</div></div>
 		<div class="step">
 			<button class="pm" onclick={() => set({ dinner_minutes: Math.max(15, p.dinner_minutes - 15) })} disabled={busy} aria-label="Een kwartier korter eten">−</button>
 			<output>{p.dinner_minutes} min</output>

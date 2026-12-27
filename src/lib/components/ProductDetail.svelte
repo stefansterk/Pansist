@@ -344,7 +344,7 @@
 					</div>
 				</div>
 			{/each}
-			<p class="hint" style="margin: 0">{parts.length ? 'Koken gebruikt eerst wat het eerst over datum gaat.' : 'Er is niets meer in huis.'}</p>
+			{#if !parts.length}<p class="hint" style="margin: 0">Niets in huis.</p>{/if}
 		{:else if view === 'prijs'}
 			<PriceCard product={p} />
 		{:else if view === 'vervanger'}

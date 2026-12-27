@@ -110,7 +110,7 @@
 	<div class="head">
 		<div>
 			<h1>Gerechten</h1>
-			<div class="sub">{kitchen.recipes.length} gerechten · favorieten bovenaan</div>
+			<div class="sub">{kitchen.recipes.length} {kitchen.recipes.length === 1 ? 'gerecht' : 'gerechten'}</div>
 		</div>
 	</div>
 
@@ -169,7 +169,7 @@
 	{#if auth.member && kitchen.loaded && kitchen.archived.length}
 		<details class="gone">
 			<summary>Verwijderde gerechten ({kitchen.archived.length})</summary>
-			<p class="sub" style="margin: 0">Deze gerechten staan nergens meer tussen, maar tellen nog mee in je eetgeschiedenis.</p>
+			<p class="sub" style="margin: 0">Tellen nog mee in je eetgeschiedenis.</p>
 			<ul class="card list">
 				{#each kitchen.archived as r (r.id)}<li class="back"><span class="name">{r.name}</span><button class="btn link" onclick={() => quickly(() => kitchen.restoreRecipe(r.id))} aria-label={`${r.name} terugzetten`}>Terugzetten</button><button class="btn link wipe" onclick={() => { wiping = r; wipeOpen = true; }} aria-label={`${r.name} definitief wissen`}>Wissen</button></li>{/each}
 			</ul>
@@ -195,7 +195,7 @@
 				<label for="imp-url">Link naar het recept</label>
 				<input id="imp-url" class="input" type="url" inputmode="url" placeholder="https://www.ah.nl/allerhande/recept/…" bind:value={url} required />
 			</div>
-			<p class="sub" style="margin: 0">Werkt met de meeste receptsites, zoals Allerhande, Leukerecepten en 24Kitchen. Je controleert alles voordat het wordt opgeslagen.</p>
+			<p class="sub" style="margin: 0">Werkt met de meeste receptsites.</p>
 			{#if importError}<div class="error" role="alert">{importError}</div>{/if}
 			<div class="two">
 				<button type="button" class="btn" onclick={() => (addMode = 'kies')}>Terug</button>

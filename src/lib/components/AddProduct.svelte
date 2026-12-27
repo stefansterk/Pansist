@@ -257,7 +257,6 @@
 						{/each}
 					</div>
 				{/if}
-				<p class="sub" style="margin: 0">Je keuze blijft bewaard, behalve de winkel. Jullie eigen winkels staan al bovenaan.</p>
 			</div>
 		{/if}
 

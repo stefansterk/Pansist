@@ -153,8 +153,6 @@
 				</li>
 			{/each}
 		</ul>
-	{:else}
-		<p class="sub" style="margin: 0">Waar doen jullie boodschappen? Kies hieronder of typ een eigen winkel.</p>
 	{/if}
 
 	<div class="addbox">
@@ -171,20 +169,18 @@
 					<button onclick={() => add(s)} disabled={busy} aria-label={`+ ${s.name}`}><StoreDot color={s.color} color2={s.color2} /> {s.name}</button>
 				{/each}
 			</div>
-		{:else}
-			{#if name.trim() && !exists}<p class="sub" style="margin: 0">Niet in de lijst. Tik op Toevoegen om "{name.trim()}" zelf toe te voegen.</p>{/if}
 		{/each}
 	</div>
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 	<div class="setrow">
-		<div><div class="lbl">Boodschappen voor</div><p class="sub" style="margin: 0">Zoveel dagen vooruit kijkt je lijst</p></div>
+		<div><div class="lbl">Boodschappen voor</div></div>
 		<div class="stepper">
 			<button class="pm" onclick={() => setPrefs({ horizon_days: Math.max(1, kitchen.prefs.horizon_days - 1) })} disabled={busy} aria-label="Eén dag korter vooruit">−</button>
 			<output>{kitchen.prefs.horizon_days} {kitchen.prefs.horizon_days === 1 ? 'dag' : 'dagen'}</output>
 			<button class="pm" onclick={() => setPrefs({ horizon_days: Math.min(14, kitchen.prefs.horizon_days + 1) })} disabled={busy} aria-label="Eén dag verder vooruit">+</button>
 		</div>
 	</div>
-	<label class="setrow"><span><span class="lbl">Prijs vragen bij afvinken</span><br /><span class="sub" style="margin: 0">Zo weet Pansist wat boodschappen kosten</span></span><input type="checkbox" checked={kitchen.prefs.price_on_check} onchange={(e) => setPrefs({ price_on_check: e.currentTarget.checked })} disabled={busy} /></label>
+	<label class="setrow"><span><span class="lbl">Prijs vragen bij afvinken</span></span><input type="checkbox" checked={kitchen.prefs.price_on_check} onchange={(e) => setPrefs({ price_on_check: e.currentTarget.checked })} disabled={busy} /></label>
 	<div class="bioset">
 		<div class="lbl">Biologisch kopen</div>
 		<div class="seg" role="group" aria-label="Biologisch kopen">

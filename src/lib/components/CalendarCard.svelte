@@ -228,7 +228,7 @@
 			<p class="sub">De komende twee weken, eenmalig. Verandert de planning, dan verandert je agenda niet mee.</p>
 		</details>
 		{#if token}
-			{#if cookBlock !== undefined}<label class="blk"><span><strong>Ook een kookblok</strong><br /><span class="sub">Kook jij? Dan komt ook de kooktijd in je agenda.</span></span><input type="checkbox" checked={cookBlock} disabled={busy} onchange={(e) => { const el = e.currentTarget; setCookBlock(el.checked).then(() => (el.checked = !!cookBlock)); }} /></label>{/if}
+			{#if cookBlock !== undefined}<label class="blk"><span><strong>Ook een kookblok</strong><br /><span class="sub">De kooktijd, op dagen dat jij kookt</span></span><input type="checkbox" checked={cookBlock} disabled={busy} onchange={(e) => { const el = e.currentTarget; setCookBlock(el.checked).then(() => (el.checked = !!cookBlock)); }} /></label>{/if}
 			<p class="sub" style="margin: 0">Deel je agenda-link niet: wie hem heeft, ziet jullie avondeten. Een nieuwe link maakt de oude ongeldig.</p>
 			<div class="two">
 				<button class="btn" onclick={create} disabled={busy}>Nieuwe link</button>

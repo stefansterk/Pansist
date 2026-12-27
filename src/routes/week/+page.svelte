@@ -250,7 +250,7 @@
 	<div class="head">
 		<div>
 			<h1>{title}</h1>
-			<div class="sub">{range} · {auth.household?.name ?? 'Jouw huishouden'}</div>
+			<div class="sub">{range}{auth.households.length > 1 ? ` · ${auth.household?.name}` : ''}</div>
 		</div>
 		<div class="nav">
 			<button onclick={() => offset--} aria-label="Vorige week">‹</button>
@@ -385,7 +385,7 @@
 
 {#snippet facts(p: MealPlan, r: Recipe | undefined)}
 	{const diet = $derived(r ? kitchen.dietOf(r, p.choices) : null)}
-	{const more = $derived([p.kind === 'restjes' ? '± 10 min opwarmen' : '', p.kind !== 'recept' ? 'geen boodschappen' : '', company(p), p.extra_portions ? `${p.extra_portions} extra ${p.extra_portions === 1 ? 'portie' : 'porties'}` : '', p.kind !== 'restjes' ? p.note : ''].filter(Boolean).join(' · '))}
+	{const more = $derived([company(p), p.extra_portions ? `${p.extra_portions} extra ${p.extra_portions === 1 ? 'portie' : 'porties'}` : '', p.kind !== 'restjes' ? p.note : ''].filter(Boolean).join(' · '))}
 	<DishFacts minutes={r?.prep_minutes} diets={diet ? [diet] : []} />{more ? `${r?.prep_minutes || diet ? ' · ' : ''}${more}` : ''}
 {/snippet}
 

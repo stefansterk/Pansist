@@ -109,7 +109,7 @@
 		<div class="field">
 			<label for="pf-pieces">Aantal stuks in de verpakking (mag leeg)</label>
 			<input id="pf-pieces" class="input" type="number" inputmode="numeric" min="2" max="500" step="1" bind:value={f.pieces} placeholder="Bijv. 8 wraps" />
-			<span class="hint">Dan kun je ook in stuks tellen, en een gerecht met "4 wraps" rekent de app zelf om.</span>
+			<span class="hint">Dan rekent de app "4 wraps" in een gerecht zelf om.</span>
 		</div>
 	{/if}
 
@@ -143,7 +143,7 @@
 				<output id="pf-min">{minPacks > 0 ? `${minPacks.toLocaleString('nl-NL', { maximumFractionDigits: 1 })} × ${fmtQty(f.unit ?? 'st', Number(f.pack) || 1)}` : 'Geen minimum'}</output>
 				<button class="pm" type="button" onclick={() => (f.min_qty = (f.min_qty ?? 0) + (Number(f.pack) || 1))} aria-label="Eén verpakking meer">+</button>
 			</div>
-			<span class="hint">Komt het eronder, dan zie je "bijna op" en gaat het vanzelf op de lijst.</span>
+			<span class="hint">Komt het eronder, dan gaat het vanzelf op de lijst.</span>
 		</div>
 		<div class="two">
 			<div class="field">

@@ -50,7 +50,6 @@
 <main class="page stack">
 	<a class="back" href={resolve('/meer')}>‹ Meer</a>
 	<h1>Aanbiedingen</h1>
-	<p class="sub" style="margin: 0">Pansist rekent met deze prijzen tot de einddatum en stelt gerechten met een aanbieding iets eerder voor.</p>
 	{#if auth.member && pantry.loaded}
 		{#if pantry.offers.length}
 			<ul class="card list">

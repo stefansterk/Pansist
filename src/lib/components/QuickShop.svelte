@@ -81,7 +81,7 @@
 </script>
 
 <div class="stack">
-	<p class="sub" style="margin: 0">Alleen wat ontbreekt voor {when}{kitchen.recipe(plan?.recipe_id ?? null) ? ` (${kitchen.recipe(plan!.recipe_id)!.name})` : ''}, bij één winkel.</p>
+	<p class="sub" style="margin: 0">Alleen wat ontbreekt voor {when}{kitchen.recipe(plan?.recipe_id ?? null) ? ` (${kitchen.recipe(plan!.recipe_id)!.name})` : ''}.</p>
 	{#if !all.length}
 		<div class="note">Alles voor deze dag is in huis.</div>
 	{:else}
@@ -97,7 +97,7 @@
 				{@render line(r, got.find((g) => g.id === r.id))}
 			{/each}
 		</ul>
-		<p class="sub" style="margin: 0">Een prijs met ± is geschat met die van een andere winkel. Wat je aanvinkt, gaat meteen in je voorraad.</p>
+		<p class="sub" style="margin: 0">± is geschat met de prijs van een andere winkel.</p>
 	{/if}
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 	<button class="btn primary" onclick={() => onDone(got.length ? `${got.length} ${got.length === 1 ? 'product' : 'producten'} gehaald${store ? ` bij ${store.name}` : ''}` : undefined)}>{got.length ? `Klaar${store ? ` bij ${store.name}` : ''} · ${got.length}` : 'Sluiten'}</button>

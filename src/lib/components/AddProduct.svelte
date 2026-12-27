@@ -88,7 +88,7 @@
 			offBusy = true;
 			try {
 				const text = q.trim();
-				offResults = await searchOffWith(text, marks, ctrl.signal, storeFilter ? 100 : 50);
+				offResults = await searchOffWith(text, marks, ctrl.signal, filterStore?.name ?? null);
 				searched = text;
 				limit = 10;
 			} catch (e) {

@@ -1,4 +1,5 @@
 import { isPublicCode } from './barcode';
+import { narrowQueries, noLang, tagsOf, type Naming } from './offQuery';
 import type { Category, Diet, Unit, Nutrition } from './types';
 import { guessCategory, guessDiet, organicFromLabels, organicFromName } from './categorize';
 import { isGrade, type Grade } from './nutri';
@@ -39,19 +40,9 @@ export const MARKS: { id: Mark; name: string }[] = [
 	{ id: 'lactosevrij', name: 'Lactosevrij' },
 	{ id: 'nutri', name: 'Nutri-Score A of B' }
 ];
-/** Zoekopdracht bij Open Food Facts per filter (Lucene). */
-const MARK_QUERY: Record<Mark, string> = {
-	bio: 'labels_tags:"en:organic"',
-	vega: '(labels_tags:"en:vegetarian" OR ingredients_analysis_tags:"en:vegetarian")',
-	vegan: '(labels_tags:"en:vegan" OR ingredients_analysis_tags:"en:vegan")',
-	glutenvrij: 'labels_tags:"en:no-gluten"',
-	lactosevrij: 'labels_tags:"en:no-lactose"',
-	nutri: '(nutriscore_grade:"a" OR nutriscore_grade:"b")'
-};
-
 function marksOf(r: Raw, category: Category, name: string, organic: boolean): Mark[] {
-	const labels = ((r.labels_tags as string[]) ?? []).map((t) => t.toLowerCase());
-	const analysis = (r.ingredients_analysis_tags as string[]) ?? [];
+	const labels = tagsOf(r, 'labels').map((t) => t.toLowerCase());
+	const analysis = tagsOf(r, 'ingredients_analysis');
 	const n = name.toLowerCase();
 	const no = (t: string) => analysis.includes(`en:non-${t}`);
 	const out: Mark[] = [];
@@ -66,6 +57,8 @@ function marksOf(r: Raw, category: Category, name: string, organic: boolean): Ma
 }
 
 const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product_quantity,product_quantity_unit,image_small_url,image_front_small_url,categories_tags,labels_tags,ingredients_analysis_tags,allergens_tags,traces_tags,nutriments,nutriscore_grade';
+/** De zoekdienst kent deze velden sinds versie 2 zonder _tags; wat hij niet kent, laat hij weg. */
+const SEARCH_FIELDS = `${FIELDS},categories,labels,allergens,traces,ingredients_analysis`;
 
 type Raw = Record<string, unknown>;
 
@@ -110,18 +103,19 @@ function normalize(r: Raw): OffProduct | null {
 	if (!name || !r.code) return null;
 	const brandsRaw = r.brands;
 	const brands = (Array.isArray(brandsRaw) ? brandsRaw : String(brandsRaw ?? '').split(','))
-		.map((b) => String(b).replace(/^[a-z]{2}:/, '').trim())
+		.map((b) => noLang(String(b)))
 		.filter(Boolean);
 	// "albert-heijn" (zo slaat Open Food Facts sommige merken op) → "Albert Heijn"
 	const pretty = (b: string) => (/^[a-z0-9-]+$/.test(b) ? b.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : b);
 	const brand = brands[0] ? pretty(brands[0]) : null;
 	const storesRaw = r.stores;
-	const stores = (Array.isArray(storesRaw) ? storesRaw : String(storesRaw ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
-	const tags = [...((r.categories_tags as string[]) ?? []), ...((r.labels_tags as string[]) ?? []), ...((r.ingredients_analysis_tags as string[]) ?? [])];
+	const stores = (Array.isArray(storesRaw) ? storesRaw : String(storesRaw ?? '').split(',')).map((x) => noLang(String(x).trim())).filter(Boolean);
+	const labels = tagsOf(r, 'labels');
+	const tags = [...tagsOf(r, 'categories'), ...labels, ...tagsOf(r, 'ingredients_analysis')];
 	const category = guessCategory(tags, name);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
-	const organic = organicFromLabels((r.labels_tags as string[]) ?? []) || organicFromName(name);
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic, allergens: allergensFromOff((r.allergens_tags as string[]) ?? []), traces: allergensFromOff((r.traces_tags as string[]) ?? []), nutrition: nutritionOf(r), marks: marksOf(r, category, name, organic) };
+	const organic = organicFromLabels(labels) || organicFromName(name);
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic, allergens: allergensFromOff(tagsOf(r, 'allergens')), traces: allergensFromOff(tagsOf(r, 'traces')), nutrition: nutritionOf(r), marks: marksOf(r, category, name, organic) };
 }
 
 function packOf(r: Raw) {
@@ -129,21 +123,38 @@ function packOf(r: Raw) {
 	return { ...q, pieces: q.unit === 'st' ? null : parsePieces(String(r.quantity ?? '')) };
 }
 
+/** Welke veldnamen de zoekdienst begrijpt; bekend zodra een gerichte zoekopdracht iets opleverde. */
+let naming: Naming | null = null;
+
+/** Gerichte zoekopdrachten. Lukt het niet met de nieuwe veldnamen, dan met de oude; lukt niets, dan is het leeg. */
+async function searchNarrow(q: string, marks: Mark[], store: string | null, signal?: AbortSignal): Promise<OffProduct[]> {
+	for (const n of naming ? [naming] : (['nieuw', 'oud'] as const)) {
+		const all = await Promise.allSettled(narrowQueries(q, marks, store, n).map((x) => searchOff(x, signal, 60)));
+		const hits = all.flatMap((x) => (x.status === 'fulfilled' ? x.value : []));
+		if (!hits.length) continue;
+		// Zonder kenmerken zijn beide namen gelijk en zegt een resultaat er niets over.
+		if (marks.some((m) => m !== 'nutri')) naming = n;
+		return hits;
+	}
+	return [];
+}
+
 /**
- * Zoeken met filters: één keer gericht (alleen producten met het keurmerk) en één keer ruim, want niet elk product
- * heeft een keurmerk ingevuld. Lukt de gerichte zoekopdracht niet, dan blijft de ruime over.
+ * Zoeken met filters: gericht (alleen producten met het keurmerk of van de winkel) en één keer ruim, want niet elk
+ * product heeft dat ingevuld. Lukt het gerichte deel niet, dan blijft het ruime over.
  */
-export async function searchOffWith(q: string, marks: Mark[], signal?: AbortSignal, pageSize = 20): Promise<OffProduct[]> {
-	if (!marks.length) return searchOff(q, signal, pageSize);
-	const plain = q.replace(/[^\p{L}\p{N} ]+/gu, ' ').trim();
-	const [narrow, wide] = await Promise.allSettled([searchOff([plain, ...marks.map((m) => MARK_QUERY[m])].join(' '), signal, 60), searchOff(q, signal, 100)]);
-	if (wide.status === 'rejected' && narrow.status === 'rejected') throw wide.reason;
-	const all = [...(narrow.status === 'fulfilled' ? narrow.value : []), ...(wide.status === 'fulfilled' ? wide.value : [])];
-	return all.filter((o, i) => marks.every((m) => o.marks.includes(m)) && all.findIndex((x) => x.code === o.code) === i);
+export async function searchOffWith(q: string, marks: Mark[], signal?: AbortSignal, store: string | null = null): Promise<OffProduct[]> {
+	if (!marks.length && !store) return searchOff(q, signal, 50);
+	const [narrow, wide] = await Promise.allSettled([searchNarrow(q, marks, store && searchName(store), signal), searchOff(q, signal, 100)]);
+	if (signal?.aborted) throw new DOMException('Afgebroken', 'AbortError');
+	if (wide.status === 'rejected' && (narrow.status === 'rejected' || !narrow.value.length)) throw wide.reason;
+	const seen = new Set<string>();
+	return [...(narrow.status === 'fulfilled' ? narrow.value : []), ...(wide.status === 'fulfilled' ? wide.value : [])]
+		.filter((o) => marks.every((m) => o.marks.includes(m)) && !seen.has(o.code) && !!seen.add(o.code));
 }
 
 export async function searchOff(q: string, signal?: AbortSignal, pageSize = 20): Promise<OffProduct[]> {
-	const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=nl&page_size=${pageSize}&fields=${FIELDS}`;
+	const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&langs=nl&page_size=${pageSize}&fields=${SEARCH_FIELDS}`;
 	const res = await fetch(url, { signal });
 	if (!res.ok) throw new Error('Open Food Facts is even niet bereikbaar.');
 	const data = (await res.json()) as { hits?: Raw[] };
@@ -218,7 +229,13 @@ const ALIASES: Record<string, string[]> = {
 
 function aliasesFor(storeName: string): string[] {
 	const s = slug(storeName);
-	return ALIASES[s] ?? [s];
+	return ALIASES[s === 'ah' ? 'albert-heijn' : s] ?? [s];
+}
+
+/** De naam waaronder de winkel het vaakst voorkomt: "AH" zoeken we als "albert heijn". */
+function searchName(storeName: string): string {
+	const s = slug(storeName);
+	return (s === 'ah' ? 'albert-heijn' : s).replace(/-/g, ' ');
 }
 
 /** Verkoopt deze winkel het product volgens Open Food Facts (winkelveld, of het huismerk)? */

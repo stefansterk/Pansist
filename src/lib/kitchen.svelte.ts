@@ -10,6 +10,7 @@ import { onDeleted, without } from './live';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
+import { gapOf, nearest, rank, type Gap } from './repeat';
 import { addDaysISO, daysUntil } from './format';
 import { allergyHits, counted } from './allergens';
 
@@ -557,11 +558,10 @@ class Kitchen {
 		let s = 0;
 		const prefs = this.prefs;
 		const allPlans: Planned[] = [...this.dinners(), ...extraPlanned];
-		// Niet te vaak hetzelfde
-		const near = allPlans.filter((p) => p.recipe_id === r.id && Math.abs(daysUntil(p.date) - daysUntil(date)) < prefs.no_repeat_days);
-		if (near.length) s -= 20;
-		const last = allPlans.filter((p) => p.recipe_id === r.id && p.date < date).map((p) => p.date).sort().pop();
-		if (!last) { s += 2; } else if (daysUntil(date) - daysUntil(last) > 21) { s += 3; reasons.push('lang niet gegeten'); }
+		// Hoe lang geleden; de grens "niet herhalen binnen" zelf zit in rank()
+		const gap = this.gapFor(r.id, date, extraPlanned);
+		if (gap.ago === null) s += 2;
+		else if (gap.ago > 21) s += 3;
 		if (r.favorite) { s += 4; reasons.push('favoriet'); }
 		if (r.rating) s += r.rating - 3;
 		const bad = this.conflicts(r.id, choices);
@@ -615,15 +615,25 @@ class Kitchen {
 		if (prefs.quick_weekdays && wd >= 1 && wd <= 4 && r.prep_minutes) {
 			if (r.prep_minutes <= 30) { s += 2; reasons.push('snel klaar'); } else if (r.prep_minutes > 45) s -= 2;
 		}
-		return { score: s, reasons, choices };
+		return { score: s, reasons, choices, gap, blocked: bad.allergy.length + bad.avoid.length > 0 };
 	}
 
-	suggestions(date: string, extraPlanned: Planned[] = [], limit = 3) {
-		return this.recipes
-			.filter((r) => (r.meal_type ?? 'diner') === 'diner')
-			.map((r) => ({ r, ...this.score(r, date, extraPlanned) }))
-			.sort((a, b) => b.score - a.score || a.r.name.localeCompare(b.r.name))
-			.slice(0, limit);
+	/** Afstand tot de vorige en de volgende keer dat dit gerecht op tafel staat. */
+	gapFor(rid: string, date: string, extraPlanned: Planned[] = []): Gap {
+		return gapOf([...this.dinners(), ...extraPlanned].filter((p) => p.recipe_id === rid).map((p) => p.date), date);
+	}
+	/** Korter geleden dan het huishouden wil. */
+	tooSoon(g: Gap) {
+		return nearest(g) < this.prefs.no_repeat_days;
+	}
+
+	/** Voorstellen voor het avondeten, beste eerst. fits: extra eis, bijvoorbeeld alleen plantaardig. */
+	suggestions(date: string, extraPlanned: Planned[] = [], { limit = 3, min = 1, all = false, fits = () => true }: { limit?: number; min?: number; all?: boolean; fits?: (r: Recipe) => boolean } = {}) {
+		const list = this.recipes
+			.filter((r) => (r.meal_type ?? 'diner') === 'diner' && fits(r))
+			.sort((a, b) => a.name.localeCompare(b.name))
+			.map((r) => ({ r, ...this.score(r, date, extraPlanned), used: extraPlanned.some((e) => e.recipe_id === r.id) }));
+		return rank(list, this.prefs.no_repeat_days, { min, all }).slice(0, limit);
 	}
 
 	/** Restjes uit de koelkast op lege dagen, voordat ze over datum gaan. */
@@ -635,13 +645,14 @@ class Kitchen {
 		}
 		return out;
 	}
-	/** Voorstellen voor alle lege dagen, zonder dubbele gerechten. */
+	/** Voorstellen voor alle lege dagen, liefst zonder dubbele gerechten. */
 	fillWeek(dates: string[]) {
 		const extra: Planned[] = [];
 		const out: { date: string; recipe_id: string; reasons: string[]; choices: Choices }[] = [];
 		for (const d of dates) {
 			if (this.plan(d) || d < todayISO()) continue;
-			const best = this.suggestions(d, extra, 8).find((x) => !extra.some((e) => e.recipe_id === x.r.id) && x.score > -10);
+			// Minstens drie dagen ertussen, ook als er weinig gerechten zijn.
+			const best = this.suggestions(d, extra, { limit: 1, min: 3 })[0];
 			if (!best) continue;
 			extra.push({ date: d, recipe_id: best.r.id, choices: best.choices });
 			out.push({ date: d, recipe_id: best.r.id, reasons: best.reasons, choices: best.choices });

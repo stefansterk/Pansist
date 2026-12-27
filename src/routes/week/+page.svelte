@@ -22,6 +22,7 @@
 	import FillWeek from '#lib/components/FillWeek.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
+	import Ago from '#lib/components/Ago.svelte';
 	import QuickShop from '#lib/components/QuickShop.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
 
@@ -108,14 +109,11 @@
 	const earlier = $derived(now > 0 ? rows.slice(0, now) : []);
 	const today = $derived(now >= 0 ? rows[now] : undefined);
 	const later = $derived(now >= 0 ? rows.slice(now + 1) : rows);
-	/** Drie voorstellen voor een lege dag, zonder gerechten die eerder die week al staan. */
-	function suggest(d: string): Sugg[] {
-		const used = rows.filter((x) => x.d < d && x.p?.recipe_id).map((x) => ({ date: x.d, recipe_id: x.p!.recipe_id!, choices: x.p!.choices }));
-		return kitchen.suggestions(d, used, 12)
-			.filter((x) => x.score > -10 && !used.some((u) => u.recipe_id === x.r.id))
-			.slice(0, 3)
-			.map((x) => ({ ...x, stock: fromStock(x.r, x.choices), cost: kitchen.costPerPortion(x.r.id, x.choices), variant: kitchen.variantOf(x.r.id, x.choices), diet: kitchen.dietOf(x.r, x.choices) }));
-	}
+	/** Drie voorstellen voor een lege dag. */
+	const suggest = (d: string): Sugg[] =>
+		kitchen.suggestions(d).map((x) => ({ ...x, stock: fromStock(x.r, x.choices), cost: kitchen.costPerPortion(x.r.id, x.choices), variant: kitchen.variantOf(x.r.id, x.choices), diet: kitchen.dietOf(x.r, x.choices) }));
+	/** Staat het gerecht kort erna alweer gepland? */
+	const also = (g: Sugg['gap']) => (g.nextDate && g.next! < kitchen.prefs.no_repeat_days ? ` · ook op ${weekday(g.nextDate)}` : '');
 	const why = (x: Sugg) => {
 		return x.reasons.length ? x.reasons[0] : x.stock.length ? `uit voorraad: ${x.stock.slice(0, 2).join(', ')}` : '';
 	};
@@ -438,7 +436,7 @@
 		{#each suggest(d) as x (x.r.id)}
 			<button class="sugg" onclick={() => planSuggestion(d, x)} disabled={busy === `s-${d}`}>
 				<span class="sname"><span>{x.r.name}{x.variant ? ` · ${x.variant}` : ''}</span>{#if x.cost}<span class="sprice">{x.cost.complete ? '' : '± '}{fmtEuro(x.cost.cost * kitchen.portions({ eaters: null, guests: 0 }))}</span>{/if}</span>
-				<span class="smeta">{x.r.prep_minutes ? `${x.r.prep_minutes} min` : ''}{#if x.diet}{x.r.prep_minutes ? ' · ' : ''}<span class={{ good: x.diet === 'vegan' || x.diet === 'vega' }}>{dietName(x.diet)}</span>{/if}{why(x) ? `${x.r.prep_minutes || x.diet ? ' · ' : ''}${why(x)}` : ''}</span>
+				<span class="smeta">{x.r.prep_minutes ? `${x.r.prep_minutes} min` : ''}{#if x.diet}{x.r.prep_minutes ? ' · ' : ''}<span class={{ good: x.diet === 'vegan' || x.diet === 'vega' }}>{dietName(x.diet)}</span>{/if}{#if x.gap.ago !== null}{x.r.prep_minutes || x.diet ? ' · ' : ''}<Ago days={x.gap.ago} soon={x.gap.ago < kitchen.prefs.no_repeat_days} />{/if}{also(x.gap)}{why(x) ? `${x.r.prep_minutes || x.diet || x.gap.ago !== null ? ' · ' : ''}${why(x)}` : ''}</span>
 			</button>
 		{/each}
 		<button class="other" onclick={() => openDay(d)}>Iets anders, restjes of uit eten</button>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
+	import Ago from './Ago.svelte';
 	import { dietName } from '#lib/types.js';
 
 	let { dates, onDone }: { dates: string[]; onDone: () => void } = $props();
@@ -11,6 +12,9 @@
 	let restKeep = $state(rest.map(() => true));
 	// svelte-ignore state_referenced_locally
 	let proposals = $state(kitchen.fillWeek(dates.filter((d) => !rest.some((x) => x.date === d))).map((p) => ({ ...p, keep: true })));
+	/** Hoe lang het geleden is, ook als het gerecht hierboven al eens voorgesteld wordt. */
+	const gap = (i: number) => kitchen.gapFor(proposals[i].recipe_id, proposals[i].date, proposals.filter((_, j) => j !== i).map((p) => ({ date: p.date, recipe_id: p.recipe_id, choices: p.choices })));
+	const repeats = $derived(proposals.some((_, i) => kitchen.tooSoon(gap(i))));
 	const total = $derived(proposals.filter((p) => p.keep).length + restKeep.filter(Boolean).length);
 	// svelte-ignore state_referenced_locally
 	const skipped = dates.filter((d) => d >= new Date().toISOString().slice(0, 10) && !kitchen.plan(d)).length - proposals.length - rest.length;
@@ -22,7 +26,7 @@
 	function swap(i: number) {
 		const others = proposals.filter((_, j) => j !== i).map((p) => ({ date: p.date, recipe_id: p.recipe_id, choices: p.choices }));
 		const current = proposals[i];
-		const options = kitchen.suggestions(current.date, others, 12).filter((x) => !others.some((o) => o.recipe_id === x.r.id));
+		const options = kitchen.suggestions(current.date, others, { limit: 12, all: true });
 		const idx = options.findIndex((x) => x.r.id === current.recipe_id);
 		const next = options[(idx + 1) % options.length];
 		if (next) proposals[i] = { ...current, recipe_id: next.r.id, reasons: next.reasons, choices: next.choices, keep: true };
@@ -50,13 +54,21 @@
 	}
 </script>
 
+{#snippet facts(p: (typeof proposals)[number], i: number)}
+	{const r = $derived(kitchen.recipe(p.recipe_id))}
+	{const ago = $derived(gap(i).ago)}
+	{const first = $derived([r?.prep_minutes ? `${r.prep_minutes} min` : '', r ? dietName(kitchen.dietOf(r, p.choices)) : ''].filter(Boolean).join(' · '))}
+	{first}{#if ago !== null}{first ? ' · ' : ''}<Ago days={ago} soon={ago < kitchen.prefs.no_repeat_days} />{/if}{p.reasons.length ? ` · ${p.reasons.slice(0, 2).join(' · ')}` : ''}
+{/snippet}
+
 <div class="stack">
 	{#if proposals.length + rest.length === 0}
 		<p style="margin: 0">{kitchen.recipes.length < 2 ? 'Voeg eerst een paar gerechten toe, dan kan Pansist voorstellen doen.' : 'Alle dagen zijn al gepland.'}</p>
 		<button class="btn" onclick={onDone}>Sluiten</button>
 	{:else}
 		<p class="sub" style="margin: 0">Voorstellen voor de lege dagen. Pansist let op wat je lang niet hebt gegeten, wat over datum gaat, wat in huis is en je vega-doel ({kitchen.prefs.veg_target} per week). Al geplande dagen blijven zoals ze zijn.</p>
-		{#if skipped > 0}<div class="note">Voor {skipped === 1 ? 'één dag' : `${skipped} dagen`} is er geen gerecht dat je niet al binnen {kitchen.prefs.no_repeat_days} dagen eet. Voeg meer gerechten toe of plan die zelf.</div>{/if}
+		{#if skipped > 0}<div class="note">Voor {skipped === 1 ? 'één dag' : `${skipped} dagen`} zijn er te weinig verschillende gerechten. Voeg er een paar toe of plan die zelf.</div>{/if}
+		{#if repeats}<div class="note">Er zijn te weinig gerechten om {kitchen.prefs.no_repeat_days} dagen niets te herhalen. Bij het klokje zie je hoeveel dagen ertussen zitten.</div>{/if}
 		<ul class="list">
 			{#each rest as { date, l }, i (l.id)}
 				<li class={{ off: !restKeep[i] }}>
@@ -70,7 +82,7 @@
 					<div class="txt">
 						<span class="day">{label(p.date)}</span>
 						<span class="name">{kitchen.recipe(p.recipe_id)?.name}{kitchen.variantOf(p.recipe_id, p.choices) ? ` · ${kitchen.variantOf(p.recipe_id, p.choices)}` : ''}</span>
-						<span class="why">{[kitchen.recipe(p.recipe_id) ? dietName(kitchen.dietOf(kitchen.recipe(p.recipe_id)!, p.choices)) : '', ...p.reasons].filter(Boolean).join(' · ')}</span>
+						<span class="why">{@render facts(p, i)}</span>
 					</div>
 					<button class="btn link" onclick={() => swap(i)}>Ander</button>
 				</li>

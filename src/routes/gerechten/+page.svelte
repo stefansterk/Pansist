@@ -10,11 +10,12 @@
 	import { isConfigured } from '#lib/supabase.js';
 	import { dietName, MEAL_TYPES, type Diet, type MealType, type Recipe } from '#lib/types.js';
 	import Empty from '#lib/components/Empty.svelte';
-	import { fmtDate, fmtEuro } from '#lib/format.js';
+	import { daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
+	import Ago from '#lib/components/Ago.svelte';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
 
@@ -139,7 +140,7 @@
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
 							{#if cost}<span>{cost.complete ? '' : '± '}{r.meal_type === 'bakken' ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}</span>{/if}
 							{#if kitchen.isWholegrain(r.id)}<span>volkoren</span>{:else if kitchen.canWholegrain(r.id)}<span>kan volkoren</span>{/if}
-							<span>{last ? `laatst ${fmtDate(last)}` : 'nog nooit'}</span>
+							{#if last}<Ago days={-daysUntil(last)} title={last === todayISO() ? 'vandaag gegeten' : `laatst gegeten op ${fmtDate(last)}`} />{:else}<span>nog nooit</span>{/if}
 						</span>
 					</button>
 					<div class="act">

@@ -56,7 +56,7 @@
 		</div>
 	</div>
 	<div class="row">
-		<div><div class="lbl">Niet herhalen binnen</div><div class="sub" style="margin: 0">Hetzelfde gerecht niet vaker voorstellen</div></div>
+		<div><div class="lbl">Niet herhalen binnen</div><div class="sub" style="margin: 0">Daarna mag een gerecht weer in de voorstellen. Eerder alleen als er niets anders is</div></div>
 		<div class="step">
 			<button class="btn" onclick={() => set({ no_repeat_days: Math.max(0, p.no_repeat_days - 1) })} disabled={busy} aria-label="Eén dag minder">−</button>
 			<output>{p.no_repeat_days} d</output>

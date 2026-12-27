@@ -1,10 +1,11 @@
 import type { Base, Protein } from './variety';
+import type { DishGroup } from './dishGroups';
 import type { Allergen } from './allergens';
 export type Unit = 'st' | 'g' | 'ml';
 export type Diet = 'vegan' | 'vega' | 'vis' | 'vlees';
 export type Category =
-	| 'groente' | 'brood' | 'vlees' | 'zuivel' | 'droog' | 'conserven'
-	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'overig';
+	| 'groente' | 'brood' | 'beleg' | 'vlees' | 'zuivel' | 'droog' | 'kruiden' | 'conserven' | 'sauzen'
+	| 'diepvries' | 'drinken' | 'snoep' | 'huishouden' | 'verzorging' | 'overig';
 
 export type Store = { id: string; household_id: string; name: string; kind: 'winkel' | 'bezorg'; color: string | null; color2?: string | null; sort: number; delivery_days?: number[]; order_cutoff_hours?: number; min_order?: number | null; /** Afdeling → plek van 0 (vooraan) tot 1; vast = 1 als iemand de volgorde zelf heeft gezet. */ route?: Record<string, number>; bio_discount?: number; chosen_delivery?: string | null; /** Wie de volgende boodschappen bij deze winkel haalt. */ shoppers?: string[]; /** Afdelingen die een bezorgwinkel levert; leeg = alles. */ delivers?: Category[] | null; delivery_plan?: DeliveryPlan | null };
 /** Geplande bezorging: welke producten van andere winkels mee mogen, en welke je liever zelf haalt. */
@@ -55,14 +56,18 @@ export type Batch = { id: string; household_id: string; product_id: string; qty:
 export const CATEGORIES: { id: Category; name: string; shelf: number | null }[] = [
 	{ id: 'groente', name: 'Groente & fruit', shelf: 5 },
 	{ id: 'brood', name: 'Brood', shelf: 4 },
+	{ id: 'beleg', name: 'Broodbeleg', shelf: null },
 	{ id: 'vlees', name: 'Vlees, vis & vega', shelf: 3 },
 	{ id: 'zuivel', name: 'Zuivel & eieren', shelf: 7 },
-	{ id: 'droog', name: 'Droge waren', shelf: null },
-	{ id: 'conserven', name: 'Conserven, olie & sauzen', shelf: null },
+	{ id: 'droog', name: 'Pasta, rijst & droge waren', shelf: null },
+	{ id: 'kruiden', name: 'Kruiden & bakken', shelf: null },
+	{ id: 'conserven', name: 'Conserven & soep', shelf: null },
+	{ id: 'sauzen', name: 'Olie & sauzen', shelf: null },
 	{ id: 'diepvries', name: 'Diepvries', shelf: null },
 	{ id: 'drinken', name: 'Drinken', shelf: null },
 	{ id: 'snoep', name: 'Snoep & snacks', shelf: null },
 	{ id: 'huishouden', name: 'Huishouden', shelf: null },
+	{ id: 'verzorging', name: 'Verzorging', shelf: null },
 	{ id: 'overig', name: 'Overig', shelf: null }
 ];
 
@@ -78,6 +83,11 @@ export const UNITS: { id: Unit; name: string; short: string }[] = [
 	{ id: 'g', name: 'Gram', short: 'g' },
 	{ id: 'ml', name: 'Milliliter', short: 'ml' }
 ];
+
+/** Geen eten: dus zonder allergenen, voedingswaarden of dieet, en niet voor Open Food Facts. */
+export const isFood = (c: Category | undefined) => c !== 'huishouden' && c !== 'verzorging';
+/** Waar een later toegevoegde soort van is afgesplitst: zo houdt een geleerde looproute zijn plek. */
+export const SPLIT_FROM: Partial<Record<Category, Category>> = { beleg: 'conserven', sauzen: 'conserven', kruiden: 'droog', verzorging: 'huishouden' };
 
 export const catName = (c: Category) => CATEGORIES.find((x) => x.id === c)?.name ?? 'Overig';
 
@@ -98,15 +108,24 @@ export type Recipe = {
 	/** Voor afwisseling; leeg = automatisch bepaald. */
 	base?: Base | null;
 	protein?: Protein | null;
+	/** Soep, ovengerecht enzovoort; null = automatisch uit de naam, leeg = bewust geen. */
+	groups?: DishGroup[] | null;
 	/** Wat het recept oplevert, zoals 1 taart. */
 	yield_label?: string | null;
 	/** Verwijderd via de eigen AI: niet in lijsten, wel nog bij de eetgeschiedenis. */
 	archived_at?: string | null;
 };
 
-export type MealType = 'diner' | 'lunch' | 'ontbijt' | 'bakken' | 'overig';
+export type MealType = 'diner' | Course | 'lunch' | 'ontbijt' | 'bakken' | 'overig';
+/** Gangen horen bij het avondeten van die dag en verhuizen mee. */
+export type Course = 'voorgerecht' | 'bijgerecht' | 'toetje';
+export const COURSES: Course[] = ['voorgerecht', 'bijgerecht', 'toetje'];
+export const isCourse = (m: string | null | undefined): m is Course => COURSES.includes(m as Course);
 export const MEAL_TYPES: { id: MealType; name: string }[] = [
 	{ id: 'diner', name: 'Avondeten' },
+	{ id: 'voorgerecht', name: 'Voorgerecht' },
+	{ id: 'bijgerecht', name: 'Bijgerecht' },
+	{ id: 'toetje', name: 'Toetje' },
 	{ id: 'lunch', name: 'Lunch' },
 	{ id: 'ontbijt', name: 'Ontbijt' },
 	{ id: 'bakken', name: 'Bakken' },
@@ -129,7 +148,7 @@ export type Ingredient = {
 /** Gekozen variant: keuzegroep → naam van het ingrediënt. */
 export type Choices = Record<string, string>;
 
-export type Meal = 'ontbijt' | 'lunch' | 'diner' | 'bakken' | 'overig';
+export type Meal = MealType;
 /** Wat er bij het koken van de voorraad af ging, om het terug te kunnen zetten. */
 export type Used = { product_id: string; qty: number; expires_on: string | null };
 export type MealKind = 'recept' | 'restjes' | 'uit' | 'geen';

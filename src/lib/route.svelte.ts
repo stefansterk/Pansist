@@ -1,4 +1,4 @@
-import { CATEGORIES, type Category } from './types';
+import { CATEGORIES, SPLIT_FROM, type Category } from './types';
 import { pantry } from './pantry.svelte';
 import { auth } from './auth.svelte';
 
@@ -45,7 +45,10 @@ class Routes {
 	/** Positie van een afdeling in een winkel: geleerd, of anders de standaardvolgorde. */
 	pos(storeId: string | null | undefined, c: Category): number {
 		const r = storeId ? pantry.store(storeId)?.route : undefined;
-		return r && typeof r[c] === 'number' ? r[c] : defaultPos(c);
+		if (r && typeof r[c] === 'number') return r[c];
+		// Een soort van na de splitsing: vlak na de soort waar hij vandaan komt.
+		const from = SPLIT_FROM[c];
+		return r && from && typeof r[from] === 'number' ? r[from] + 0.001 : defaultPos(c);
 	}
 
 	learned(storeId: string | null | undefined): boolean {

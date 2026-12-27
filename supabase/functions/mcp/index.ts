@@ -9,7 +9,7 @@ const PUBLIC_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "sb_publishable_EefIj3f3
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const str = (description: string) => ({ type: "string", description });
-const SOORTEN = ["diner", "lunch", "ontbijt", "bakken", "overig"];
+const SOORTEN = ["diner", "voorgerecht", "bijgerecht", "toetje", "lunch", "ontbijt", "bakken", "overig"];
 const INGREDIENTEN = {
   type: "array",
   maxItems: 60,
@@ -91,13 +91,13 @@ const TOOLS = [
   },
   {
     name: "week_plannen",
-    description: "Eten op een dag zetten: standaard het avondeten, met 'maaltijd' ook ontbijt, lunch, bakken of overig (die komen erbij en vervangen niets). Vraag de gebruiker eerst of het voorstel goed is. Een dag die al gepland is wordt alleen vervangen met overschrijven=true.",
+    description: "Eten op een dag zetten: standaard het avondeten, met 'maaltijd' ook voorgerecht, bijgerecht, toetje, ontbijt, lunch, bakken of overig (die komen erbij en vervangen niets). Vraag de gebruiker eerst of het voorstel goed is. Een dag die al gepland is wordt alleen vervangen met overschrijven=true.",
     inputSchema: {
       type: "object",
       properties: {
         datum: str("JJJJ-MM-DD"),
         gerecht_id: str("Id uit gerechten_zoeken (bij soort recept)"),
-        maaltijd: { type: "string", enum: ["diner", "ontbijt", "lunch", "bakken", "overig"], description: "Standaard diner" },
+        maaltijd: { type: "string", enum: SOORTEN, description: "Standaard diner. Voorgerecht, bijgerecht en toetje horen bij het avondeten van die dag" },
         soort: { type: "string", enum: ["recept", "restjes", "uit", "geen"], description: "Standaard recept" },
         varianten: { type: "object", additionalProperties: { type: "string" }, description: "Bij gerechten met alternatieven: per keuzegroep de naam van het gekozen ingrediënt, bijv. {\"eiwit\": \"tofu\"}. Zie gerecht_bekijken" },
         notitie: str("Optioneel"),

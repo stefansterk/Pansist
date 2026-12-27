@@ -8,7 +8,7 @@ import { inProductUnit } from './ingredients';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
 import { readSnapshot, saveSnapshot } from './snapshot';
-import { type Choices, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
+import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
@@ -21,8 +21,8 @@ export type DayCheck = { date: string; missing: { product_id: string; short: num
 
 /** Gerechten, ingrediënten, planning en leden van het huishouden, live bijgewerkt. */
 /** Volgorde op een dag. */
-export const MEALS: Meal[] = ['ontbijt', 'lunch', 'diner', 'bakken', 'overig'];
-export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', bakken: 'Bakken', overig: 'Overig' };
+export const MEALS: Meal[] = ['ontbijt', 'lunch', 'voorgerecht', 'diner', 'bijgerecht', 'toetje', 'bakken', 'overig'];
+export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', voorgerecht: 'Voorgerecht', bijgerecht: 'Bijgerecht', toetje: 'Toetje', bakken: 'Bakken', overig: 'Overig' };
 /** Alles naast het avondeten; daarvan kunnen er meer op een dag. */
 export const EXTRAS: Meal[] = ['ontbijt', 'lunch', 'bakken', 'overig'];
 
@@ -328,9 +328,26 @@ class Kitchen {
 	plan(date: string, meal: MealPlan['meal'] = 'diner') {
 		return this.plans.find((p) => p.date === date && p.meal === meal);
 	}
+	private beside(date: string, courses: boolean): MealPlan[] {
+		return this.plans.filter((p) => p.date === date && p.meal !== 'diner' && isCourse(p.meal) === courses).sort((a, b) => MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal) || a.id.localeCompare(b.id));
+	}
 	/** Ontbijt, lunch, gebak en overig op een dag. */
 	extras(date: string): MealPlan[] {
-		return this.plans.filter((p) => p.date === date && p.meal !== 'diner').sort((a, b) => MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal) || a.id.localeCompare(b.id));
+		return this.beside(date, false);
+	}
+	/** Voorgerecht, bijgerecht en toetje bij het avondeten van een dag. */
+	courses(date: string): MealPlan[] {
+		return this.beside(date, true);
+	}
+	/** Nog te maken gangen; die gaan mee als het avondeten verhuist of gekookt is. */
+	openCourses(date: string): MealPlan[] {
+		return this.courses(date).filter((p) => !p.cooked_at && !p.skipped);
+	}
+	/** Het avondeten waar een gang bij hoort: dan eten dezelfde mensen mee. Zonder avondeten thuis geldt wat bij de gang zelf staat. */
+	dinnerOf(p: { meal?: Meal; date?: string }): MealPlan | undefined {
+		if (!p.date || !isCourse(p.meal)) return undefined;
+		const d = this.plan(p.date);
+		return d && !d.skipped && (d.kind === 'recept' || d.kind === 'restjes') ? d : undefined;
 	}
 	/** Wat een recept per keer oplevert: "taart", "12 koekjes" of gewoon "keer". */
 	unitOf(r: Recipe | undefined): string {
@@ -383,15 +400,15 @@ class Kitchen {
 		const i = this.people.findIndex((m) => m.id === id);
 		return MEMBER_COLORS[Math.max(0, i) % MEMBER_COLORS.length];
 	}
-	eatersOf(p: Pick<MealPlan, 'eaters'>) {
-		return p.eaters ?? this.members.map((m) => m.id);
+	eatersOf(p: Pick<MealPlan, 'eaters'> & { meal?: Meal; date?: string }) {
+		return (this.dinnerOf(p) ?? p).eaters ?? this.members.map((m) => m.id);
 	}
-	portions(p: Pick<MealPlan, 'eaters' | 'guests'> & { servings?: number | null }) {
+	portions(p: Pick<MealPlan, 'eaters' | 'guests'> & { servings?: number | null; meal?: Meal; date?: string }) {
 		if (p.servings) return p.servings;
-		return Math.max(1, this.eatersOf(p).length + (p.guests ?? 0));
+		return Math.max(1, this.eatersOf(p).length + ((this.dinnerOf(p) ?? p).guests ?? 0));
 	}
 	/** Hoeveel porties er gekookt worden: wie mee-eet plus wat je bewust extra maakt. */
-	cookPortions(p: Pick<MealPlan, 'eaters' | 'guests' | 'extra_portions'> & { servings?: number | null }) {
+	cookPortions(p: Pick<MealPlan, 'eaters' | 'guests' | 'extra_portions'> & { servings?: number | null; meal?: Meal; date?: string }) {
 		return this.portions(p) + (p.extra_portions ?? 0);
 	}
 	/** Benodigde hoeveelheden per product voor een gerecht en aantal porties. */
@@ -904,7 +921,8 @@ class Kitchen {
 		const today = todayISO();
 		return this.plans
 			.filter((p) => p.date < today && p.date >= addDaysISO(today, -3) && !p.cooked_at && !p.skipped && ((p.kind === 'recept' && p.recipe_id) || (p.kind === 'restjes' && p.leftover_id)))
-			.sort((a, b) => b.date.localeCompare(a.date) || MEALS.indexOf(b.meal) - MEALS.indexOf(a.meal));
+			// Eerst het avondeten: daar kruis je de gangen gelijk bij aan.
+			.sort((a, b) => b.date.localeCompare(a.date) || Number(b.meal === 'diner') - Number(a.meal === 'diner') || MEALS.indexOf(b.meal) - MEALS.indexOf(a.meal));
 	}
 	async skip(p: MealPlan) {
 		await this.savePlan({ ...p, skipped: true });
@@ -917,11 +935,18 @@ class Kitchen {
 		const p = this.plan(date);
 		return date >= todayISO() && !p?.cooked_at && !p?.skipped;
 	}
-	/** Wisselt twee dagen; is de andere dag leeg, dan verhuist het gerecht. */
-	swapMoves(from: string, to: string): Record<string, string> {
+	/** Wisselt het avondeten van twee dagen, met de gangen erbij; is de andere dag leeg, dan verhuist het. along = wat er van deze dag meegaat. */
+	swapMoves(from: string, to: string, along?: string[]): Record<string, string> {
 		const a = this.plan(from);
 		const b = this.plan(to);
-		return { ...(a ? { [a.id]: to } : {}), ...(b ? { [b.id]: from } : {}) };
+		const own = a && along ? { [a.id]: to, ...Object.fromEntries(along.map((id) => [id, to])) } : this.withCourses(a ? { [a.id]: to } : {});
+		return { ...own, ...this.withCourses(b ? { [b.id]: from } : {}) };
+	}
+	/** Gangen verhuizen mee met hun avondeten; lunch, ontbijt en bakken blijven staan. */
+	private withCourses(moves: Record<string, string>): Record<string, string> {
+		const out = { ...moves };
+		for (const [id, to] of Object.entries(moves)) for (const c of this.openCourses(this.plans.find((p) => p.id === id)!.date)) out[c.id] = to;
+		return out;
 	}
 	/** Voegt in voor een dag: de dagen ertussen schuiven een plek op. before = null betekent helemaal achteraan. */
 	insertMoves(from: string, before: string | null, dates: string[]): Record<string, string> {
@@ -936,7 +961,7 @@ class Kitchen {
 		list.splice(j, 0, item);
 		const out: Record<string, string> = {};
 		list.forEach((id, n) => { if (id && this.plans.find((p) => p.id === id)?.date !== days[n]) out[id] = days[n]; });
-		return out;
+		return this.withCourses(out);
 	}
 	/** Voert de verplaatsing in één keer uit. Geeft terug hoe het weer ongedaan kan. */
 	async move(moves: Record<string, string>): Promise<Record<string, string>> {

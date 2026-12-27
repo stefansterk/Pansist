@@ -8,6 +8,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
+	import { DISH_GROUPS, groupsOf, type DishGroup } from '#lib/dishGroups.js';
 	import { MEAL_TYPES, type Diet, type MealType, type Recipe } from '#lib/types.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import { daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
@@ -32,7 +33,12 @@
 	let q = $state('');
 	let diet = $state<Diet | 'alle'>('alle');
 	let type = $state<MealType | 'alle'>('alle');
+	let group = $state<DishGroup | null>(null);
 	const nOf = (t: MealType) => kitchen.recipes.filter((r) => (r.meal_type ?? 'diner') === t).length;
+	const inType = $derived(kitchen.recipes.filter((r) => type === 'alle' || (r.meal_type ?? 'diner') === type));
+	/** Alleen groepen waar ook iets in zit. */
+	const groups = $derived(DISH_GROUPS.map((g) => ({ ...g, n: inType.filter((r) => groupsOf(r).includes(g.id)).length })).filter((g) => g.n));
+	const inGroup = $derived(groups.some((g) => g.id === group) ? group : null);
 	const typeName = $derived(MEAL_TYPES.find((t) => t.id === type)?.name.toLowerCase() ?? '');
 	/** Nieuw gerecht; staat er een soort aan, dan is die alvast ingevuld. */
 	const blank = () => ({ name: '', ...(type === 'alle' ? {} : { meal_type: type }) });
@@ -57,7 +63,7 @@
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const list = $derived(
 		kitchen.recipes
-			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietsOf(r).includes(diet as Diet)) && (type === 'alle' || (r.meal_type ?? 'diner') === type))
+			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietsOf(r).includes(diet as Diet)) && (type === 'alle' || (r.meal_type ?? 'diner') === type) && (!inGroup || groupsOf(r).includes(inGroup)))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name, 'nl'))
 			.map((r) => ({ r, ds: kitchen.dietsOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id), last: kitchen.lastCooked(r.id) }))
 	);
@@ -124,6 +130,11 @@
 			<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alle soorten</button>
 			{#each MEAL_TYPES as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name}{nOf(t.id) ? ` (${nOf(t.id)})` : ''}</button>{/each}
 		</div>
+		{#if groups.length}
+			<div class="chips" role="group" aria-label="Groep">
+				{#each groups as g (g.id)}<button class={{ on: inGroup === g.id }} aria-pressed={inGroup === g.id} onclick={() => (group = inGroup === g.id ? null : g.id)}>{g.name} ({g.n})</button>{/each}
+			</div>
+		{/if}
 		<div class="chips" role="group" aria-label="Dieet">
 			{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
 				<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{#if id === 'alle'}{label}{:else}<DietMark diet={id as Diet} plain />{/if}</button>

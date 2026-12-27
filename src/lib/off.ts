@@ -1,6 +1,6 @@
 import { isPublicCode } from './barcode';
 import { narrowQueries, noLang, tagsOf, type Naming } from './offQuery';
-import type { Category, Diet, Unit, Nutrition } from './types';
+import { isFood, type Category, type Diet, type Unit, type Nutrition } from './types';
 import { guessCategory, guessDiet, organicFromLabels, organicFromName } from './categorize';
 import { isGrade, type Grade } from './nutri';
 import { allergensFromOff, splitOffTags, type Allergen } from './allergens';
@@ -177,13 +177,14 @@ const OFF_CATEGORY: Partial<Record<Category, string>> = {
 	zuivel: 'en:dairies',
 	droog: 'en:cereals-and-potatoes',
 	conserven: 'en:canned-foods',
+	sauzen: 'en:sauces',
 	diepvries: 'en:frozen-foods',
 	drinken: 'en:beverages',
 	snoep: 'en:snacks'
 };
 
 /** Huishoudartikelen horen niet in Open Food Facts (dat is alleen voor voedsel), en codes van een winkel zelf ook niet. */
-export const canContribute = (p: { barcode?: string | null; category?: Category }) => isPublicCode(p.barcode) && p.category !== 'huishouden';
+export const canContribute = (p: { barcode?: string | null; category?: Category }) => isPublicCode(p.barcode) && isFood(p.category);
 
 /** Een onbekend product delen met Open Food Facts, via de functie van Pansist. */
 export async function contributeToOff(

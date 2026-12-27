@@ -6,7 +6,7 @@
 	import { supabase } from '#lib/supabase.js';
 	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
 
-	import type { MealPlan } from '#lib/types.js';
+	import { isCourse, type MealPlan } from '#lib/types.js';
 	import type { Trip } from '#lib/shopping.svelte.js';
 
 	$effect(() => {
@@ -55,7 +55,9 @@
 
 	const from = $derived(addDaysISO(todayISO(), -days));
 	const past = $derived(history.filter((p) => p.date >= from && p.date <= todayISO() && p.meal === 'diner' && !p.skipped));
-	const foodCost = $derived(past.reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices, p.bio) : null; return s + (c ? c.cost * kitchen.cookPortions(p) : 0); }, 0));
+	// Wat eten kost: het avondeten met de gangen erbij.
+	const eaten = $derived(history.filter((p) => p.date >= from && p.date <= todayISO() && (p.meal === 'diner' || isCourse(p.meal)) && !p.skipped));
+	const foodCost = $derived(eaten.reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices, p.bio) : null; return s + (c ? c.cost * kitchen.cookPortions(p) : 0); }, 0));
 	const home = $derived(past.filter((p) => p.kind === 'recept' || p.kind === 'restjes'));
 	const veg = $derived(past.filter((p) => { const r = kitchen.recipe(p.recipe_id); return r && kitchen.isVeg(r, p.choices); }).length);
 	const out = $derived(past.filter((p) => p.kind === 'uit').length);

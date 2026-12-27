@@ -4,7 +4,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
 import type { Batch, Price, Product, Store, Used } from './types';
-import { CATEGORIES } from './types';
+import { CATEGORIES, isFood } from './types';
 import { addDaysISO, dayText, daysUntil, fmtEuro, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
@@ -93,7 +93,7 @@ class Pantry {
 	 * Sporen vullen we alleen aan als er iets genoemd wordt: dat geeft hooguit een waarschuwing te veel.
 	 */
 	private async fillFacts() {
-		const todo = this.products.filter((p) => isPublicCode(lookupCode(p)) && !p.nutrition && p.category !== 'huishouden').slice(0, 24);
+		const todo = this.products.filter((p) => isPublicCode(lookupCode(p)) && !p.nutrition && isFood(p.category)).slice(0, 24);
 		if (!todo.length || !supabase || !auth.canEdit) return;
 		const hh = this.household;
 		const found = await lookupFacts(todo.map(lookupCode));
@@ -321,7 +321,7 @@ class Pantry {
 	}
 	/** Voedsel waarvan nog niet is ingevuld welke allergenen erin zitten. */
 	get allergensMissing() {
-		return this.products.filter((p) => !p.allergens && p.category !== 'huishouden').sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+		return this.products.filter((p) => !p.allergens && isFood(p.category)).sort((a, b) => a.name.localeCompare(b.name, 'nl'));
 	}
 	/** Producten die op moeten en er nog zijn. */
 	get mustUse() {

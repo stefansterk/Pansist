@@ -4,6 +4,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
+	import { isFood } from '#lib/types.js';
 	import Sheet from './Sheet.svelte';
 	import AllergenCheck from './AllergenCheck.svelte';
 
@@ -13,7 +14,7 @@
 			pantry.load();
 		}
 	});
-	const foods = $derived(pantry.products.filter((p) => p.category !== 'huishouden'));
+	const foods = $derived(pantry.products.filter((p) => isFood(p.category)));
 	const missing = $derived(pantry.allergensMissing.length);
 	let checkOpen = $state(false);
 

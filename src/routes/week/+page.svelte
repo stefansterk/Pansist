@@ -9,7 +9,7 @@
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { addDaysISO, cap, daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
-	import { type Meal, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
+	import { isCourse, type Meal, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -80,7 +80,7 @@
 	// Ook ontbijt, lunch en bakken kosten geld.
 	const weekCost = $derived(kitchen.live.filter((p) => dates.includes(p.date)).reduce((s, p) => { const c = p.recipe_id ? kitchen.costPerPortion(p.recipe_id, p.choices, p.bio) : null; return s + (c ? c.cost * kitchen.cookPortions(p) : 0); }, 0));
 	const weekSave = $derived(kitchen.live.filter((p) => dates.includes(p.date) && p.recipe_id).reduce((s, p) => s + (kitchen.costPerPortion(p.recipe_id!, p.choices, p.bio)?.save ?? 0) * kitchen.cookPortions(p), 0));
-	const extraCost = $derived(kitchen.live.filter((p) => dates.includes(p.date) && p.meal !== 'diner').reduce((s, p) => s + (priceOf(p)?.now ?? 0), 0));
+	const extraCost = $derived(kitchen.live.filter((p) => dates.includes(p.date) && p.meal !== 'diner' && !isCourse(p.meal)).reduce((s, p) => s + (priceOf(p)?.now ?? 0), 0));
 	const weekBio = $derived(kitchen.live.filter((p) => dates.includes(p.date)).reduce((s, p) => { const b = bioCalc(p); return s + (b?.on ? b.diff : 0); }, 0));
 	const cooksDone = $derived(plansInView.filter((p) => p.kind === 'recept' && p.cooks.length).length);
 	const cooksAll = $derived(plansInView.filter((p) => p.kind === 'recept').length);
@@ -149,7 +149,7 @@
 	const toggleBio = (p: MealPlan, on: boolean) => act(`b-${p.date}`, () => kitchen.savePlan({ ...p, bio: !on }), on ? 'Zonder biologisch' : 'Biologisch voor dit gerecht');
 	const soonDay = (d: string) => d >= todayISO() && d <= addDaysISO(todayISO(), 1);
 	/** Wat er voor deze dag nog gehaald moet worden; alleen vandaag en morgen, en zolang er nog iets te koken is. */
-	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length) ? c.missing.map((m) => pantry.product(m.product_id)?.name.toLowerCase()).filter(Boolean) : []);
+	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length || kitchen.courses(d).length) ? c.missing.map((m) => pantry.product(m.product_id)?.name.toLowerCase()).filter(Boolean) : []);
 	const planName = (p: MealPlan, r: Recipe | undefined) => (p.kind === 'recept' ? (r?.name ?? 'Gerecht verwijderd') : p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? 'Uit eten of bestellen' : 'Geen avondeten thuis');
 	const away = $derived(plansInView.filter((p) => p.kind === 'uit' || p.kind === 'geen').length);
 
@@ -175,7 +175,8 @@
 		ev.preventDefault();
 		const el = ev.currentTarget as HTMLElement;
 		el.setPointerCapture(ev.pointerId);
-		drag = { from: d, name, x: ev.clientX, y: ev.clientY, over: '', gap: '' };
+		const n = kitchen.openCourses(d).length;
+		drag = { from: d, name: n ? `${name} + ${n} ${n === 1 ? 'gang' : 'gangen'}` : name, x: ev.clientX, y: ev.clientY, over: '', gap: '' };
 	}
 	function dragMove(ev: PointerEvent) {
 		if (!drag) return;
@@ -401,15 +402,16 @@
 
 {#snippet extras(row: Row)}
 	{const d = $derived(row.d)}
-	{#each kitchen.extras(d) as x (x.id)}
+	{#each [...kitchen.courses(d), ...kitchen.extras(d)] as x (x.id)}
 		{const cost = $derived(priceOf(x))}
-		<div class="xrow">
+		{const course = $derived(isCourse(x.meal))}
+		<div class={['xrow', course && drag?.from === d && !x.cooked_at && !x.skipped && 'src']}>
 			<button class="x" onclick={() => openDay(d, x.meal, false, x.id)}>
 				<span class="good">{MEAL_NAMES[x.meal]}</span>
-				<span class="grow">{kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}<span class="muted">{[x.meal === 'bakken' ? '' : kitchen.amountOf(x), x.cooked_at ? '✓ gemaakt' : x.skipped ? 'niet gemaakt' : ''].filter(Boolean).map((t) => ` · ${t}`).join('')}</span></span>
+				<span class="grow">{kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}<span class="muted">{[x.meal === 'bakken' || (course && row.p) ? '' : kitchen.amountOf(x), x.cooked_at ? '✓ gemaakt' : x.skipped ? 'niet gemaakt' : ''].filter(Boolean).map((t) => ` · ${t}`).join('')}</span></span>
 				{#if cost}<b>{fmtEuro(cost.now)}</b>{/if}
 			</button>
-			{#if d <= todayISO() && !x.cooked_at && !x.skipped && x.recipe_id && !planRecipe}<button class="btn small" onclick={() => openDay(d, x.meal, true, x.id)}>Gemaakt</button>{/if}
+			{#if d <= todayISO() && !x.cooked_at && !x.skipped && x.recipe_id && !planRecipe && !(course && row.p?.kind === 'recept' && !row.p.cooked_at && !row.p.skipped)}<button class="btn small" onclick={() => openDay(d, x.meal, true, x.id)}>Gemaakt</button>{/if}
 		</div>
 	{/each}
 	{#if missingOf(row).length}
@@ -439,11 +441,11 @@
 {#snippet todayCard(row: Row)}
 	{const { d, p, r } = $derived(row)}
 	{const done = $derived(!!p && (!!p.cooked_at || !!p.skipped))}
-	<section class={['card', 'today', p?.cooked_at && 'cooked', drag?.from === d && 'src', drag?.over === d && 'hot']} data-day={d} aria-label="Vandaag">
+	<section class={['card', 'today', p?.cooked_at && 'cooked', drag?.over === d && 'hot']} data-day={d} aria-label="Vandaag">
 		{#if p && !planRecipe && kitchen.movable(d)}{@render grip(d, planName(p, r))}{/if}
 		<div class="when">Vandaag</div>
 		{#if p}
-			<div class="head2">
+			<div class={['head2', drag?.from === d && 'src']}>
 				{@render date(d)}
 				<div class="grow">
 					<button class="top big" onclick={() => openDay(d)}>{@render dish(p, r)}</button>
@@ -477,8 +479,8 @@
 
 {#snippet day(row: Row)}
 	{const { d, p, r } = $derived(row)}
-	<div class={['day', weekend(d) && 'wknd', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked', drag?.from === d && 'src', drag?.over === d && 'hot']} data-day={d}>
-		<div class="main">
+	<div class={['day', weekend(d) && 'wknd', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked', drag?.over === d && 'hot']} data-day={d}>
+		<div class={['main', drag?.from === d && 'src']}>
 			<button class="top" onclick={() => tapDay(row)} aria-expanded={!p && !planRecipe && d >= todayISO() ? pickDay === d : undefined}>
 				{@render date(d)}
 				{#if p}

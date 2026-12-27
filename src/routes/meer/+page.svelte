@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isCourse } from '#lib/types.js';
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -24,8 +25,8 @@
 	const weekCost = $derived.by(() => {
 		let sum = 0;
 		let n = 0;
-		for (const p of past) {
-			if (!p.recipe_id) continue;
+		for (const p of kitchen.live) {
+			if (!p.recipe_id || p.date < from || p.date > todayISO() || (p.meal !== 'diner' && !isCourse(p.meal))) continue;
 			const c = kitchen.costPerPortion(p.recipe_id, p.choices, p.bio);
 			if (c) { sum += c.cost * kitchen.cookPortions(p); n++; }
 		}

@@ -29,7 +29,7 @@ export function nameScore(query: string, name: string, brand: string | null): nu
 }
 
 /** Soorten die in de winkel dicht bij elkaar liggen; daar zegt een andere soort weinig. */
-const NEAR: Record<string, string[]> = { zuivel: ['drinken'], drinken: ['zuivel'], groente: ['conserven'], conserven: ['droog', 'groente'], droog: ['conserven'] };
+const NEAR: Record<string, string[]> = { zuivel: ['drinken'], drinken: ['zuivel'], groente: ['conserven'], conserven: ['droog', 'groente', 'sauzen'], droog: ['conserven', 'kruiden'], kruiden: ['droog', 'sauzen'], sauzen: ['conserven', 'beleg', 'kruiden'], beleg: ['sauzen', 'snoep'] };
 /**
  * Is dit een ander soort product dan waar iemand naar zoekt? Wie "melk" typt, wil melk en geen chocoladereep die "Melk" heet.
  * ver = ander schap, een beetje = kan nog kloppen.

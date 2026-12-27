@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
-	import { CATEGORIES, DIETS, UNITS, type Product } from '#lib/types.js';
+	import { CATEGORIES, DIETS, isFood, UNITS, type Product } from '#lib/types.js';
 	import { fmtQty } from '#lib/format.js';
 	import { categoryFromName, guessDiet, organicFromName } from '#lib/categorize.js';
 	import { canContribute } from '#lib/off.js';
@@ -168,7 +168,7 @@
 		</div>
 	{/if}
 
-	{#if more && f.category !== 'huishouden'}
+	{#if more && isFood(f.category)}
 		<fieldset class="field al">
 			<legend>Bevat (allergenen)</legend>
 			<div class="chips">
@@ -179,7 +179,7 @@
 		</fieldset>
 	{/if}
 
-	{#if more && f.category !== 'huishouden'}
+	{#if more && isFood(f.category)}
 		<fieldset class="field al">
 			<legend>Kan sporen bevatten van</legend>
 			<div class="chips">

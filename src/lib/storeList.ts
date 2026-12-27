@@ -47,7 +47,7 @@ export const STORE_GROUPS: { title: string; stores: StoreSuggestion[] }[] = [
 		stores: [
 			{ name: 'Picnic', kind: 'bezorg', color: '#E1171E' },
 			{ name: 'Crisp', kind: 'bezorg', color: '#003D43', color2: '#2E8B6A' },
-			{ name: 'Pieter Pot', kind: 'bezorg', color: '#2D5B3C', delivers: ['droog', 'conserven'] },
+			{ name: 'Pieter Pot', kind: 'bezorg', color: '#2D5B3C', delivers: ['droog', 'kruiden', 'conserven', 'sauzen', 'beleg'] },
 			{ name: 'Butlon', kind: 'bezorg', color: '#009FE3' },
 			// Flink brengt binnen het uur: er is geen bezorgdag om op te plannen, dus het werkt als een gewone winkel.
 			{ name: 'Flink', kind: 'winkel', color: '#E31C79', color2: '#FFB3D9' }

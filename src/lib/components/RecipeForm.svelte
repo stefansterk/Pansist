@@ -6,6 +6,7 @@
 	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, splitIngredients } from '#lib/ingredients.js';
 	import { UNITS, findProducts, readQty, showQty, stepQty, usualAmount } from '#lib/amounts.js';
 	import { fmtStock } from '#lib/format.js';
+	import { DISH_GROUPS, groupName, groupsFromName, groupsOf, type DishGroup } from '#lib/dishGroups.js';
 	import { DIETS, type Diet, type Product, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
 	import Choice from './Choice.svelte';
@@ -29,6 +30,14 @@
 	let source = $state(start.source_url ?? '');
 	let mealType = $state<MealType>(start.meal_type ?? 'diner');
 	let yields = $state(start.yield_label ?? '');
+	/** Groepen: zelf gekozen, en anders wat de naam zegt. */
+	let ownGroups = $state<DishGroup[] | null>(start.groups ?? null);
+	const groups = $derived(groupsOf({ name, groups: ownGroups }));
+	const grouping = $derived(mealType !== 'bakken' && mealType !== 'ontbijt' && mealType !== 'toetje');
+	const flipGroup = (g: DishGroup) => {
+		const next = DISH_GROUPS.map((x) => x.id).filter((x) => groups.includes(x) !== (x === g));
+		ownGroups = next.join() === groupsFromName(name).join() ? null : next;
+	};
 
 	let base = $state<Base | ''>(start.base ?? '');
 	let protein = $state<Protein | ''>(start.protein ?? '');
@@ -76,7 +85,7 @@
 
 	let nameEl: HTMLInputElement | undefined = $state();
 	let added = $state('');
-	let detail = $state<'' | 'people' | 'min' | 'type'>('');
+	let detail = $state<'' | 'people' | 'min' | 'type' | 'group'>('');
 	let more = $state(false);
 	const flip = (d: typeof detail) => (detail = detail === d ? '' : d);
 	const portion = $derived(mealType === 'bakken' ? ['portie', 'porties'] : ['persoon', 'personen']);
@@ -268,7 +277,7 @@
 		try {
 			const ings = rows.map((r) => ({ product_id: r.product_id, name: ingredientName(r.name, productName(r.product_id)).slice(0, 120), qty: r.qty, unit: r.qty === null ? null : r.unit, choice: r.choice && rows.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null }));
 			const rec = await kitchen.saveRecipe(
-				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite: start.favorite ?? false, meal_type: mealType, base: base || null, protein: protein || null, yield_label: mealType === 'bakken' ? yields.trim() || null : null },
+				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite: start.favorite ?? false, meal_type: mealType, groups: grouping ? ownGroups : null, base: base || null, protein: protein || null, yield_label: mealType === 'bakken' ? yields.trim() || null : null },
 				ings
 			);
 			onSaved(rec);
@@ -325,11 +334,14 @@
 			<button type="button" class={{ on: detail === 'people' }} aria-expanded={detail === 'people'} onclick={() => flip('people')}>{servings || '?'} {portion[Number(servings) === 1 ? 0 : 1]}</button>
 			<button type="button" class={{ on: detail === 'min', none: !prep }} aria-expanded={detail === 'min'} onclick={() => flip('min')}>{prep ? `${prep} min` : 'Minuten'}</button>
 			<button type="button" class={{ on: detail === 'type' }} aria-expanded={detail === 'type'} aria-label={`Soort: ${MEAL_TYPES.find((t) => t.id === mealType)?.name}`} onclick={() => flip('type')}>{MEAL_TYPES.find((t) => t.id === mealType)?.name}</button>
+			{#if grouping}<button type="button" class={['wide', detail === 'group' && 'on', !groups.length && 'none']} aria-expanded={detail === 'group'} onclick={() => flip('group')}>{groups.map(groupName).join(', ') || 'Groep, zoals soep of ovengerecht'}</button>{/if}
 		</div>
 		{#if detail === 'people'}{@render counter(mealType === 'bakken' ? 'Porties' : 'Personen', servings, (v) => (servings = v as number), 1, 1, 50)}
 		{:else if detail === 'min'}{@render counter('Minuten', prep, (v) => (prep = v), 5, 5, 600)}
 		{:else if detail === 'type'}
-			<div class="kinds">{#each MEAL_TYPES as t (t.id)}<button type="button" class={{ on: mealType === t.id }} aria-pressed={mealType === t.id} onclick={() => { mealType = t.id; detail = ''; }}>{t.name}</button>{/each}</div>
+			<div class="kinds" role="group" aria-label="Soort">{#each MEAL_TYPES as t (t.id)}<button type="button" class={{ on: mealType === t.id }} aria-pressed={mealType === t.id} onclick={() => { mealType = t.id; detail = ''; }}>{t.name}</button>{/each}</div>
+		{:else if detail === 'group' && grouping}
+			<div class="kinds" role="group" aria-label="Groep">{#each DISH_GROUPS as g (g.id)}<button type="button" class={{ on: groups.includes(g.id) }} aria-pressed={groups.includes(g.id)} onclick={() => flipGroup(g.id)}>{g.name}</button>{/each}</div>
 		{/if}
 		{#if mealType === 'bakken'}
 			<label class="yield"><span>Het recept levert</span><input bind:value={yields} maxlength="40" placeholder="1 taart, 12 koekjes" /></label>
@@ -438,6 +450,7 @@
 	.title:focus { box-shadow: inset 0 -2px 0 var(--green); }
 	.pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
 	.pills button, .kinds button { min-height: 44px; padding: 0 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+	.pills .wide { grid-column: 1 / -1; }
 	.pills .none { border-style: dashed; border-color: var(--muted); background: none; color: var(--muted); }
 	.pills .on, .kinds .on { border: 1px solid var(--green); background: var(--green-soft); color: var(--green-ink); }
 	.kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

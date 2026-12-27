@@ -113,7 +113,7 @@ describe('gerecht_bijwerken', () => {
 		'lege naam': [{ naam: ' ' }, /naam mag niet leeg/],
 		'naam null': [{ naam: null }, /naam mag niet leeg/],
 		'te lange naam': [{ naam: 'x'.repeat(101) }, /100 tekens/],
-		'onbekende soort': [{ soort: 'toetje' }, /Soort moet/],
+		'onbekende soort': [{ soort: 'fiets' }, /Soort moet/],
 		'te veel personen': [{ personen: 51 }, /1 tot en met 50/],
 		'personen null': [{ personen: null }, /1 tot en met 50/],
 		'minuten als tekst': [{ minuten: 'tien' }, /1 tot en met 1440/],

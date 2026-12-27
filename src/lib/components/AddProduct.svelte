@@ -9,6 +9,8 @@
 	import { fmtQty } from '#lib/format.js';
 	import type { Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
+	import QuickProduct from './QuickProduct.svelte';
+	import { allergyNote, rankResults, type AllergyNote } from '#lib/searchRank.js';
 	import Scanner from './Scanner.svelte';
 	import WeighedScan from './WeighedScan.svelte';
 	import { kitchen } from '#lib/kitchen.svelte.js';
@@ -20,22 +22,42 @@
 	/** onOpen: bestaand product openen; onDone: nieuw product opgeslagen */
 	let { onOpen, onDone, askStock = true, query = '' }: { onOpen: (p: Product) => void; onDone: (p: Product) => void; askStock?: boolean; /** Meteen hierop zoeken. */ query?: string } = $props();
 
-	let mode = $state<'search' | 'scan' | 'form' | 'photos' | 'gewogen'>('search');
+	let mode = $state<'search' | 'scan' | 'kaart' | 'form' | 'photos' | 'gewogen'>('search');
 	let savedProduct = $state<Product | null>(null);
 	let sharing = $state<Promise<string>>(Promise.resolve('failed'));
 	// svelte-ignore state_referenced_locally
 	let q = $state(query);
 	let offResults = $state<OffProduct[]>([]);
+	/** Waar de resultaten bij horen; tijdens het typen verspringt de volgorde dan niet. */
+	let searched = $state('');
 	let offBusy = $state(false);
 	let offError = $state('');
 	let draft = $state<Partial<Product> & { name: string }>({ name: '' });
 	let notice = $state('');
 	let offUnknown = $state(false);
 	let storeFilter = $state<string>('');
-	let marks = $state<Mark[]>([]);
+	/** Kenmerken blijven onthouden op dit apparaat. De winkel niet: daarmee mis je te makkelijk producten. */
+	const REMEMBER = 'pansist-zoekfilters';
+	const remembered = (): Mark[] => {
+		try {
+			const l = JSON.parse(localStorage.getItem(REMEMBER) ?? '[]');
+			return MARKS.map((m) => m.id).filter((m) => Array.isArray(l) && l.includes(m));
+		} catch {
+			return [];
+		}
+	};
+	let marks = $state<Mark[]>(remembered());
+	let filtersOpen = $state(false);
+	const filterCount = $derived(marks.length + (storeFilter ? 1 : 0));
+	let limit = $state(10);
 	const markNames = $derived(MARKS.filter((m) => marks.includes(m.id)).map((m) => m.name.toLowerCase().replace('nutri-score a of b', 'Nutri-Score A of B')).join(' en '));
 	function toggleMark(m: Mark) {
 		marks = marks.includes(m) ? marks.filter((x) => x !== m) : [...marks, m];
+		try {
+			localStorage.setItem(REMEMBER, JSON.stringify(marks));
+		} catch {
+			// geen opslag: dan gelden ze alleen nu
+		}
 		onInput();
 	}
 	/** Eigen producten: wat er zelf bij is ingevuld. */
@@ -47,7 +69,9 @@
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 	const own = $derived(q.trim().length < 1 ? [] : pantry.products.filter((p) => norm(`${p.name} ${p.brand ?? ''}`).includes(norm(q.trim())) && (!storeFilter || p.store_id === storeFilter) && ownFits(p)).slice(0, 8));
 	// Winkelfilter: Open Food Facts kan niet op winkel zoeken, dus ruimer ophalen en hier filteren.
-	const shown = $derived(filterStore ? offResults.filter((o) => offSoldAt(o, filterStore.name)) : offResults);
+	const fits = $derived(rankResults(filterStore ? offResults.filter((o) => offSoldAt(o, filterStore.name)) : offResults, searched, (o) => !!matchStore(o, pantry.stores), kitchen.prefs.allergies));
+	const shown = $derived(fits.slice(0, limit));
+	const note = (o: OffProduct) => allergyNote(o, kitchen.prefs.allergies);
 
 	function onInput() {
 		clearTimeout(timer);
@@ -61,7 +85,10 @@
 			ctrl = new AbortController();
 			offBusy = true;
 			try {
-				offResults = await searchOffWith(q.trim(), marks, ctrl.signal, storeFilter ? 100 : 20);
+				const text = q.trim();
+				offResults = await searchOffWith(text, marks, ctrl.signal, storeFilter ? 100 : 50);
+				searched = text;
+				limit = 10;
 			} catch (e) {
 				if ((e as Error).name !== 'AbortError') offError = (e as Error).message;
 			} finally {
@@ -80,6 +107,16 @@
 		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
 		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic, allergens: o.allergens, traces: o.traces, nutrition: o.nutrition };
 		notice = '';
+		picked = { packKnown: o.packKnown, note: note(o) };
+		start = 0;
+		mode = 'kaart';
+	}
+	/** Wat er op de korte kaart bij moet: is de inhoud bekend, en iets over allergieën. */
+	let picked = $state<{ packKnown: boolean; note: AllergyNote | null }>({ packKnown: true, note: null });
+	/** Alles zelf nalopen; wat op de kaart al is ingevuld, gaat mee. */
+	function adjust(d: Partial<Product> & { name: string }, packs: number) {
+		draft = d;
+		start = packs;
 		mode = 'form';
 	}
 
@@ -177,6 +214,9 @@
 {:else if mode === 'gewogen' && weighed}
 	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} {onOpen} onNew={newWeighed} onOther={otherWeighed}
 		onStocked={(p, g) => { toast.show(`${fmtQty('g', g)} ${p.name} in je voorraad`); onOpen(p); }} />
+{:else if mode === 'kaart'}
+	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
+	{#key draft}<QuickProduct {draft} packKnown={picked.packKnown} note={picked.note} {askStock} onSaved={saved} onAdjust={adjust} onBack={() => { notice = ''; mode = 'search'; }} />{/key}
 {:else if mode === 'form'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
 	{#key draft}
@@ -191,20 +231,33 @@
 			</button>
 		</div>
 
-		{#if pantry.stores.length}
-			<div class="chips" role="group" aria-label="Winkel">
-				<button class={{ on: !storeFilter }} onclick={() => { storeFilter = ''; onInput(); }}>Alle winkels</button>
-				{#each pantry.stores as s (s.id)}
-					<button class={{ on: storeFilter === s.id }} onclick={() => { storeFilter = s.id; onInput(); }}>
-						{#if s.color}<StoreDot color={s.color} color2={s.color2} />{/if}{s.name}
-					</button>
-				{/each}
+		<div class="filters">
+			<button class={['btn', 'small', filterCount && 'on']} onclick={() => (filtersOpen = !filtersOpen)} aria-expanded={filtersOpen}>
+				<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4" /></svg>Filters{filterCount ? ` (${filterCount})` : ''}
+			</button>
+			{#if !filtersOpen}
+				{#if filterStore}<button class="act" onclick={() => { storeFilter = ''; onInput(); }} aria-label={`Filter ${filterStore.name} weghalen`}>{filterStore.name} <span aria-hidden="true">✕</span></button>{/if}
+				{#each MARKS.filter((m) => marks.includes(m.id)) as m (m.id)}<button class="act" onclick={() => toggleMark(m.id)} aria-label={`Filter ${m.name} weghalen`}>{m.name} <span aria-hidden="true">✕</span></button>{/each}
+			{/if}
+		</div>
+		{#if filtersOpen}
+			<div class="card panel">
+				<div class="chips" role="group" aria-label="Alleen producten die zijn">
+					{#each MARKS as m (m.id)}<button class={{ on: marks.includes(m.id) }} onclick={() => toggleMark(m.id)} aria-pressed={marks.includes(m.id)}>{#if m.id === 'vega' || m.id === 'vegan'}<DietMark diet={m.id} plain />{:else}{m.name}{/if}</button>{/each}
+				</div>
+				{#if pantry.stores.length}
+					<div class="chips" role="group" aria-label="Winkel">
+						<button class={{ on: !storeFilter }} onclick={() => { storeFilter = ''; onInput(); }}>Alle winkels</button>
+						{#each pantry.stores as s (s.id)}
+							<button class={{ on: storeFilter === s.id }} onclick={() => { storeFilter = s.id; onInput(); }}>
+								{#if s.color}<StoreDot color={s.color} color2={s.color2} />{/if}{s.name}
+							</button>
+						{/each}
+					</div>
+				{/if}
+				<p class="sub" style="margin: 0">Je keuze blijft bewaard, behalve de winkel. Jullie eigen winkels staan al bovenaan.</p>
 			</div>
 		{/if}
-
-		<div class="chips" role="group" aria-label="Alleen producten die zijn">
-			{#each MARKS as m (m.id)}<button class={{ on: marks.includes(m.id) }} onclick={() => toggleMark(m.id)} aria-pressed={marks.includes(m.id)}>{#if m.id === 'vega' || m.id === 'vegan'}<DietMark diet={m.id} plain />{:else}{m.name}{/if}</button>{/each}
-		</div>
 
 		{#if own.length}
 			<div class="group">Al in je lijst</div>
@@ -220,11 +273,13 @@
 			<div class="group">Open Food Facts {offBusy ? '· zoeken…' : ''}</div>
 			{#if offError}<div class="error">{offError}</div>{/if}
 			{#each shown as o (o.code)}
+				{const al = $derived(note(o))}
 				<button class="item" onclick={() => fromOff(o)}>
 					{#if o.image}<img src={o.image} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
 					<span class="txt">
 						<span class="name">{o.name}</span>
-						<span class="meta">{#if o.nutriscore !== 'onbekend'}<Nutri grade={o.nutriscore} /> {/if}{#if o.organic}<span class="bio">bio</span>{' '}{/if}{[o.brand, fmtQty(o.unit, o.pack), matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
+						<span class="meta">{#if o.nutriscore !== 'onbekend'}<span class="ns"><Nutri grade={o.nutriscore} /></span>{/if}{#if o.organic}<span class="bio">bio</span>{' '}{/if}{[o.brand, o.packKnown ? fmtQty(o.unit, o.pack) : 'inhoud onbekend', matchStore(o, pantry.stores)?.name !== o.brand && matchStore(o, pantry.stores)?.name].filter(Boolean).join(' · ')}</span>
+						{#if al}<span class={['al', al.level]}>{al.text}</span>{/if}
 					</span>
 				</button>
 			{:else}
@@ -240,6 +295,7 @@
 					{/if}
 				{/if}
 			{/each}
+			{#if fits.length > shown.length}<button class="btn" onclick={() => (limit += 10)}>Meer tonen ({fits.length - shown.length})</button>{/if}
 		{/if}
 
 		<button class="btn" onclick={manual}>{q.trim() ? `"${q.trim()}" zelf invullen` : 'Zelf invullen'}</button>
@@ -248,7 +304,15 @@
 {/if}
 
 <style>
-	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+	.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+	.filters .btn { display: inline-flex; align-items: center; gap: 8px; }
+	.filters .on { border-color: var(--green); color: var(--green-ink); }
+	.act { min-height: 40px; padding: 0 12px; border: 1px solid var(--green); border-radius: 999px; background: var(--green-soft); color: var(--green-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+	.panel { padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+	.al { margin-top: 2px; font-size: 13px; color: var(--muted); }
+	.al.bevat { color: var(--danger); font-weight: 600; }
+	.al.sporen { color: var(--amber); }
+	.chips { display: flex; flex-wrap: wrap; gap: 8px; }
 	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
@@ -262,5 +326,6 @@
 	.item > .name, .txt .name { font-weight: 600; }
 	.item:not(:has(.txt)) { flex-direction: column; align-items: flex-start; gap: 2px; }
 	.meta { font-size: 13px; color: var(--muted); }
+	.ns { margin-right: 6px; }
 	.bio { margin-right: 5px; font-size: 11px; font-weight: 700; background: #e3f1d8; color: #2f5c12; padding: 2px 7px; border-radius: 999px; }
 </style>

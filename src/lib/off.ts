@@ -11,6 +11,8 @@ export type OffProduct = {
 	brand: string | null;
 	unit: Unit;
 	pack: number;
+	/** De inhoud staat er echt bij; anders is pack een gok. */
+	packKnown: boolean;
 	/** Aantal stuks erin, als de verpakkingstekst dat noemt ("8 x 46 g"). */
 	pieces: number | null;
 	image: string | null;
@@ -67,24 +69,24 @@ const FIELDS = 'code,stores,product_name,product_name_nl,brands,quantity,product
 
 type Raw = Record<string, unknown>;
 
-function parseQuantity(r: Raw): { unit: Unit; pack: number } {
+function parseQuantity(r: Raw): { unit: Unit; pack: number; packKnown: boolean } {
 	const q = Number(r.product_quantity);
 	const u = String(r.product_quantity_unit ?? '').toLowerCase();
-	if (q > 0 && (u === 'g' || u === 'ml')) return { unit: u, pack: Math.round(q) };
+	if (q > 0 && (u === 'g' || u === 'ml')) return { unit: u, pack: Math.round(q), packKnown: true };
 	const text = String(r.quantity ?? '').toLowerCase().replace(',', '.');
 	const m = text.match(/([\d.]+)\s*(kg|g|l|cl|ml|st|stuks?)\b/);
 	if (m) {
 		// "8 x 46 g": de inhoud is alles samen.
 		const multi = text.match(/(\d{1,3})\s*[x×*]\s*[\d.]+\s*(?:kg|g|l|cl|ml)\b/);
 		const n = parseFloat(m[1]) * (multi ? Number(multi[1]) : 1);
-		if (m[2] === 'kg') return { unit: 'g', pack: Math.round(n * 1000) };
-		if (m[2] === 'g') return { unit: 'g', pack: Math.round(n) };
-		if (m[2] === 'l') return { unit: 'ml', pack: Math.round(n * 1000) };
-		if (m[2] === 'cl') return { unit: 'ml', pack: Math.round(n * 10) };
-		if (m[2] === 'ml') return { unit: 'ml', pack: Math.round(n) };
-		return { unit: 'st', pack: Math.max(1, Math.round(n)) };
+		if (m[2] === 'kg') return { unit: 'g', pack: Math.round(n * 1000), packKnown: n > 0 };
+		if (m[2] === 'g') return { unit: 'g', pack: Math.max(1, Math.round(n)), packKnown: n > 0 };
+		if (m[2] === 'l') return { unit: 'ml', pack: Math.round(n * 1000), packKnown: n > 0 };
+		if (m[2] === 'cl') return { unit: 'ml', pack: Math.round(n * 10), packKnown: n > 0 };
+		if (m[2] === 'ml') return { unit: 'ml', pack: Math.max(1, Math.round(n)), packKnown: n > 0 };
+		return { unit: 'st', pack: Math.max(1, Math.round(n)), packKnown: n > 0 };
 	}
-	return { unit: 'st', pack: 1 };
+	return { unit: 'st', pack: 1, packKnown: false };
 }
 
 /** "8 x 46 g", "6 wraps" of "375 g (8 stuks)" → aantal stuks. Alleen als het er echt staat. */

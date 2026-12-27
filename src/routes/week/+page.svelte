@@ -614,18 +614,20 @@
 	.day .xrow, .day .get { margin-top: -4px; padding: 0 16px 4px 76px; }
 	.day .get { width: 100%; }
 
-	.picks { display: flex; flex-direction: column; }
-	.day .picks { padding: 0 16px 8px 76px; }
-	.pickrow { width: 100%; min-height: 44px; margin-bottom: -8px; padding: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 15px; }
-	.pickrow .dn { color: var(--ink); }
-	/* Even ver ingesprongen als bij de andere dagen. */
-	.today .picks { margin: 8px 0 -8px; padding-left: 60px; }
-	.picks > * { width: 100%; border: none; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; }
-	.sugg { min-height: 52px; padding: 7px 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+	/* De keuzes onder een open dag zijn losse knoppen, met de rest even ver ingesprongen als de naam van het gerecht. */
+	.picks { display: flex; flex-direction: column; gap: 8px; padding: 2px 16px 14px 76px; }
+	.today .picks { margin: 8px 0 -4px; padding: 0 0 0 60px; }
+	.picks > * { width: 100%; padding: 9px 12px; border: 1px solid var(--pick-line); border-radius: 12px; background: var(--pick); color: var(--ink); text-align: left; cursor: pointer; }
+	.picks > *:active { background: var(--green-soft); border-color: var(--green); }
+	.picks { --pick: var(--bg); --pick-line: color-mix(in srgb, var(--ink) 14%, transparent); }
+	.wknd .picks { --pick: var(--card); }
+	.sugg { min-height: 56px; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
 	.sname { width: 100%; display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; line-height: 1.35; }
 	.sprice { white-space: nowrap; }
 	.smeta { font-size: 13px; line-height: 1.4; color: var(--muted); }
-	.picks .other { min-height: 46px; padding: 0; color: var(--green); font-size: 15px; font-weight: 600; }
+	.picks .other { min-height: 44px; background: none; color: var(--green); font-size: 14px; font-weight: 600; }
+	.pickrow { width: 100%; min-height: 44px; margin-bottom: -8px; padding: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 15px; }
+	.pickrow .dn { color: var(--ink); }
 
 	.src { opacity: 0.45; }
 	.hot { box-shadow: inset 0 0 0 3px var(--green); }

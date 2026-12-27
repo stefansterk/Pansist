@@ -2,13 +2,16 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
+	import { flushSync } from 'svelte';
 	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, splitIngredients } from '#lib/ingredients.js';
+	import { UNITS, findProducts, readQty, showQty, stepQty, usualAmount } from '#lib/amounts.js';
+	import { fmtStock } from '#lib/format.js';
 	import { DIETS, type Diet, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
 	import Choice from './Choice.svelte';
 	import { BASES, PROTEINS, baseOf, proteinOf, type Base, type Protein } from '#lib/variety.js';
 
-	type Row = { key: number; text: string; product_id: string | null; touched: boolean; choice: string | null };
+	type Row = { key: number; qty: number | null; unit: string | null; name: string; product_id: string | null; choice: string | null };
 	type Init = Partial<Recipe> & { name: string; lines?: string[] };
 
 	let { initial, onSaved, onCancel }: { initial: Init; onSaved: (r: Recipe) => void; onCancel: () => void } = $props();
@@ -28,12 +31,11 @@
 	let base = $state<Base | ''>(start.base ?? '');
 	let protein = $state<Protein | ''>(start.protein ?? '');
 
-	function rowFromText(text: string, product_id: string | null = null): Row {
+	function rowFromText(text: string): Row {
 		const p = parseIngredient(text);
-		return { key: key++, text, product_id: product_id ?? matchProduct(p.name, pantry.products)?.id ?? null, touched: product_id !== null, choice: null };
+		return { key: key++, ...p, product_id: matchProduct(p.name, pantry.products)?.id ?? null, choice: null };
 	}
 	const productName = (id: string | null) => (id ? pantry.product(id)?.name : null);
-	const fmtExisting = (i: { qty: number | null; unit: string | null; name: string; product_id: string | null }) => [fmtIngredientQty(i.qty, i.unit), ingredientName(i.name, productName(i.product_id))].filter(Boolean).join(' ');
 
 	/** Alternatieven van dezelfde keuze direct onder elkaar. */
 	function grouped<T extends { choice?: string | null }>(list: T[]): T[] {
@@ -41,7 +43,7 @@
 	}
 
 	const initialRows: Row[] = start.id
-		? grouped(kitchen.ingredientsOf(start.id)).map((i) => ({ key: key++, text: fmtExisting(i), product_id: i.product_id, touched: true, choice: i.choice ?? null }))
+		? grouped(kitchen.ingredientsOf(start.id)).map((i) => ({ key: key++, qty: i.qty, unit: i.unit, name: ingredientName(i.name, productName(i.product_id)), product_id: i.product_id, choice: i.choice ?? null }))
 		: withLines([], (start.lines ?? []).join('\n'));
 	let rows = $state<Row[]>(initialRows);
 
@@ -65,22 +67,12 @@
 	const view = $derived(rows.map((r, i) => ({ r, or: !!r.choice && rows[i - 1]?.choice === r.choice })));
 	const hasVariants = $derived(view.some((v) => v.or));
 
-	function addAlternative(r: Row) {
-		const i = rows.findIndex((x) => x.key === r.key);
-		if (!r.choice) rows[i].choice = crypto.randomUUID().slice(0, 8);
-		rows.splice(i + 1, 0, { key: key++, text: '', product_id: null, touched: false, choice: rows[i].choice });
-		openKey = rows[i + 1].key;
-	}
-
 	const productOptions = $derived([{ id: null, name: 'Niet gekoppeld' }, ...[...pantry.products].sort((a, b) => a.name.localeCompare(b.name, 'nl')).map((p) => ({ id: p.id, name: p.name, hint: [p.brand, pantry.isBio(p) && 'biologisch'].filter(Boolean).join(', ') }))]);
-	const names = $derived(rows.map((r) => parseIngredient(r.text).name));
+	const names = $derived(rows.map((r) => r.name));
 	const autoBase = $derived(BASES.find((b) => b.id === baseOf(name, names))?.name);
 	const autoProtein = $derived(PROTEINS.find((b) => b.id === proteinOf(names, name))?.name);
 
-	/** De rij die openstaat om te wijzigen. */
-	let openKey = $state<number | null>(null);
 	let nameEl: HTMLInputElement | undefined = $state();
-	let draft = $state('');
 	let added = $state('');
 	let detail = $state<'' | 'people' | 'min' | 'type'>('');
 	let more = $state(false);
@@ -96,25 +88,134 @@
 	);
 	/** Wat er in de regel staat: hoeveelheid, naam en het gekoppelde product als dat anders heet. */
 	const shown = (r: Row) => {
-		const p = parseIngredient(r.text);
-		const name = r.text.trim() || r.product_id ? ingredientName(r.text.trim() ? p.name : '', productName(r.product_id)) : '';
 		const prod = productName(r.product_id);
-		return { qty: fmtIngredientQty(p.qty, p.unit), name: name || 'Nieuw ingrediënt', prod: prod && prod.toLowerCase() !== name.toLowerCase() ? prod : '' };
+		return { qty: fmtIngredientQty(r.qty, r.unit), prod: prod && prod.toLowerCase() !== r.name.toLowerCase() ? prod : '' };
 	};
 
-	/** Enter of plakken: hele regels worden losse ingrediënten. */
-	function onDraft() {
-		if (draft) added = '';
-		if (draft.includes('\n')) addDraft();
+	// ---------- ingrediënten toevoegen en wijzigen ----------
+
+	/** Het zoekveld. Een hoeveelheid ervoor mag ook: "200 g tomaten". */
+	let q = $state('');
+	let searchEl = $state<HTMLInputElement>();
+	const typed = $derived(parseIngredient(q));
+	const looking = $derived(typed.qty !== null && typed.name === q.trim() ? '' : typed.name);
+	const found = $derived(findProducts(looking, pantry.products, (p) => pantry.stockOf(p.id) > 0));
+	/** Het volgende ingrediënt wordt een keuze naast deze rij. */
+	let altFor = $state<number | null>(null);
+	const altRow = $derived(rows.find((x) => x.key === altFor));
+
+	/** Hoeveelheid instellen: van een nieuw ingrediënt (key null) of van een rij in de lijst. */
+	type Panel = { key: number | null; name: string; product_id: string | null; qty: string; unit: string; known: boolean };
+	let panel = $state<Panel | null>(null);
+	let allUnits = $state(false);
+	const units = $derived(UNITS.filter((u, i) => i < 5 || allUnits || u.id === panel?.unit));
+	const badQty = $derived(!!panel?.qty.trim() && readQty(panel.qty) === null);
+
+	/** Lijst plakken: null = dicht. */
+	let paste = $state<string | null>(null);
+
+	function insert(row: Row) {
+		const i = rows.findIndex((x) => x.key === altFor);
+		altFor = null;
+		if (i < 0) return void rows.push(row);
+		const choice = rows[i].choice ?? crypto.randomUUID().slice(0, 8);
+		rows[i].choice = choice;
+		// Achter de andere keuzes van hetzelfde ingrediënt.
+		const last = rows.findLastIndex((x) => x.choice === choice);
+		rows.splice(last + 1, 0, { ...row, choice });
 	}
-	function addDraft() {
+	/** Uit de lijst gekozen, of als los ingrediënt toegevoegd. Staat de hoeveelheid er al bij, dan is het meteen klaar. */
+	function pick(name: string, product_id: string | null) {
+		const { qty, unit } = typed;
+		added = '';
+		if (qty !== null) {
+			insert({ key: key++, qty, unit, name, product_id, choice: null });
+			return again();
+		}
+		const p = product_id ? pantry.product(product_id) : undefined;
+		const earlier = product_id ? kitchen.ingredients.filter((i) => i.product_id === product_id && i.recipe_id !== start.id).map((i) => ({ qty: i.qty, unit: i.unit, servings: kitchen.recipe(i.recipe_id)?.servings ?? 0 })) : [];
+		const a = usualAmount(earlier, Number(servings) || 4, p ?? null);
+		allUnits = false;
+		panel = { key: null, name, product_id, qty: showQty(a.qty), unit: a.unit, known: a.known };
+		q = '';
+	}
+	const loose = () => pick(looking.charAt(0).toUpperCase() + looking.slice(1), null);
+	/** Klaar voor het volgende: het veld leeg en het toetsenbord blijft open. */
+	function again() {
+		q = '';
+		flushSync();
+		searchEl?.focus();
+	}
+	function onEnter(e: KeyboardEvent) {
+		if (e.key !== 'Enter') return;
+		e.preventDefault();
+		if (!looking) return;
+		const exact = found.find((p) => p.name.toLowerCase() === looking.toLowerCase());
+		const hit = exact ?? matchProduct(looking, found) ?? found[0];
+		if (hit) pick(hit.name, hit.id);
+		else loose();
+	}
+	function openRow(r: Row) {
+		commit();
+		altFor = null;
+		q = '';
+		allUnits = false;
+		panel = { key: r.key, name: r.name, product_id: r.product_id, qty: showQty(r.qty), unit: r.unit ?? pantry.product(r.product_id ?? '')?.unit ?? 'st', known: false };
+	}
+	/** Neemt over wat er in het venstertje staat. */
+	function commit() {
+		if (!panel) return;
+		const p = panel;
+		const qty = readQty(p.qty);
+		const name = p.name.trim() || productName(p.product_id) || '';
+		panel = null;
+		if (!name) return;
+		const val = { qty, unit: qty === null ? null : p.unit, name, product_id: p.product_id };
+		if (p.key === null) insert({ key: key++, ...val, choice: null });
+		else rows = rows.map((r) => (r.key === p.key ? { ...r, ...val } : r));
+	}
+	function finish() {
+		const fresh = panel?.key === null;
+		commit();
+		if (fresh) again();
+	}
+	function drop() {
+		if (panel?.key != null) rows = rows.filter((r) => r.key !== panel!.key);
+		const fresh = panel?.key === null;
+		panel = null;
+		if (fresh) altFor = null;
+	}
+	function alternative() {
+		const k = panel?.key ?? null;
+		commit();
+		altFor = k;
+		again();
+	}
+
+	/** Hele regels worden losse ingrediënten. */
+	function addLines(text: string) {
 		const before = rows.length;
-		rows = withLines(rows, draft);
-		draft = '';
+		rows = withLines(rows, text);
 		const fresh = rows.slice(before);
-		const loose = fresh.filter((r) => !r.product_id).length;
-		if (fresh.length > 1) added = `${fresh.length} ingrediënten toegevoegd${loose ? `, ${loose} nog niet gekoppeld` : ''}`;
+		const none = fresh.filter((r) => !r.product_id).length;
+		added = fresh.length ? `${fresh.length === 1 ? '1 ingrediënt' : `${fresh.length} ingrediënten`} toegevoegd${none ? `, ${none} nog niet gekoppeld` : ''}` : '';
 	}
+	/** Een geplakte lijst werkt ook gewoon in het zoekveld. */
+	function onPaste(e: ClipboardEvent) {
+		const text = e.clipboardData?.getData('text') ?? '';
+		if (!text.trim().includes('\n')) return;
+		e.preventDefault();
+		q = '';
+		addLines(text);
+	}
+	/** Tijdens het zoeken staat het veld bovenin, zodat de suggesties boven het toetsenbord passen. */
+	const searching = $derived(!!looking);
+	const upTop = () => searchEl?.closest('.search')?.scrollIntoView({ block: 'start' });
+	$effect(() => {
+		if (searching) upTop();
+	});
+	// Even wachten tot het toetsenbord er is.
+	const onFocus = () => setTimeout(() => document.activeElement === searchEl && upTop(), 250);
 	const focus = (el: HTMLElement) => el.focus();
 	/** Het venster begint bovenaan, ook als de knop Wijzigen onderaan stond. */
 	const toTop = (el: HTMLElement) => {
@@ -126,10 +227,6 @@
 	let busy = $state(false);
 	let error = $state('');
 
-	function onRowInput(r: Row) {
-		if (!r.touched) r.product_id = matchProduct(parseIngredient(r.text).name, pantry.products)?.id ?? null;
-	}
-
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		error = '';
@@ -137,15 +234,16 @@
 			nameEl?.focus();
 			return (error = 'Geef het gerecht een naam.');
 		}
-		addDraft();
+		if (badQty) return (error = `De hoeveelheid van ${panel!.name} klopt nog niet.`);
+		// Wat nog openstaat, hoort er ook bij.
+		commit();
+		if (paste?.trim()) addLines(paste);
+		paste = null;
+		if (looking) insert(rowFromText(q));
+		q = '';
 		busy = true;
 		try {
-			const filled = rows.filter((r) => r.text.trim() || r.product_id);
-			const ings = filled
-				.map((r) => {
-					const p = parseIngredient(r.text);
-					return { product_id: r.product_id, name: ingredientName(p.name, productName(r.product_id)).slice(0, 120), qty: p.qty, unit: p.unit, choice: r.choice && filled.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null };
-				});
+			const ings = rows.map((r) => ({ product_id: r.product_id, name: ingredientName(r.name, productName(r.product_id)).slice(0, 120), qty: r.qty, unit: r.qty === null ? null : r.unit, choice: r.choice && rows.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null }));
 			const rec = await kitchen.saveRecipe(
 				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite: start.favorite ?? false, meal_type: mealType, base: base || null, protein: protein || null, yield_label: mealType === 'bakken' ? yields.trim() || null : null },
 				ings
@@ -168,7 +266,35 @@
 	</div>
 {/snippet}
 
-<form class="stack" onsubmit={save} {@attach toTop}>
+{#snippet amount(p: Panel)}
+	<div class="amount">
+		{#if p.key === null}
+			<div class="head"><strong>{p.name}</strong><span class="hint">{p.product_id ? (p.known ? 'zoals jullie vaker doen' : 'uit je voorraad') : 'niet gekoppeld'}</span></div>
+		{:else}
+			<input class="input" bind:value={p.name} maxlength="120" aria-label="Naam van het ingrediënt" />
+		{/if}
+		<div class="qty">
+			<button class="pm" type="button" onclick={() => (p.qty = showQty(stepQty(readQty(p.qty), p.unit, -1)))} disabled={!readQty(p.qty)} aria-label="Hoeveelheid minder">−</button>
+			<input class={{ bad: badQty }} inputmode="decimal" bind:value={p.qty} placeholder="–" maxlength="8" aria-label="Hoeveelheid" aria-invalid={badQty} onfocus={(e) => e.currentTarget.select()} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!badQty) finish(); } }} />
+			<button class="pm" type="button" onclick={() => (p.qty = showQty(stepQty(readQty(p.qty), p.unit, 1)))} aria-label="Hoeveelheid meer">+</button>
+		</div>
+		<div class="units" role="group" aria-label="Eenheid">
+			{#each units as u (u.id)}<button type="button" class={{ on: p.unit === u.id }} aria-pressed={p.unit === u.id} onclick={() => (p.unit = u.id)}>{u.name}</button>{/each}
+			{#if !allUnits}<button type="button" class="moreu" onclick={() => (allUnits = true)} aria-label="Andere eenheden">Meer</button>{/if}
+		</div>
+		{#if p.key !== null || !p.product_id}
+			<div class="from"><span>Uit voorraad</span><Choice small label="Product uit je voorraad" bind:value={p.product_id} options={productOptions} /></div>
+		{/if}
+		{#if !p.qty.trim()}<p class="hint">Zonder hoeveelheid telt het niet mee voor je boodschappen.</p>{:else if badQty}<p class="hint warn">Dit getal herken ik niet. Typ bijvoorbeeld 1,5 of 1/2.</p>{/if}
+		<div class="do">
+			<button type="button" class={['btn', p.key !== null && 'del']} onclick={drop}>{p.key === null ? 'Terug' : 'Verwijderen'}</button>
+			<button type="button" class="btn primary" onclick={finish} disabled={badQty}>{p.key === null ? 'Toevoegen' : 'Klaar'}</button>
+		</div>
+		{#if p.key !== null}<button type="button" class="link" onclick={alternative}>+ Of iets anders</button>{/if}
+	</div>
+{/snippet}
+
+<form class={['stack', searching && 'room']} onsubmit={save} {@attach toTop}>
 	<section class="card">
 		<input class="title" bind:this={nameEl} bind:value={name} maxlength="100" placeholder="Naam van het gerecht" aria-label="Naam" />
 		<div class="pills">
@@ -187,32 +313,55 @@
 	</section>
 
 	<section class="card" aria-label="Ingrediënten">
-		<h3>Ingrediënten</h3>
-		{#if !rows.length}<p class="hint">Typ er één, of plak je hele lijst in één keer.</p>{/if}
-		{#each view as { r, or }, i (r.key)}
+		<div class="top">
+			<h3>Ingrediënten</h3>
+			{#if paste === null}<button type="button" class="link" onclick={() => { commit(); altFor = null; q = ''; paste = ''; }}>Lijst plakken</button>{/if}
+		</div>
+		{#each view as { r, or } (r.key)}
 			{const s = $derived(shown(r))}
 			<div class={['ing', or && 'alt']}>
-				<button type="button" class="line" onclick={() => (openKey = openKey === r.key ? null : r.key)} aria-expanded={openKey === r.key}>
-					<span class="q">{or ? `of ${s.qty}` : s.qty}</span>
-					<span class="n">{s.name}{#if s.prod}<span class="prod">{' · '}{s.prod}</span>{/if}</span>
-					{#if !r.product_id && r.text.trim()}<span class="loose">niet gekoppeld</span>{/if}
-				</button>
-				{#if openKey === r.key}
-					<div class="edit">
-						<input class="input" bind:value={r.text} oninput={() => onRowInput(r)} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openKey = null; } }} placeholder="Hoeveelheid en ingrediënt" aria-label={`Ingrediënt ${i + 1}`} {@attach focus} />
-						<div class="from"><span>Uit voorraad</span><Choice small label={`Product voor ingrediënt ${i + 1}`} bind:value={r.product_id} onchange={() => (r.touched = true)} options={productOptions} /></div>
-						<div class="acts">
-							<button type="button" onclick={() => addAlternative(r)} disabled={!r.text.trim() && !r.product_id}>+ Of iets anders</button>
-							<button type="button" class="del" onclick={() => { rows = rows.filter((x) => x.key !== r.key); openKey = null; }} aria-label={`Ingrediënt ${i + 1} verwijderen`}>Verwijderen</button>
-						</div>
-					</div>
+				{#if panel?.key === r.key}
+					{@render amount(panel)}
+				{:else}
+					<button type="button" class="line" onclick={() => openRow(r)} aria-label={`${[or ? 'of' : '', s.qty, r.name].filter(Boolean).join(' ')} wijzigen`}>
+						<span class="q">{or ? `of ${s.qty}` : s.qty}</span>
+						<span class="n">{r.name}{#if s.prod}<span class="prod">{' · '}{s.prod}</span>{/if}</span>
+						{#if !r.product_id}<span class="loose">niet gekoppeld</span>{/if}
+					</button>
 				{/if}
 			</div>
 		{/each}
-		<div class="add">
-			<textarea rows="1" bind:value={draft} oninput={onDraft} placeholder={rows.length ? 'Voeg toe of plak een lijst' : 'Bijvoorbeeld 2 uien'} aria-label="Ingrediënt toevoegen, of plak een hele lijst" enterkeyhint="enter"></textarea>
-			<button type="button" onclick={addDraft} disabled={!draft.trim()} aria-label="Toevoegen"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4v12M4 10h12" /></svg></button>
-		</div>
+
+		{#if paste !== null}
+			<div class="paste">
+				<textarea class="input" rows="6" bind:value={paste} placeholder={'Plak of typ hier je lijst, één per regel:\n400 g tomaten\n1 ui\n2 el olie'} aria-label="Lijst met ingrediënten" {@attach focus}></textarea>
+				<div class="do">
+					<button type="button" class="btn" onclick={() => (paste = null)}>Terug</button>
+					<button type="button" class="btn primary" onclick={() => { addLines(paste!); paste = null; }} disabled={!paste.trim()}>Toevoegen</button>
+				</div>
+			</div>
+		{:else if panel?.key === null}
+			{@render amount(panel)}
+		{:else if !panel}
+			<div class="search">
+				{#if altRow}<div class="altfor"><span>Keuze naast <strong>{altRow.name}</strong></span><button type="button" class="link" onclick={() => (altFor = null)}>Annuleren</button></div>{/if}
+				<div class="find">
+					<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M16.5 16.5L21 21" /></svg>
+					<input bind:this={searchEl} bind:value={q} oninput={() => (added = '')} onkeydown={onEnter} onpaste={onPaste} onfocus={onFocus} maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="Ingrediënt toevoegen" aria-label="Ingrediënt toevoegen" />
+				</div>
+				{#if looking}
+					<div class="found">
+						{#each found as p (p.id)}
+							{const have = $derived(pantry.stockOf(p.id))}
+							<button type="button" onclick={() => pick(p.name, p.id)}><span class="nm">{p.name}{#if p.brand}<span class="prod">{' · '}{p.brand}</span>{/if}</span><span class="hint">{have > 0 ? fmtStock(p, have) : 'niet in huis'}</span></button>
+						{/each}
+						<button type="button" class="new" onclick={loose}>"{looking}" zo toevoegen</button>
+					</div>
+				{:else if !rows.length}
+					<p class="hint tip">Typ een paar letters en kies. "200 g tomaten" in één keer mag ook.</p>
+				{/if}
+			</div>
+		{/if}
 		<p class={['hint', 'said', !added && 'sr-only']} role="status">{added}</p>
 		{#if hasVariants}<p class="hint said">Bij het plannen kies je welke variant het wordt.</p>{/if}
 	</section>
@@ -250,12 +399,14 @@
 </form>
 
 <style>
+	/* Extra ruimte om het zoekveld naar boven te kunnen schuiven. */
+	.room .savebar { margin-top: 45vh; }
 	.card { padding: 14px 16px; }
 	h3 { margin: 0 0 4px; font-size: 16px; }
 	.hint { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
 	.said { padding: 2px 0 6px; }
 	.title { width: 100%; height: 48px; margin-top: -8px; padding: 0; border: none; background: none; color: var(--ink); font-size: 20px; font-weight: 700; }
-	.title:focus, .add textarea:focus, .area:focus { outline: none; }
+	.title:focus, .area:focus { outline: none; }
 	.title:focus { box-shadow: inset 0 -2px 0 var(--green); }
 	.pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
 	.pills button, .kinds button { min-height: 44px; padding: 0 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -276,18 +427,41 @@
 	.n { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: break-word; }
 	.prod { font-weight: 400; color: var(--muted); }
 	.loose { flex-shrink: 0; font-size: 13px; color: var(--muted); }
-	.edit { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 10px; }
+	.top { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 40px; margin-top: -6px; }
+	.top h3 { margin: 0; }
+	.link { min-height: 44px; padding: 0; border: none; background: none; color: var(--green); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+	.amount { margin: 8px 0; padding: 14px; display: flex; flex-direction: column; gap: 12px; border: 2px solid var(--green); border-radius: 14px; }
+	.head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+	.head strong { font-size: 17px; overflow-wrap: anywhere; }
+	.head .hint { flex-shrink: 0; max-width: 50%; text-align: right; }
+	.qty { display: flex; justify-content: center; align-items: center; gap: 14px; }
+	.qty .pm { width: 48px; height: 48px; font-size: 22px; }
+	.qty input { width: 116px; height: 52px; padding: 0 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); font: inherit; font-size: 24px; font-weight: 700; text-align: center; }
+	.qty .bad { border-color: var(--danger); }
+	.units { display: flex; flex-wrap: wrap; gap: 6px; }
+	.units button { flex: 1 0 auto; min-width: 38px; min-height: 44px; padding: 0 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+	.units .on { border-color: var(--green); background: var(--green-soft); color: var(--green-ink); }
+	.units .moreu { border-style: dashed; color: var(--muted); }
 	.from { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
-	.acts { display: flex; justify-content: space-between; }
-	.acts button { min-height: 44px; padding: 0; border: none; background: none; color: var(--green); font-size: 14px; font-weight: 600; cursor: pointer; }
-	.acts .del { color: var(--danger); }
-	.acts button:disabled { opacity: 0.5; }
-	.add { display: flex; align-items: center; gap: 8px; }
-	.ing + .add { border-top: 1px solid var(--line); }
-	.add textarea { flex: 1; min-width: 0; height: 48px; padding: 12px 0; border: none; resize: none; overflow: hidden; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 24px; white-space: nowrap; }
-	.add:focus-within { box-shadow: inset 0 -2px 0 var(--green); }
-	.add button { width: 44px; height: 44px; margin-right: -10px; display: grid; place-items: center; padding: 0; border: none; background: none; color: var(--green); cursor: pointer; }
-	.add button:disabled { color: var(--muted); }
+	.do { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+	.do .btn { padding: 0 8px; }
+	.del { color: var(--danger); }
+	.amount > .link { align-self: flex-start; margin: -6px 0 -8px; }
+	.warn { color: var(--danger); }
+	.paste { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
+	.paste textarea { height: auto; padding: 12px 14px; font-size: 16px; line-height: 1.5; resize: none; }
+	.search { padding-top: 8px; scroll-margin-top: 8px; }
+	.altfor { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; }
+	.find { height: 52px; padding: 0 14px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--muted); border-radius: 14px; background: var(--card); color: var(--muted); }
+	.find:focus-within { padding: 0 13px; border: 2px solid var(--green); }
+	.find input { flex: 1; min-width: 0; height: 44px; padding: 0; border: none; outline: none; background: none; color: var(--ink); font: inherit; font-size: 16px; }
+	.found { margin-top: 8px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+	.found button { width: 100%; min-height: 50px; padding: 6px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; border: none; background: var(--card); color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+	.found button + button { border-top: 1px solid var(--line); }
+	.found .nm { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+	.found .hint { flex-shrink: 0; }
+	.found .new { background: var(--bg); color: var(--green-ink); font-weight: 600; }
+	.tip { padding-top: 8px; }
 	.area { width: 100%; padding: 4px 0; border: none; resize: none; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.5; field-sizing: content; min-height: 104px; }
 	.area:focus { box-shadow: inset 0 -2px 0 var(--green); }
 

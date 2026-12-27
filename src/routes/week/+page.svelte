@@ -9,7 +9,7 @@
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { addDaysISO, daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
-	import { dietName, type Meal, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
+	import { dietName, type Leftover, type Meal, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -108,14 +108,18 @@
 	const earlier = $derived(now > 0 ? rows.slice(0, now) : []);
 	const today = $derived(now >= 0 ? rows[now] : undefined);
 	const later = $derived(now >= 0 ? rows.slice(now + 1) : rows);
-	/** Drie voorstellen voor een lege dag, zonder gerechten die eerder die week al staan. */
-	function suggest(d: string): Sugg[] {
+	/** Voorstellen voor een lege dag, zonder gerechten die eerder die week al staan. */
+	function suggest(d: string, max = 3): Sugg[] {
 		const used = rows.filter((x) => x.d < d && x.p?.recipe_id).map((x) => ({ date: x.d, recipe_id: x.p!.recipe_id!, choices: x.p!.choices }));
 		return kitchen.suggestions(d, used, 12)
 			.filter((x) => x.score > -10 && !used.some((u) => u.recipe_id === x.r.id))
-			.slice(0, 3)
+			.slice(0, max)
 			.map((x) => ({ ...x, stock: fromStock(x.r, x.choices), cost: kitchen.costPerPortion(x.r.id, x.choices), variant: kitchen.variantOf(x.r.id, x.choices), diet: kitchen.dietOf(x.r, x.choices) }));
 	}
+	// Vandaag nog niets gepland: één voorstel tegelijk, met restjes die op moeten voorop.
+	let tipNo = $state(0);
+	const tips = $derived(today && !today.p && !planRecipe && ready ? [...kitchen.freeLeftovers(today.d).slice(0, 1).map((l) => ({ l, x: undefined })), ...suggest(today.d, 6).map((x) => ({ l: undefined, x }))] : []);
+	const tip = $derived(tips.length ? tips[tipNo % tips.length] : undefined);
 	const why = (x: Sugg) => {
 		return x.reasons.length ? x.reasons[0] : x.stock.length ? `uit voorraad: ${x.stock.slice(0, 2).join(', ')}` : '';
 	};
@@ -423,18 +427,22 @@
 	{/if}
 {/snippet}
 
+{#snippet restFacts(l: Leftover)}{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · <span class="amber">{l.location === 'vriezer' ? 'in de vriezer' : `moet op t/m ${fmtDate(l.until)}`}</span>{/snippet}
+{#snippet suggPrice(x: Sugg)}{x.cost && !x.cost.complete ? '± ' : ''}{fmtEuro((x.cost?.cost ?? 0) * kitchen.portions({ eaters: null, guests: 0 }))}{/snippet}
+{#snippet suggFacts(x: Sugg)}{x.r.prep_minutes ? `${x.r.prep_minutes} min` : ''}{#if x.diet}{x.r.prep_minutes ? ' · ' : ''}<span class={{ good: x.diet === 'vegan' || x.diet === 'vega' }}>{dietName(x.diet)}</span>{/if}{why(x) ? `${x.r.prep_minutes || x.diet ? ' · ' : ''}${why(x)}` : ''}{/snippet}
+
 {#snippet picks(d: string)}
 	<div class="picks">
 		{#each kitchen.freeLeftovers(d).slice(0, 1) as l (l.id)}
 			<button class="sugg" onclick={() => planLeftover(d, l)} disabled={busy === `s-${d}`}>
 				<span class="sname"><span>Restjes: {l.name}</span></span>
-				<span class="smeta">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · <span class="amber">{l.location === 'vriezer' ? 'in de vriezer' : `moet op t/m ${fmtDate(l.until)}`}</span></span>
+				<span class="smeta">{@render restFacts(l)}</span>
 			</button>
 		{/each}
 		{#each suggest(d) as x (x.r.id)}
 			<button class="sugg" onclick={() => planSuggestion(d, x)} disabled={busy === `s-${d}`}>
-				<span class="sname"><span>{x.r.name}{x.variant ? ` · ${x.variant}` : ''}</span>{#if x.cost}<span class="sprice">{x.cost.complete ? '' : '± '}{fmtEuro(x.cost.cost * kitchen.portions({ eaters: null, guests: 0 }))}</span>{/if}</span>
-				<span class="smeta">{x.r.prep_minutes ? `${x.r.prep_minutes} min` : ''}{#if x.diet}{x.r.prep_minutes ? ' · ' : ''}<span class={{ good: x.diet === 'vegan' || x.diet === 'vega' }}>{dietName(x.diet)}</span>{/if}{why(x) ? `${x.r.prep_minutes || x.diet ? ' · ' : ''}${why(x)}` : ''}</span>
+				<span class="sname"><span>{x.r.name}{x.variant ? ` · ${x.variant}` : ''}</span>{#if x.cost}<span class="sprice">{@render suggPrice(x)}</span>{/if}</span>
+				<span class="smeta">{@render suggFacts(x)}</span>
 			</button>
 		{/each}
 		<button class="other" onclick={() => openDay(d)}>Iets anders, restjes of uit eten</button>
@@ -463,8 +471,24 @@
 		{:else if planRecipe}
 			<button class="top big" onclick={() => openDay(d)}>Kies een gerecht</button>
 		{:else}
-			<div class="big">Wat eten we?</div>
-			{@render picks(d)}
+			{#if tip}
+				<div class="meta">Nog niets gepland. Voorstel:</div>
+				<div class="head2">
+					<div class="grow">
+						<div class="big">{tip.l ? `Restjes: ${tip.l.name}` : `${tip.x.r.name}${tip.x.variant ? ` · ${tip.x.variant}` : ''}`}</div>
+						<div class="meta">{#if tip.l}{@render restFacts(tip.l)}{:else}{@render suggFacts(tip.x)}{/if}</div>
+					</div>
+					{#if tip.x?.cost}<div class="price"><span>{@render suggPrice(tip.x)}</span></div>{/if}
+				</div>
+				<div class="two">
+					<button class="btn small primary" onclick={() => (tip.l ? planLeftover(d, tip.l) : planSuggestion(d, tip.x))} disabled={busy === `s-${d}`}>Kiezen</button>
+					{#if tips.length > 1}<button class="btn small" onclick={() => tipNo++}>Ander voorstel</button>{:else}<button class="btn small" onclick={() => openDay(d)}>Zelf kiezen</button>{/if}
+				</div>
+				{#if tips.length > 1}<button class="self" onclick={() => openDay(d)}>Zelf kiezen, restjes of uit eten</button>{/if}
+			{:else}
+				<div class="big">Nog niets gepland</div>
+				<div class="two one"><button class="btn small primary" onclick={() => openDay(d)}>Kies een gerecht</button></div>
+			{/if}
 		{/if}
 		{@render extras(row)}
 		{#if p && !planRecipe}
@@ -607,7 +631,8 @@
 
 	.picks { display: flex; flex-direction: column; }
 	.day .picks { padding: 0 16px 8px 76px; }
-	.today .picks { margin-top: 6px; }
+	.one { grid-template-columns: 1fr; }
+	.self { min-height: 44px; margin-bottom: -8px; padding: 0; border: none; background: none; color: var(--green); font-size: 15px; font-weight: 600; cursor: pointer; }
 	.picks > * { width: 100%; border: none; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.sugg { min-height: 52px; padding: 7px 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
 	.sname { width: 100%; display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; line-height: 1.35; }

@@ -56,6 +56,23 @@ export function parseIngredient(line: string): Parsed {
 	return { qty, unit: unit ?? (qty !== null ? 'st' : null), name: rest.trim() || text };
 }
 
+/** Een getypte of geplakte lijst in losse ingrediënten. alt: hoort als "of" bij het ingrediënt ervoor. */
+export function splitIngredients(text: string): { text: string; alt: boolean }[] {
+	const out: { text: string; alt: boolean }[] = [];
+	for (const raw of text.split(/\r?\n/)) {
+		let line = raw.replace(/^[\s•●▪◦*·□☐▢–—-]+/, '').replace(/\s+/g, ' ').trim();
+		// Tussenkopjes horen er niet bij, zoals "Voor de saus:".
+		if (!line || line.endsWith(':') || /^ingredi[eë]nten$/i.test(line)) continue;
+		const alt = /^of\s+/i.test(line);
+		if (alt) line = line.replace(/^of\s+/i, '');
+		// "200 g linzen of 300 g gehakt" zijn twee keuzes; "1 of 2 uien" en "peper of zout" niet.
+		const parts = line.split(/\s+of\s+/i);
+		const full = parts.length > 1 && parts.every((x) => { const p = parseIngredient(x); return p.qty !== null && p.name !== x; });
+		(full ? parts : [line]).forEach((t, i) => out.push({ text: t, alt: alt || i > 0 }));
+	}
+	return out;
+}
+
 /** Naam van een ingrediënt. Is alleen een hoeveelheid ingevuld ("4" of "200 g"), dan de naam van het gekozen product. */
 export function ingredientName(name: string, productName?: string | null): string {
 	const n = name.trim();

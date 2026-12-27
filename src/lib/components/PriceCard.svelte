@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import { agoText, fmtEuro, fmtDate, addDaysISO, todayISO } from '#lib/format.js';
 	import type { Price, Product } from '#lib/types.js';
 	import Choice from './Choice.svelte';
@@ -29,6 +30,10 @@
 		if (pr.is_offer) t.push(`aanbieding${pr.offer_until ? ` t/m ${fmtDate(pr.offer_until)}` : ''}`);
 		else if (bio && disc > 0) t.push(`met ${disc}% bio-korting`);
 		if (pr.seen) t.push(`${agoText(pr.seen.on)} gezien door ${pr.seen.households > 1 ? `${pr.seen.households} anderen` : 'een ander'}`);
+		if (!pr.seen && !pr.is_offer) {
+			const news = pantry.changeText(product.id, pr.store_id, bio);
+			if (news) t.push(news);
+		}
 		if (cheap) t.push('goedkoopst');
 		if (pr.store_id && pr.store_id === product.store_id) t.push('vaste winkel');
 		return t.join(', ');
@@ -50,6 +55,8 @@
 		error = '';
 		try {
 			await pantry.addPrice(product.id, store, n, offer, offer ? until : null, organic);
+			const news = offer ? '' : pantry.changeText(product.id, store, organic);
+			if (news) toast.show(`${product.name}: ${news}`, 'ok', 6000);
 			adding = false;
 			price = '';
 			offer = false;

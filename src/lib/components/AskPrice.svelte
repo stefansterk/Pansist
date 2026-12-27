@@ -2,6 +2,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { shopping, type ShoppingItem } from '#lib/shopping.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import { addDaysISO, agoText, fmtEuro, fmtPack, todayISO } from '#lib/format.js';
 
 	/** Wat kost het? Na het afvinken (item), of los voor een product op de lijst. */
@@ -15,15 +16,18 @@
 	/** Van een ander huishouden: alleen als hulp, want jij ziet wat het nu echt kost. */
 	const seen = known?.seen ? known : null;
 	const last = seen ? null : known;
+	/** Staat er een bio-prijs, dan gaat het hier ook over de bio-prijs. */
+	const bio = !!known?.organic;
+	const disc = p ? pantry.discountAt(p.id, sid, bio) : 0;
 	const elsewhere = p ? pantry.pricesOf(p.id).find((x) => x.store_id !== sid && (!known || x.price < known.price - 0.005)) : undefined;
-	let price = $state(last ? last.price.toFixed(2).replace('.', ',') : '');
+	let price = $state(last ? pantry.shelfPrice(last).toFixed(2).replace('.', ',') : '');
 	let offer = $state(!!last?.is_offer);
 	let until = $state(last?.offer_until ?? addDaysISO(todayISO(), 6));
 	let busy = $state(false);
 	let error = $state('');
 
 	function same() {
-		price = seen!.price.toFixed(2).replace('.', ',');
+		price = pantry.shelfPrice(seen!).toFixed(2).replace('.', ',');
 		offer = seen!.is_offer;
 		until = seen!.offer_until ?? until;
 	}
@@ -34,8 +38,10 @@
 		busy = true;
 		error = '';
 		try {
-			if (item) await shopping.paid(item, n, offer, offer ? until : null);
-			else if (p) await pantry.addPrice(p.id, sid, n, offer, offer ? until : null);
+			if (item) await shopping.paid(item, n, offer, offer ? until : null, bio);
+			else if (p) await pantry.addPrice(p.id, sid, n, offer, offer ? until : null, bio);
+			const news = p && !offer && (!last || last.is_offer || Math.abs(n - pantry.shelfPrice(last)) > 0.005) ? pantry.changeText(p.id, sid, bio) : '';
+			if (news) toast.show(`${p!.name}: ${news}`, 'ok', 6000);
 			onDone();
 		} catch (err) {
 			error = friendlyError(err);
@@ -47,10 +53,10 @@
 
 {#if p}
 	<form class="stack" onsubmit={save}>
-		<p class="sub" style="margin: 0">{last ? `Vorige keer ${fmtEuro(last.price)}` : seen ? 'Nog geen eigen prijs' : 'Nog geen prijs bekend'}{pantry.store(sid) ? ` bij ${pantry.store(sid)!.name}` : ''}, {fmtPack(p)}.</p>
+		<p class="sub" style="margin: 0">{last ? `Vorige keer ${fmtEuro(pantry.shelfPrice(last))}` : seen ? 'Nog geen eigen prijs' : 'Nog geen prijs bekend'}{pantry.store(sid) ? ` bij ${pantry.store(sid)!.name}` : ''}, {fmtPack(p)}{bio ? ', biologisch' : ''}.{disc > 0 ? ` Vul de prijs van het schap in; je bio-korting van ${disc}% rekent Pansist zelf uit.` : ''}</p>
 		<!-- svelte-ignore a11y_autofocus -->
 		<input class="input" inputmode="decimal" placeholder="€ 0,00" bind:value={price} aria-label={`Prijs ${fmtPack(p)}`} autofocus onfocus={(e) => e.currentTarget.select()} />
-		{#if seen}<button type="button" class="seen" onclick={same}><span>Een ander zag {agoText(seen.seen!.on)} {seen.is_offer ? 'een aanbieding voor' : ''} {fmtEuro(seen.price)}</span><b>Klopt</b></button>{/if}
+		{#if seen}<button type="button" class="seen" onclick={same}><span>Een ander zag {agoText(seen.seen!.on)} {seen.is_offer ? 'een aanbieding voor' : ''} {fmtEuro(pantry.shelfPrice(seen))}</span><b>Klopt</b></button>{/if}
 		<label class="chk"><input type="checkbox" bind:checked={offer} /> Aanbieding</label>
 		{#if offer}<label class="chk">Geldig t/m <input class="input" type="date" bind:value={until} style="max-width: 180px" /></label>{/if}
 		{#if elsewhere}<p class="note" style="margin: 0">Goedkoper bij {pantry.store(elsewhere.store_id)?.name ?? 'een andere winkel'}: {fmtEuro(elsewhere.price)}{elsewhere.seen ? `, ${agoText(elsewhere.seen.on)} gezien door een ander` : ''}</p>{/if}

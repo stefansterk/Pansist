@@ -75,6 +75,7 @@
 	const times = (l: typeof waste) => l.reduce((n, w) => n + (Number(w.qty ?? 1) < 0 ? -1 : 1), 0);
 	const tossedLeft = $derived(times(waste.filter((w) => w.unit === 'portie')));
 	const tossed = $derived(Math.max(0, times(waste.filter((w) => w.unit !== 'portie'))));
+	const changes = $derived(pantry.changesSince(from));
 	const maxCook = $derived(Math.max(1, ...cooks.map((c) => c.n)));
 </script>
 
@@ -135,6 +136,15 @@
 		</section>
 	{/if}
 
+	{#if changes.length}
+		<section class="card stack">
+			<h2>Prijzen die veranderden</h2>
+			{#each changes.slice(0, 8) as x (`${x.p.id}|${x.store?.id}|${x.organic}`)}
+				<div class="row"><span>{x.p.name}{x.organic ? ' (bio)' : ''}{#if x.store}<span class="at">{x.store.name}</span>{/if}</span><span class="chg"><s>{fmtEuro(x.c.from)}</s> <strong class={{ up: x.c.diff > 0 }}>{fmtEuro(x.c.to)}</strong></span></div>
+			{/each}
+		</section>
+	{/if}
+
 	{#if spent && spent.perStore.size}
 		<section class="card stack">
 			<h2>Uitgaven per winkel</h2>
@@ -173,4 +183,8 @@
 	.top li { display: list-item; }
 	.top li span.sub { float: right; }
 	.row { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
+	.at { display: block; font-size: 13px; color: var(--muted); }
+	.chg { white-space: nowrap; }
+	.chg s { color: var(--muted); font-size: 14px; }
+	.chg .up { color: var(--amber); }
 </style>

@@ -862,15 +862,18 @@ class Shopping {
 
 	/** Betaalde prijs vastleggen: voor de uitgaven, en als actuele prijs bij die winkel. */
 	/** Prijs per verpakking na het afvinken; een aanbieding telt alleen tot de einddatum. */
-	async paid(item: ShoppingItem, price: number, offer: boolean, until: string | null) {
+	async paid(item: ShoppingItem, price: number, offer: boolean, until: string | null, bio = false) {
 		this.hh();
 		const p = item.product_id ? pantry.product(item.product_id) : undefined;
 		if (!p) return;
-		const total = Math.round(price * ((item.qty ?? p.pack) / p.pack) * 100) / 100;
+		// price is de prijs van het schap; betaald is die min de bio-korting (niet op aanbiedingen).
+		const store = item.store_id ?? p.store_id;
+		const paid = offer ? price : price * (1 - pantry.discountAt(p.id, store, bio) / 100);
+		const total = Math.round(paid * ((item.qty ?? p.pack) / p.pack) * 100) / 100;
 		const { error } = await supabase!.from('shopping_items').update({ price_paid: total }).eq('id', item.id);
 		if (error) throw error;
 		this.items = this.items.map((x) => (x.id === item.id ? { ...x, price_paid: total } : x));
-		await pantry.addPrice(p.id, item.store_id ?? p.store_id, price, offer, until);
+		await pantry.addPrice(p.id, store, price, offer, until, bio);
 	}
 	async setPaid(item: ShoppingItem, total: number) {
 		this.hh();
@@ -878,7 +881,15 @@ class Shopping {
 		if (error) throw error;
 		this.items = this.items.map((x) => (x.id === item.id ? { ...x, price_paid: total } : x));
 		const p = item.product_id ? pantry.product(item.product_id) : undefined;
-		if (p && item.qty) await pantry.addPrice(p.id, item.store_id ?? p.store_id, Math.round((total / (item.qty / p.pack)) * 100) / 100);
+		if (!p || !item.qty) return;
+		// Hier vul je in wat je betaalde; bewaard wordt de prijs van het schap, dus zonder bio-korting.
+		const store = item.store_id ?? p.store_id;
+		const known = pantry.priceAt(p.id, store);
+		const bio = !!known?.organic;
+		// Loopt er een aanbieding, dan is dit de actieprijs en niet ineens de gewone prijs.
+		const offer = !!known?.is_offer;
+		const disc = offer ? 0 : pantry.discountAt(p.id, store, bio);
+		await pantry.addPrice(p.id, store, Math.round((total / (item.qty / p.pack) / (1 - disc / 100)) * 100) / 100, offer, known?.offer_until ?? null, bio);
 	}
 
 	/** Uit beeld, niet weg: de aankopen tellen mee voor de statistieken en de vaste boodschappen. */

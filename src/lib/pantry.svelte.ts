@@ -5,12 +5,13 @@ import { supabase } from './supabase';
 import { auth } from './auth.svelte';
 import type { Batch, Price, Product, Store, Used } from './types';
 import { CATEGORIES } from './types';
-import { addDaysISO, daysUntil, todayISO } from './format';
+import { addDaysISO, dayText, daysUntil, fmtEuro, todayISO } from './format';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
 import { asPrice, plausible, type SharedPrice } from './sharedPrices';
+import { changeOf, type PriceChange } from './priceChange';
 
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
 
@@ -350,14 +351,42 @@ class Pantry {
 		const list = [...this.ownOf(pid), ...this.sharedOf(pid)].filter((x) => x.store_id === storeId && !!x.organic === bio);
 		const offer = list.find((x) => x.is_offer && (!x.offer_until || x.offer_until >= today));
 		let regular = list.find((x) => !x.is_offer) ?? null;
-		// Bio-korting van de winkel geldt voor een bio-prijs en voor producten die zelf biologisch zijn.
-		const own = this.product(pid);
-		const st = this.store(storeId ?? '');
-		// Mijn AH Premium geeft dezelfde korting ook op AH Terra.
-		const disc = bio || (own && (this.isBio(own) || (st && isAH(st) && isTerra(own)))) ? (st?.bio_discount ?? 0) : 0;
+		const disc = this.discountAt(pid, storeId, bio);
 		if (regular && disc > 0) regular = { ...regular, price: Math.round(regular.price * (100 - disc)) / 100 };
 		if (offer && (!regular || offer.price < regular.price)) return offer;
 		return regular;
+	}
+	/** Bio-korting van de winkel in procenten: voor een bio-prijs en voor producten die zelf biologisch zijn. */
+	discountAt(pid: string, storeId: string | null, bio: boolean): number {
+		const own = this.product(pid);
+		const st = this.store(storeId ?? '');
+		// Mijn AH Premium geeft dezelfde korting ook op AH Terra.
+		return bio || (own && (this.isBio(own) || (st && isAH(st) && isTerra(own)))) ? (st?.bio_discount ?? 0) : 0;
+	}
+	/** De prijs zoals hij op het schap staat, dus zonder de bio-korting die priceAt eraf haalt. */
+	shelfPrice(pr: Price): number {
+		return (this.prices.find((x) => x.id === pr.id) ?? this.shared.find((x) => x.id === pr.id) ?? pr).price;
+	}
+	/** Is de gewone prijs bij deze winkel veranderd? Alleen uit eigen prijzen. */
+	changeAt(pid: string, storeId: string | null, bio = false): PriceChange | null {
+		return changeOf(this.ownOf(pid), storeId, bio);
+	}
+	/** Alle prijzen die sinds een dag veranderden, grootste verschil eerst. */
+	changesSince(from: string): { p: Product; store: Store | undefined; organic: boolean; c: PriceChange }[] {
+		const seen = new Set<string>();
+		return this.prices.flatMap((x) => {
+			const k = `${x.product_id}|${x.store_id}|${!!x.organic}`;
+			const p = this.product(x.product_id);
+			if (x.is_offer || !p || seen.has(k)) return [];
+			seen.add(k);
+			const c = this.changeAt(p.id, x.store_id, !!x.organic);
+			return c && c.since.slice(0, 10) >= from ? [{ p, store: this.store(x.store_id), organic: !!x.organic, c }] : [];
+		}).sort((a, b) => Math.abs(b.c.diff / b.c.from) - Math.abs(a.c.diff / a.c.from));
+	}
+	/** Na het invullen: "€ 0,20 duurder dan op 3 dec", of niets als het gelijk bleef. */
+	changeText(pid: string, storeId: string | null, bio = false): string {
+		const c = this.changeAt(pid, storeId, bio);
+		return c ? `${fmtEuro(Math.abs(c.diff))} ${c.diff > 0 ? 'duurder' : 'goedkoper'} dan ${dayText(c.was)}` : '';
 	}
 	/** Per winkel de geldende prijs, goedkoopste eerst. */
 	pricesOf(pid: string, bio?: boolean): Price[] {

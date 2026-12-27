@@ -77,3 +77,9 @@ export const agoText = (iso: string) => {
 	const n = -daysUntil(iso);
 	return n <= 0 ? 'vandaag' : n === 1 ? 'gisteren' : `${n} dagen geleden`;
 };
+/** "gisteren" of "op 3 dec", in een zin over het verleden. */
+export const dayText = (at: string) => {
+	const d = new Date(at);
+	const n = -daysUntil(localISO(d));
+	return n === 1 ? 'gisteren' : `op ${d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}`;
+};

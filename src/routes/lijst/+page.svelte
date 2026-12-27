@@ -137,6 +137,11 @@
 		const p = pantry.product(l.product_id)!;
 		return { seen: !!(best.seen || here.seen), store: pantry.store(best.store_id)?.name ?? 'elders', save: (here.price - best.price) * (l.qty / p.pack) };
 	};
+	/** Kort geleden duurder geworden bij deze winkel: dan was de oude prijs … */
+	const dearer = (l: Line) => {
+		const c = l.product_id && !offerOf(l) ? pantry.changeAt(l.product_id, l.store_id, bioPrice(l)) : null;
+		return c && c.diff > 0 && c.since.slice(0, 10) >= addDaysISO(todayISO(), -21) ? c : null;
+	};
 	const offerOf = (l: Line) => {
 		if (!l.product_id) return null;
 		const pr = pantry.priceAt(l.product_id, l.store_id, bioPrice(l));
@@ -531,11 +536,12 @@
 										<button onclick={() => run(l.key, () => shopping.accept(l.store_id, l.product_id))} disabled={busy === l.key} aria-label={l.state === 'weg' ? `${l.name} van de lijst halen` : `${l.name} verlagen`}>{l.state === 'weg' ? 'Verwijderen' : 'Verlagen'}</button>
 									</div>
 								{/if}
-								{#if offerOf(l) || cheaperElsewhere(l) || isBio(l) || (!l.state && shopping.changeOf(l))}
+								{#if offerOf(l) || dearer(l) || cheaperElsewhere(l) || isBio(l) || (!l.state && shopping.changeOf(l))}
 									<span class="tags">
 										{#if !l.state && shopping.changeOf(l)}<span class="new">{shopping.changeOf(l) === 'nieuw' ? 'nieuw' : `${shopping.changeOf(l)} nodig`}</span>{/if}
 										{#if isBio(l)}<span class="bio">bio</span>{/if}
 										{#if offerOf(l)}<span class="offer">aanbieding{offerOf(l)!.offer_until ? ` t/m ${fmtDate(offerOf(l)!.offer_until!)}` : ''}</span>{/if}
+										{#if dearer(l)}<span class="late">duurder, was {fmtEuro(dearer(l)!.from)}</span>{/if}
 										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}{cheaperElsewhere(l)!.seen ? ', volgens anderen' : ''}</span>{/if}
 									</span>
 								{/if}

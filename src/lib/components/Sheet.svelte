@@ -23,9 +23,9 @@
 </dialog>
 
 <style>
-	dialog { border: none; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92dvh; border-radius: 22px 22px 0 0; background: var(--bg); color: var(--ink); }
+	dialog { border: none; padding: 0; margin: auto auto var(--kb, 0px); width: 100%; max-width: 560px; max-height: min(92dvh, calc(var(--seen, 100dvh) - 12px)); border-radius: 22px 22px 0 0; background: var(--bg); color: var(--ink); }
 	dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-	@media (min-width: 640px) { dialog { margin: auto; border-radius: 22px; } }
+	@media (min-width: 640px) { dialog { margin: auto; border-radius: 22px; } :global(.typing) dialog { margin-bottom: var(--kb, 0px); } }
 	.inner { padding: 16px 16px calc(env(safe-area-inset-bottom) + 20px); }
 	.inner.bare { padding: 0; }
 	.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }

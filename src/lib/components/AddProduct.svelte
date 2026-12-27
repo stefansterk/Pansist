@@ -7,6 +7,7 @@
 	import { supabase } from '#lib/supabase.js';
 	import OffPhotos from './OffPhotos.svelte';
 	import { fmtQty } from '#lib/format.js';
+	import { matching } from '#lib/matchOrder.js';
 	import type { Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
 	import QuickProduct from './QuickProduct.svelte';
@@ -67,7 +68,7 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-	const own = $derived(q.trim().length < 1 ? [] : pantry.products.filter((p) => norm(`${p.name} ${p.brand ?? ''}`).includes(norm(q.trim())) && (!storeFilter || p.store_id === storeFilter) && ownFits(p)).slice(0, 8));
+	const own = $derived(q.trim().length < 1 ? [] : matching(pantry.products, q, (p) => p.name, (p) => p.brand ?? '').filter((p) => (!storeFilter || p.store_id === storeFilter) && ownFits(p)).slice(0, 8));
 	// Winkelfilter: Open Food Facts kan niet op winkel zoeken, dus ruimer ophalen en hier filteren.
 	const fits = $derived(rankResults(filterStore ? offResults.filter((o) => offSoldAt(o, filterStore.name)) : offResults, searched, (o) => !!matchStore(o, pantry.stores), kitchen.prefs.allergies));
 	const shown = $derived(fits.slice(0, limit));
@@ -223,7 +224,7 @@
 		<ProductForm initial={draft} isNew {offUnknown} {askStock} {start} askStore={kilo !== null || start > 0} onSaved={saved} onCancel={() => { kilo = null; start = 0; mode = 'search'; }} />
 	{/key}
 {:else}
-	<div class="stack">
+	<div class="stack steady">
 		<div class="row">
 			<input class="input" type="search" placeholder="Zoek een product" bind:value={q} oninput={onInput} aria-label="Zoek een product" />
 			<button class="btn scan" onclick={() => (mode = 'scan')} aria-label="Barcode scannen">

@@ -14,6 +14,7 @@
 	import { resetStores } from '#lib/stores.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
+	import { watchKeyboard } from '#lib/keyboard.js';
 
 	let { children } = $props();
 
@@ -45,7 +46,11 @@
 			}
 		};
 		document.addEventListener('visibilitychange', save);
-		return () => document.removeEventListener('visibilitychange', save);
+		const stop = watchKeyboard();
+		return () => {
+			document.removeEventListener('visibilitychange', save);
+			stop();
+		};
 	});
 
 	$effect(() => {

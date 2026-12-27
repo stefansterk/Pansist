@@ -233,6 +233,12 @@
 	});
 	// Even wachten tot het toetsenbord er is.
 	const onFocus = () => setTimeout(() => document.activeElement === searchEl && upTop(), 250);
+	$effect(() => {
+		const v = window.visualViewport;
+		const again = () => requestAnimationFrame(() => requestAnimationFrame(() => document.activeElement === searchEl && upTop()));
+		v?.addEventListener('resize', again);
+		return () => v?.removeEventListener('resize', again);
+	});
 	const focus = (el: HTMLElement) => el.focus();
 	/** Het venster begint bovenaan, ook als de knop Wijzigen onderaan stond. */
 	const toTop = (el: HTMLElement) => {

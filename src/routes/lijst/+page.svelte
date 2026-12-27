@@ -24,6 +24,7 @@
 	import { CATEGORIES } from '#lib/types.js';
 	import { addDaysISO, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
+	import { matching } from '#lib/matchOrder.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import UsualCard from '#lib/components/UsualCard.svelte';
@@ -77,7 +78,7 @@
 	const routeLearned = $derived(activeStore?.kind === 'winkel' && routes.learned(activeStore.id));
 
 	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-	const suggestions = $derived(text.trim().length < 2 ? [] : pantry.products.filter((p) => norm(p.name).includes(norm(text.trim()))).slice(0, 5));
+	const suggestions = $derived(text.trim().length < 2 ? [] : matching(pantry.products, text, (p) => p.name).slice(0, 5));
 
 	const qtyText = (l: Line) => {
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;

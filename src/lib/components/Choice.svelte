@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string | null">
 	import { tick } from 'svelte';
+	import { matching } from '#lib/matchOrder.js';
 	import Sheet from './Sheet.svelte';
 	import StoreDot from './StoreDot.svelte';
 
@@ -21,8 +22,7 @@
 	let btn: HTMLButtonElement | undefined = $state();
 	const cur = $derived(options.find((o) => o.id === value));
 	const searchable = $derived(options.length > 12);
-	const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-	const shown = $derived(q.trim() ? options.filter((o) => plain(`${o.name} ${o.hint ?? ''}`).includes(plain(q.trim()))) : options);
+	const shown = $derived(matching(options, q, (o) => o.name, (o) => o.hint ?? ''));
 
 	function show() {
 		q = '';
@@ -52,7 +52,7 @@
 
 {#if open}
 	<Sheet bind:open title={label}>
-		<div class="choice">
+		<div class={['choice', searchable && 'steady']}>
 			{#if searchable}<input class="input find" type="search" placeholder="Zoeken" bind:value={q} aria-label="Zoeken in de lijst" onkeydown={(e) => e.key === 'Enter' && e.preventDefault()} />{/if}
 			{#if shown.length}
 				<div class="rows">

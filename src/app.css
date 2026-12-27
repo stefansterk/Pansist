@@ -58,6 +58,10 @@ button, input { font: inherit; color: inherit; }
 .pm:disabled { opacity: 0.4; cursor: default; }
 /* Knoppen onderin een venster, altijd in beeld. */
 .savebar { position: sticky; bottom: 0; z-index: 2; margin: 0 -16px calc(-20px - env(safe-area-inset-bottom)); padding: 10px 16px calc(env(safe-area-inset-bottom) + 14px); display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; background: var(--bg); border-top: 1px solid var(--line); }
+/* Met het toetsenbord open is elke regel nodig: de knoppen staan dan gewoon onderaan het formulier. */
+.typing .savebar { position: static; }
+/* Zoekvenster: vaste hoogte, zodat het veld niet verspringt als er minder resultaten zijn. */
+.steady { min-height: min(70dvh, calc(var(--seen, 100dvh) - 110px)); align-content: start; }
 .savebar .error { grid-column: 1 / -1; }
 .getline { font-size: 14px; line-height: 1.4; margin: 0; }
 .getline b { color: var(--amber); }

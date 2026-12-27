@@ -159,7 +159,6 @@
 	/** Wat er voor deze dag nog gehaald moet worden; alleen vandaag en morgen, en zolang er nog iets te koken is. */
 	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length) ? c.missing.map((m) => pantry.product(m.product_id)?.name.toLowerCase()).filter(Boolean) : []);
 	const planName = (p: MealPlan, r: Recipe | undefined) => (p.kind === 'recept' ? (r?.name ?? 'Gerecht verwijderd') : p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? 'Uit eten of bestellen' : 'Geen avondeten thuis');
-	const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric' });
 	const away = $derived(plansInView.filter((p) => p.kind === 'uit' || p.kind === 'geen').length);
 
 	// ---------- nog niet duidelijk of het gekookt is ----------
@@ -378,6 +377,8 @@
 	<svg class={['arrow', open && 'up']} aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4" /></svg>
 {/snippet}
 
+{#snippet date(d: string)}<span class="date"><span class="wd">{weekday(d)}</span><span class="dn">{dayNum(d)}</span></span>{/snippet}
+
 {#snippet plus()}<svg class="plus" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4v12M4 10h12" /></svg>{/snippet}
 
 {#snippet gap(d: string)}<div class={['gap', !!drag && 'on', drag?.gap === d && 'hot']} data-gap={d}></div>{/snippet}
@@ -449,9 +450,10 @@
 	{const done = $derived(!!p && (!!p.cooked_at || !!p.skipped))}
 	<section class={['card', 'today', p?.cooked_at && 'cooked', drag?.from === d && 'src', drag?.over === d && 'hot']} data-day={d} aria-label="Vandaag">
 		{#if p && !planRecipe && kitchen.movable(d)}{@render grip(d, planName(p, r))}{/if}
-		<div class="when">Vandaag, {longDay(d)}</div>
+		<div class="when">Vandaag</div>
 		{#if p}
 			<div class="head2">
+				{@render date(d)}
 				<div class="grow">
 					<button class="top big" onclick={() => openDay(d)}>{@render dish(p, r)}</button>
 					<div class="meta">{@render facts(p, r)}</div>
@@ -463,7 +465,7 @@
 				{@render price(p)}
 			</div>
 		{:else}
-			<button class="top pickrow" onclick={() => tapDay(row)} aria-expanded={planRecipe ? undefined : pickDay === d}><span class="grow">Kies een gerecht</span>{@render plus()}</button>
+			<button class="top pickrow" onclick={() => tapDay(row)} aria-expanded={planRecipe ? undefined : pickDay === d}>{@render date(d)}<span class="grow">Kies een gerecht</span>{@render plus()}</button>
 			{#if pickDay === d && !planRecipe}{@render picks(d)}{/if}
 		{/if}
 		{@render extras(row)}
@@ -487,7 +489,7 @@
 	<div class={['day', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked', drag?.from === d && 'src', drag?.over === d && 'hot']} data-day={d}>
 		<div class="main">
 			<button class="top" onclick={() => tapDay(row)} aria-expanded={!p && !planRecipe && d >= todayISO() ? pickDay === d : undefined}>
-				<span class="date"><span class="wd">{weekday(d)}</span><span class="dn">{dayNum(d)}</span></span>
+				{@render date(d)}
 				{#if p}
 					<span class="what">
 						<span class="name"><span>{@render dish(p, r)}</span>{#if (p.kind === 'recept' || p.kind === 'restjes') && !p.skipped}{#if p.cooks.length}<span class="avs" role="img" aria-label={`${names(p.cooks)} ${p.cooks.length > 1 ? 'koken' : 'kookt'}`}>{#each p.cooks as id (id)}<Avatar {id} size={20} />{/each}</span>{:else if d >= todayISO() && !p.cooked_at}<span class="avs" role="img" aria-label="nog geen kok"><Avatar size={20} /></span>{/if}{/if}</span>
@@ -552,7 +554,8 @@
 	.today .grip { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; }
 	.today .plus { margin-right: -2px; }
 	.when { font-size: 13px; font-weight: 600; color: var(--green); padding-right: 40px; }
-	.head2 { margin-bottom: 6px; display: flex; justify-content: space-between; gap: 12px; }
+	.head2 { margin-bottom: 6px; display: flex; gap: 10px; }
+	.head2 .date { padding-top: 5px; }
 	.big { font-size: 20px; font-weight: 700; line-height: 1.25; }
 	.top.big { padding: 2px 0 4px; }
 	.today .price { padding: 8px 0 0; justify-content: flex-start; }
@@ -608,7 +611,8 @@
 
 	.picks { display: flex; flex-direction: column; }
 	.day .picks { padding: 0 16px 8px 76px; }
-	.pickrow { width: 100%; min-height: 44px; margin-bottom: -8px; padding: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 16px; }
+	.pickrow { width: 100%; min-height: 44px; margin-bottom: -8px; padding: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 15px; }
+	.pickrow .dn { color: var(--ink); }
 	/* Even ver ingesprongen als bij de andere dagen. */
 	.today .picks { margin: 8px 0 -8px; padding-left: 60px; }
 	.picks > * { width: 100%; border: none; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; }

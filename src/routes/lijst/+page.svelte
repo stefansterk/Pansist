@@ -27,6 +27,7 @@
 	import Empty from '#lib/components/Empty.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import UsualCard from '#lib/components/UsualCard.svelte';
+	import CompareStores from '#lib/components/CompareStores.svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -381,6 +382,7 @@
 		});
 	}
 
+	let compareOpen = $state(false);
 	let priceFor = $state<string>('');
 	let priceText = $state('');
 	async function savePaid(item: ShoppingItem) {
@@ -609,6 +611,7 @@
 
 		{#if priced > 0}
 			<div class="total"><span>Geschat{priced < visibleLines.length ? ` (${priced} van ${visibleLines.length} met prijs)` : ''}</span><strong>{fmtEuro(total)}</strong></div>
+			{#if store === 'alle' && !whenOn && pantry.stores.length > 1}<button class="compare card" onclick={() => (compareOpen = true)}><span>Vergelijk winkels</span><span aria-hidden="true">›</span></button>{/if}
 		{/if}
 
 		{#each shopping.orders as o (`${o.store_id}|${o.date}`)}
@@ -701,6 +704,8 @@
 <Sheet bind:open={priceLineOpen} title={priceLine ? `Prijs van ${priceLine.name}` : 'Prijs'}>
 	{#if priceLine}{#key priceLine.key}<AskPrice product={priceLine.product_id} storeId={priceLine.store_id} onDone={() => (priceLineOpen = false)} />{/key}{/if}
 </Sheet>
+
+<Sheet bind:open={compareOpen} title="Vergelijk winkels"><CompareStores lines={now} /></Sheet>
 
 <Sheet bind:open={planOpen} title={activeStore ? `Bezorging ${activeStore.name}` : 'Bezorging'}>
 	{#if planOpen && activeStore}<PlanDelivery store={activeStore} onDone={(m, ms) => { planOpen = false; toast.show(m, 'ok', ms); }} />{/if}
@@ -864,6 +869,7 @@
 	.offer { font-size: 11px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
 	.cheaper { font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green-ink); padding: 2px 7px; border-radius: 999px; }
 	.total { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 4px 0; color: var(--muted); }
+	.compare { width: 100%; min-height: 48px; padding: 6px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
 	.total strong { color: var(--ink); font-size: 18px; }
 	.paid { display: grid; grid-template-columns: 70px auto; gap: 4px; }
 	.paid .input { min-height: 38px; padding: 0 8px; font-size: 15px; }

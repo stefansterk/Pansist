@@ -394,12 +394,22 @@ class Pantry {
 		const stores = [...new Set([...this.ownOf(pid), ...this.sharedOf(pid)].map((x) => x.store_id))];
 		return stores.map((s) => this.priceAt(pid, s, bio)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
 	}
+	/** De prijs bij precies deze winkel: bio als dat gewenst en daar bekend is, anders de gewone. */
+	private priceIn(pid: string, storeId: string | null, want?: boolean | null): Price | null {
+		return (this.wantsBio(pid, want) ? this.priceAt(pid, storeId, true) : null) ?? this.priceAt(pid, storeId, false);
+	}
+	/** Kosten bij precies deze winkel, of null als we de prijs daar niet kennen. */
+	costIn(pid: string, qty: number, storeId: string, want?: boolean | null): number | null {
+		const p = this.product(pid);
+		const pr = p && this.priceIn(pid, storeId, want);
+		return pr ? (qty / p.pack) * pr.price : null;
+	}
 	/** Prijs die telt: bij de opgegeven winkel, anders de vaste winkel, anders de goedkoopste. want = bio voor dit gerecht. */
 	pick(pid: string, storeId?: string | null, want?: boolean | null): Price | null {
 		const p = this.product(pid);
 		if (!p) return null;
 		const bio = this.wantsBio(pid, want);
-		const at = (s: string | null) => (bio ? this.priceAt(pid, s, true) : null) ?? this.priceAt(pid, s, false);
+		const at = (s: string | null) => this.priceIn(pid, s, want);
 		return (storeId !== undefined ? at(storeId) : null) ?? at(p.store_id) ?? this.pricesOf(pid, bio && this.hasBioPrice(pid))[0] ?? null;
 	}
 	/** Gewone prijs zonder aanbieding bij dezelfde winkel. */

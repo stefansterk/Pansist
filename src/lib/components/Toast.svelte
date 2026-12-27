@@ -2,17 +2,31 @@
 	import { toast } from '#lib/toast.svelte.js';
 
 	// Als popover in de bovenste laag, zodat de melding ook boven een geopend venster zichtbaar is.
+	// Zolang er een venster open is, kun je alleen daarbinnen tikken; daarom hangt de melding dan in dat venster.
 	let el: HTMLDivElement | undefined = $state();
-	$effect(() => {
+	let home: HTMLElement | null = null;
+	function show() {
 		if (!el || !('showPopover' in el)) return;
 		try {
-			if (toast.message) {
-				if (el.matches(':popover-open')) el.hidePopover();
-				el.showPopover();
-			} else if (el.matches(':popover-open')) el.hidePopover();
+			if (el.matches(':popover-open')) el.hidePopover();
+			if (!toast.message) return;
+			home ??= el.parentElement;
+			const host = [...document.querySelectorAll<HTMLDialogElement>('dialog:modal')].pop() ?? home;
+			if (host && el.parentElement !== host) host.append(el);
+			el.showPopover();
 		} catch {
 			/* oudere browser: gewone weergave */
 		}
+	}
+	$effect(show);
+	// Een venster dat open- of dichtgaat, mag de melding niet meenemen.
+	$effect(() => {
+		const again = () => toast.message && requestAnimationFrame(show);
+		document.addEventListener('close', again, true);
+		return () => {
+			document.removeEventListener('close', again, true);
+			el?.remove();
+		};
 	});
 </script>
 

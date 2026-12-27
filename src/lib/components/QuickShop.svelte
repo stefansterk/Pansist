@@ -34,7 +34,7 @@
 		if (!p) return null;
 		const here = pantry.priceAt(r.id, sid);
 		const pr = here ?? pantry.pricesOf(r.id)[0] ?? null;
-		return pr ? { v: (pr.price * r.qty) / p.pack, known: !!here, offer: !!here?.is_offer } : null;
+		return pr ? { v: (pr.price * r.qty) / p.pack, known: !!here && !here.seen, offer: !!here?.is_offer } : null;
 	}
 	const totals = $derived(stores.map((s) => { const ps = all.map((r) => priceAt(r, s.id)); return { s, sum: ps.reduce((a, x) => a + (x?.v ?? 0), 0), sure: ps.length > 0 && ps.every((x) => x?.known) }; }));
 	/** Standaard: waar de meeste producten vandaan komen, en bij gelijke stand de goedkoopste. */

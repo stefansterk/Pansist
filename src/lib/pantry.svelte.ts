@@ -10,6 +10,7 @@ import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
+import { asPrice, plausible, type SharedPrice } from './sharedPrices';
 
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
 
@@ -20,7 +21,12 @@ class Pantry {
 	stores = $state<Store[]>([]);
 	products = $state<Product[]>([]);
 	batches = $state<Batch[]>([]);
+	/** Zelf ingevulde prijzen, nieuwste eerst. */
 	prices = $state<Price[]>([]);
+	/** Deelt dit huishouden prijzen? null = nog niet bekend of niet beschikbaar. */
+	sharing = $state<boolean | null>(null);
+	/** Prijzen van andere huishoudens; een eigen prijs gaat altijd voor. */
+	private shared = $state<Price[]>([]);
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
@@ -60,6 +66,7 @@ class Pantry {
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
+		this.loadShared().catch(() => {});
 		if (!force) this.fillNutriScores().then(() => this.fillFacts()).catch(() => {});
 	}
 
@@ -141,6 +148,41 @@ class Pantry {
 		this.stores = [];
 		this.products = [];
 		this.batches = [];
+		this.prices = [];
+		this.shared = [];
+		this.sharing = null;
+	}
+
+	// ---------- prijzen delen ----------
+
+	/** Los van de rest: lukt dit niet, dan rekent de app gewoon met de eigen prijzen. */
+	async loadShared() {
+		const hh = this.household;
+		if (!supabase || !hh) return;
+		const s = await supabase.from('price_sharing').select('household_id');
+		if (this.household !== hh || s.error) return;
+		const on = s.data.length > 0;
+		const r = on ? await supabase.rpc('shared_prices') : null;
+		if (this.household !== hh) return;
+		this.sharing = on;
+		this.shared = r && !r.error ? (r.data as SharedPrice[]).map(asPrice) : [];
+	}
+	async setSharing(on: boolean) {
+		this.hh();
+		const { error } = await supabase!.rpc('set_price_sharing', { p_on: on });
+		if (error) throw error;
+		this.sharing = on;
+		if (!on) this.shared = [];
+		await this.loadShared();
+	}
+	private ownOf(pid: string) {
+		return this.prices.filter((x) => x.product_id === pid);
+	}
+	private sharedOf(pid: string) {
+		const list = this.shared.filter((x) => x.product_id === pid);
+		if (!list.length) return list;
+		const own = this.ownOf(pid);
+		return list.filter((x) => plausible(x, own));
 	}
 
 	// ---------- afgeleide gegevens ----------
@@ -304,7 +346,8 @@ class Pantry {
 	priceAt(pid: string, storeId: string | null, bio?: boolean): Price | null {
 		if (bio === undefined) return (this.wantsBio(pid) ? this.priceAt(pid, storeId, true) : null) ?? this.priceAt(pid, storeId, false);
 		const today = todayISO();
-		const list = this.prices.filter((x) => x.product_id === pid && x.store_id === storeId && !!x.organic === bio);
+		// Eigen prijzen staan vooraan en gaan dus voor.
+		const list = [...this.ownOf(pid), ...this.sharedOf(pid)].filter((x) => x.store_id === storeId && !!x.organic === bio);
 		const offer = list.find((x) => x.is_offer && (!x.offer_until || x.offer_until >= today));
 		let regular = list.find((x) => !x.is_offer) ?? null;
 		// Bio-korting van de winkel geldt voor een bio-prijs en voor producten die zelf biologisch zijn.
@@ -319,7 +362,7 @@ class Pantry {
 	/** Per winkel de geldende prijs, goedkoopste eerst. */
 	pricesOf(pid: string, bio?: boolean): Price[] {
 		if (bio === undefined && this.wantsBio(pid) && this.hasBioPrice(pid)) bio = true;
-		const stores = [...new Set(this.prices.filter((x) => x.product_id === pid).map((x) => x.store_id))];
+		const stores = [...new Set([...this.ownOf(pid), ...this.sharedOf(pid)].map((x) => x.store_id))];
 		return stores.map((s) => this.priceAt(pid, s, bio)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
 	}
 	/** Prijs die telt: bij de opgegeven winkel, anders de vaste winkel, anders de goedkoopste. want = bio voor dit gerecht. */
@@ -332,14 +375,14 @@ class Pantry {
 	}
 	/** Gewone prijs zonder aanbieding bij dezelfde winkel. */
 	regularOf(pr: Price): Price | null {
-		return this.prices.find((x) => x.product_id === pr.product_id && x.store_id === pr.store_id && !!x.organic === !!pr.organic && !x.is_offer) ?? null;
+		return [...this.ownOf(pr.product_id), ...this.sharedOf(pr.product_id)].find((x) => x.store_id === pr.store_id && !!x.organic === !!pr.organic && !x.is_offer) ?? null;
 	}
 	/** Lopende aanbiedingen, per product en winkel de laatste. */
 	get offers(): { pr: Price; p: Product; regular: Price | null }[] {
 		const today = todayISO();
 		const seen = new Set<string>();
 		const out: { pr: Price; p: Product; regular: Price | null }[] = [];
-		for (const pr of this.prices) {
+		for (const pr of [...this.prices, ...this.products.flatMap((p) => this.sharedOf(p.id))]) {
 			const k = `${pr.product_id}|${pr.store_id}|${!!pr.organic}`;
 			const p = this.product(pr.product_id);
 			if (!pr.is_offer || !p || seen.has(k) || (pr.offer_until && pr.offer_until < today)) continue;
@@ -375,7 +418,7 @@ class Pantry {
 		return mode === 'altijd' || (mode === 'vers' && (p.category === 'groente' || p.category === 'zuivel'));
 	}
 	hasBioPrice(pid: string) {
-		return this.prices.some((x) => x.product_id === pid && x.organic);
+		return this.prices.some((x) => x.product_id === pid && x.organic) || this.sharedOf(pid).some((x) => x.organic);
 	}
 
 	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null, organic = false) {
@@ -404,12 +447,14 @@ class Pantry {
 			const { data, error } = await supabase!.from('products').update(row).eq('id', p.id).select().single();
 			if (error) throw error;
 			this.products = this.products.map((x) => (x.id === p.id ? { ...(data as Product), pack: Number(data.pack), min_qty: Number(data.min_qty) } : x));
+			if (this.sharing && data.barcode) this.loadShared().catch(() => {});
 			return data as Product;
 		}
 		const { data, error } = await supabase!.from('products').insert({ ...row, created_by: auth.session?.user.id }).select().single();
 		if (error) throw error;
 		const np = { ...(data as Product), pack: Number(data.pack), min_qty: Number(data.min_qty) };
 		if (!this.products.some((x) => x.id === np.id)) this.products = [...this.products, np];
+		if (this.sharing && np.barcode) this.loadShared().catch(() => {});
 		return np;
 	}
 

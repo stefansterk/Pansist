@@ -53,6 +53,8 @@ Elke push naar `main` bouwt en publiceert de site naar `https://stefansterk.gith
 
 ## Bijdragen aan Open Food Facts (eenmalig)
 
+**Prijzen delen** (staat uit; de beheerder zet het aan bij Meer → Huishouden): huishoudens die delen zien elkaars prijzen voor producten met dezelfde barcode bij dezelfde winkel, zonder te zien van wie. Er wordt niets gekopieerd, dus uitzetten werkt meteen. Een eigen prijs gaat altijd voor. De regels staan in `shared_prices()` en worden getest in `supabase/tests/prijzen_delen.test.mjs`.
+
 Producten die Open Food Facts nog niet kent, kunnen leden na het scannen delen. Dat gaat via de functie `off-bijdragen` onder het Open Food Facts-account van Pansist; bestaande producten worden nooit overschreven en er gaan geen persoonsgegevens mee. Per huishouden maximaal 30 per dag.
 
 1. Maak een account op [openfoodfacts.org](https://world.openfoodfacts.org).

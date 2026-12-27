@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
-	import { fmtEuro, fmtDate, addDaysISO, todayISO } from '#lib/format.js';
+	import { agoText, fmtEuro, fmtDate, addDaysISO, todayISO } from '#lib/format.js';
 	import type { Price, Product } from '#lib/types.js';
 	import Choice from './Choice.svelte';
 
@@ -28,6 +28,7 @@
 		const disc = pantry.store(pr.store_id)?.bio_discount ?? 0;
 		if (pr.is_offer) t.push(`aanbieding${pr.offer_until ? ` t/m ${fmtDate(pr.offer_until)}` : ''}`);
 		else if (bio && disc > 0) t.push(`met ${disc}% bio-korting`);
+		if (pr.seen) t.push(`${agoText(pr.seen.on)} gezien door ${pr.seen.households > 1 ? `${pr.seen.households} anderen` : 'een ander'}`);
 		if (cheap) t.push('goedkoopst');
 		if (pr.store_id && pr.store_id === product.store_id) t.push('vaste winkel');
 		return t.join(', ');
@@ -67,7 +68,7 @@
 			{#each [...list.map((pr, i) => ({ pr, bio: false, cheap: i === 0 && list.length > 1 })), ...bioList.map((pr, i) => ({ pr, bio: true, cheap: i === 0 && bioList.length > 1 }))] as { pr, bio, cheap } (`${pr.id}${bio}`)}
 				<div class="row">
 					<span><span class="nm">{pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{#if bio}<span class="bio">bio</span>{/if}</span>{#if extra(pr, bio, cheap)}<span class="ex">{extra(pr, bio, cheap)}</span>{/if}</span>
-					<span class="val">{fmtEuro(pr.price)}</span>
+					<span class={['val', pr.seen && 'seen']}>{fmtEuro(pr.price)}</span>
 				</div>
 			{/each}
 		</div>
@@ -114,6 +115,7 @@
 	.nm { display: flex; align-items: center; gap: 8px; font-size: 16px; }
 	.ex { display: block; font-size: 14px; color: var(--muted); line-height: 1.45; }
 	.val { font-size: 17px; font-weight: 600; }
+	.val.seen { color: var(--muted); }
 	.add { min-height: 52px; border-radius: 16px; color: var(--green-ink); }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.chk { display: flex; gap: 10px; align-items: center; font-size: 15px; min-height: 44px; }

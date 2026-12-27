@@ -126,6 +126,8 @@
 
 	// Kosten: per regel de prijs bij de winkel van die regel, anders de goedkoopste bekende
 	const costOf = (l: Line) => (l.product_id && l.qty ? pantry.costOf(l.product_id, l.qty, l.store_id, l.bio) : null);
+	/** Geschat met een prijs die een ander huishouden zag. */
+	const guess = (l: Line) => !!l.product_id && !!pantry.pick(l.product_id, l.store_id, l.bio)?.seen;
 	const cheaperElsewhere = (l: Line) => {
 		if (!l.product_id || !l.qty) return null;
 		const bio = bioPrice(l);
@@ -133,7 +135,7 @@
 		const best = pantry.pricesOf(l.product_id, bio)[0];
 		if (!here || !best || best.store_id === l.store_id || best.price >= here.price - 0.05) return null;
 		const p = pantry.product(l.product_id)!;
-		return { store: pantry.store(best.store_id)?.name ?? 'elders', save: (here.price - best.price) * (l.qty / p.pack) };
+		return { seen: !!(best.seen || here.seen), store: pantry.store(best.store_id)?.name ?? 'elders', save: (here.price - best.price) * (l.qty / p.pack) };
 	};
 	const offerOf = (l: Line) => {
 		if (!l.product_id) return null;
@@ -534,11 +536,11 @@
 										{#if !l.state && shopping.changeOf(l)}<span class="new">{shopping.changeOf(l) === 'nieuw' ? 'nieuw' : `${shopping.changeOf(l)} nodig`}</span>{/if}
 										{#if isBio(l)}<span class="bio">bio</span>{/if}
 										{#if offerOf(l)}<span class="offer">aanbieding{offerOf(l)!.offer_until ? ` t/m ${fmtDate(offerOf(l)!.offer_until!)}` : ''}</span>{/if}
-										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}</span>{/if}
+										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}{cheaperElsewhere(l)!.seen ? ', volgens anderen' : ''}</span>{/if}
 									</span>
 								{/if}
 							</div>
-							{#if costOf(l) !== null}<span class="cost">{fmtEuro(costOf(l)!)}</span>{/if}
+							{#if costOf(l) !== null}<span class="cost">{guess(l) ? '± ' : ''}{fmtEuro(costOf(l)!)}</span>{/if}
 							<button class="x" onclick={() => openMenu(l)} aria-label={`Meer voor ${l.name}`} aria-expanded={menuFor === l.key}>⋯</button>
 						</li>
 						{#if menuFor === l.key}

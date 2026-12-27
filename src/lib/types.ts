@@ -209,6 +209,8 @@ export type Price = {
 	offer_until: string | null;
 	organic?: boolean;
 	recorded_at: string;
+	/** Gezien door andere huishoudens die prijzen delen; niet zelf ingevuld. */
+	seen?: { on: string; households: number };
 };
 
 export type Leftover = {

@@ -72,3 +72,8 @@ export const fmtEuro = (n: number) => n.toLocaleString('nl-NL', { style: 'curren
 /** Naam om een product van een ander te onderscheiden: met merk als de namen gelijk zijn. */
 export const nameNextTo = (p: Pick<Product, 'name' | 'brand'>, other: Pick<Product, 'name'> | undefined) =>
 	other && p.brand && p.name.trim().toLowerCase() === other.name.trim().toLowerCase() ? `${p.name} (${p.brand})` : p.name;
+/** "vandaag", "gisteren" of "3 dagen geleden". */
+export const agoText = (iso: string) => {
+	const n = -daysUntil(iso);
+	return n <= 0 ? 'vandaag' : n === 1 ? 'gisteren' : `${n} dagen geleden`;
+};

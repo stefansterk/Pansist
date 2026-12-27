@@ -188,7 +188,7 @@
 		const pr = pantry.pick(productId);
 		if (!pr) return '';
 		const st = pantry.store(pr.store_id)?.name;
-		return st ? `${fmtEuro(pr.price)} bij ${st}` : fmtEuro(pr.price);
+		return `${pr.seen ? '± ' : ''}${fmtEuro(pr.price)}${st ? ` bij ${st}` : ''}`;
 	});
 	const subsText = $derived.by(() => {
 		const g = p ? pantry.groupOf(p) : [];

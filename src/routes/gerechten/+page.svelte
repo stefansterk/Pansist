@@ -8,7 +8,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
-	import { dietName, MEAL_TYPES, type Diet, type MealType, type Recipe } from '#lib/types.js';
+	import { MEAL_TYPES, type Diet, type MealType, type Recipe } from '#lib/types.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import { daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -16,6 +16,7 @@
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
 	import Ago from '#lib/components/Ago.svelte';
+	import DietMark from '#lib/components/DietMark.svelte';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
 
@@ -123,7 +124,7 @@
 		</div>
 		<div class="chips" role="group" aria-label="Dieet">
 			{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
-				<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{label}</button>
+				<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{#if id === 'alle'}{label}{:else}<DietMark diet={id as Diet} plain />{/if}</button>
 			{/each}
 		</div>
 		<ul class="card list">
@@ -134,7 +135,7 @@
 						<span class="meta">
 							{#if ns}<Nutri grade={ns.grade} approx={ns.approx} />{/if}
 							{#if (r.meal_type ?? 'diner') !== 'diner'}<span>{MEAL_TYPES.find((t) => t.id === r.meal_type)?.name}</span>{/if}
-							{#each ds as d (d)}<span class={['diet', d]}>{dietName(d)}</span>{/each}
+							{#each ds as d (d)}<DietMark diet={d} />{/each}
 							{#if cost && cost.save >= 0.05}<span class="deal">aanbieding</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
@@ -221,8 +222,6 @@
 	.meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 	.deal { font-weight: 700; color: #b06a00; }
 	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
-	.diet { font-weight: 600; }
-	.diet.vegan, .diet.vega { color: var(--green); }
 	.act { display: flex; justify-content: space-between; align-items: center; margin: -6px 0 4px -8px; }
 	.stars button { width: 34px; height: 40px; padding: 0; border: none; background: none; color: var(--line); font-size: 20px; cursor: pointer; }
 	.stars button.on { color: #e0a100; }

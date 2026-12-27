@@ -2,7 +2,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import Ago from './Ago.svelte';
-	import { dietName } from '#lib/types.js';
+	import DietMark from './DietMark.svelte';
 
 	let { dates, onDone }: { dates: string[]; onDone: () => void } = $props();
 
@@ -57,8 +57,8 @@
 {#snippet facts(p: (typeof proposals)[number], i: number)}
 	{const r = $derived(kitchen.recipe(p.recipe_id))}
 	{const ago = $derived(gap(i).ago)}
-	{const first = $derived([r?.prep_minutes ? `${r.prep_minutes} min` : '', r ? dietName(kitchen.dietOf(r, p.choices)) : ''].filter(Boolean).join(' · '))}
-	{first}{#if ago !== null}{first ? ' · ' : ''}<Ago days={ago} soon={ago < kitchen.prefs.no_repeat_days} />{/if}{p.reasons.length ? ` · ${p.reasons.slice(0, 2).join(' · ')}` : ''}
+	{const diet = $derived(r ? kitchen.dietOf(r, p.choices) : null)}
+	{r?.prep_minutes ? `${r.prep_minutes} min` : ''}{#if diet}{r?.prep_minutes ? ' · ' : ''}<DietMark {diet} />{/if}{#if ago !== null}{r?.prep_minutes || diet ? ' · ' : ''}<Ago days={ago} soon={ago < kitchen.prefs.no_repeat_days} />{/if}{p.reasons.length ? ` · ${p.reasons.slice(0, 2).join(' · ')}` : ''}
 {/snippet}
 
 <div class="stack">

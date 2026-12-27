@@ -1,10 +1,11 @@
 <script lang="ts">
+	import DietMark from './DietMark.svelte';
 	import Nutri from './Nutri.svelte';
 	import { allergyText, kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
 	import { fmtDate, fmtEuro } from '#lib/format.js';
-	import { dietName, MEAL_TYPES } from '#lib/types.js';
+	import { MEAL_TYPES } from '#lib/types.js';
 	import { ALLERGENS, allergyHits } from '#lib/allergens.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
@@ -74,7 +75,7 @@
 {:else}
 	<div class="stack">
 		<div class="sub" style="margin: 0">
-			{[r.yield_label ? `levert ${r.yield_label}` : `${r.servings} ${baking ? (r.servings === 1 ? 'portie' : 'porties') : r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), cost ? `${cost.complete ? '' : '± '}${baking ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}` : null, kitchen.isWholegrain(r.id) ? 'volkoren' : kitchen.canWholegrain(r.id) ? 'kan volkoren' : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).join(' · ')}
+			{[r.yield_label ? `levert ${r.yield_label}` : `${r.servings} ${baking ? (r.servings === 1 ? 'portie' : 'porties') : r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null].filter(Boolean).join(' · ')}{#each kitchen.dietsOf(r) as d, i (d)}{i ? ' of ' : ' · '}<DietMark diet={d} />{/each}{[cost ? `${cost.complete ? '' : '± '}${baking ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}` : null, kitchen.isWholegrain(r.id) ? 'volkoren' : kitchen.canWholegrain(r.id) ? 'kan volkoren' : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).map((t) => ` · ${t}`).join('')}
 		</div>
 		<div class="row3">
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen{r.meal_type && r.meal_type !== 'diner' ? ` bij ${MEAL_TYPES.find((t) => t.id === r.meal_type)!.name.toLowerCase()}` : ''}</button>{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DietMark from './DietMark.svelte';
 	import StoreDot from './StoreDot.svelte';
 	import Nutri from './Nutri.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -198,7 +199,7 @@
 		{/if}
 
 		<div class="chips" role="group" aria-label="Alleen producten die zijn">
-			{#each MARKS as m (m.id)}<button class={{ on: marks.includes(m.id) }} onclick={() => toggleMark(m.id)} aria-pressed={marks.includes(m.id)}>{m.name}</button>{/each}
+			{#each MARKS as m (m.id)}<button class={{ on: marks.includes(m.id) }} onclick={() => toggleMark(m.id)} aria-pressed={marks.includes(m.id)}>{#if m.id === 'vega' || m.id === 'vegan'}<DietMark diet={m.id} plain />{:else}{m.name}{/if}</button>{/each}
 		</div>
 
 		{#if own.length}

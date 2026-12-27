@@ -3,12 +3,13 @@
 	import CookMode from './CookMode.svelte';
 	import RecipeForm from './RecipeForm.svelte';
 	import Ago from './Ago.svelte';
+	import DietMark from './DietMark.svelte';
 	import Avatar from './Avatar.svelte';
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { addDaysISO, fmtDate, fmtEuro, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
-	import { dietName, type Choices, type Meal, type MealKind, type MealPlan, type Recipe } from '#lib/types.js';
+	import { type Choices, type Diet, type Meal, type MealKind, type MealPlan, type Recipe } from '#lib/types.js';
 
 	let { date, meal = 'diner', planId = null, presetRecipe = null, cook = false, start = false, onDone, onMeal }: { date: string; meal?: Meal; planId?: string | null; presetRecipe?: string | null; cook?: boolean; start?: boolean; onDone: () => void; onMeal?: (m: Meal, id?: string) => void } = $props();
 
@@ -56,7 +57,9 @@
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (kitchen.lastCooked(a.id) ?? '').localeCompare(kitchen.lastCooked(b.id) ?? '') || a.name.localeCompare(b.name, 'nl'))
 			.slice(0, 30)
 	);
-	const suggested = $derived(q.trim() || !dinner ? [] : kitchen.suggestions(date, [], { fits }).map((x) => ({ ...x, choices: want ? kitchen.choicesFor(x.r.id, date, want) : x.choices })));
+	/** Rest van de regel, met een punt ertussen als er al iets voor staat. */
+	const after = (lead: boolean, list: (string | null)[]) => list.filter(Boolean).map((t, i) => (lead || i ? ` · ${t}` : t)).join('');
+	const suggested = $derived(q.trim() || !dinner ? [] : kitchen.suggestions(date, [], { fits }).map((x) => { const choices = want ? kitchen.choicesFor(x.r.id, date, want) : x.choices; return { ...x, choices, diet: kitchen.dietOf(x.r, choices) }; }));
 	/** Staat dit gerecht binnenkort al op een andere dag? */
 	const alreadyOn = (rid: string) => kitchen.live.find((p) => p.recipe_id === rid && p.meal === meal && p.date !== date && p.date >= todayISO())?.date;
 	const priceOf = (rid: string, c?: Choices) => { const x = kitchen.costPerPortion(rid, c, bio); const r = kitchen.recipe(rid); return x ? `${x.complete ? '' : '± '}${fmtEuro(x.cost * (meal === 'bakken' ? (r?.servings ?? 1) : portionsNow))}${meal === 'bakken' ? ` per ${kitchen.unitOf(r)}` : ''}` : null; };
@@ -232,6 +235,8 @@
 	}
 </script>
 
+{#snippet first(r: Recipe, diets: Diet[])}{r.prep_minutes ? `${r.prep_minutes} min` : ''}{#each diets as d, i (d)}{i ? ' of ' : r.prep_minutes ? ' · ' : ''}<DietMark diet={d} />{/each}{/snippet}
+
 {#if moving && existing}
 	<div class="stack">
 		<p class="sub" style="margin: 0">Wat er op die dag staat, komt dan op {dayName(date)}.</p>
@@ -303,7 +308,7 @@
 			{#if picking || !recipe}
 				<div class="people" role="group" aria-label="Dieet">
 					{#each [[null, 'Alles'], ['vega', 'Vegetarisch'], ['vegan', 'Plantaardig']] as [k, label] (k ?? '')}
-						<button class={{ on: want === k }} aria-pressed={want === k} onclick={() => (want = k as typeof want)}>{label}</button>
+						<button class={{ on: want === k }} aria-pressed={want === k} onclick={() => (want = k as typeof want)}>{#if k}<DietMark diet={k as Diet} plain />{:else}{label}{/if}</button>
 					{/each}
 				</div>
 				{#if suggested.length}
@@ -312,7 +317,7 @@
 						{#each suggested as x (x.r.id)}
 							<li><button onclick={() => choose(x.r.id)}>
 								<span class="name">✨ {x.r.name}{kitchen.variantOf(x.r.id, x.choices) ? ` · ${kitchen.variantOf(x.r.id, x.choices)}` : ''}</span>
-								<span class="sub" style="margin: 0">{[x.r.prep_minutes ? `${x.r.prep_minutes} min` : null, dietName(kitchen.dietOf(x.r, x.choices))].filter(Boolean).join(' · ')}{#if x.gap.ago !== null}{' · '}<Ago days={x.gap.ago} soon={x.gap.ago < kitchen.prefs.no_repeat_days} />{/if}{[priceOf(x.r.id, x.choices), ...x.reasons.slice(0, 2)].filter(Boolean).map((t) => ` · ${t}`).join('')}</span>
+								<span class="sub" style="margin: 0">{@render first(x.r, x.diet ? [x.diet] : [])}{#if x.gap.ago !== null}{x.r.prep_minutes || x.diet ? ' · ' : ''}<Ago days={x.gap.ago} soon={x.gap.ago < kitchen.prefs.no_repeat_days} />{/if}{after(!!(x.r.prep_minutes || x.diet || x.gap.ago !== null), [priceOf(x.r.id, x.choices), ...x.reasons.slice(0, 2)])}</span>
 							</button></li>
 						{/each}
 					</ul>
@@ -322,7 +327,7 @@
 					{#each options as r (r.id)}
 						<li><button onclick={() => choose(r.id)}>
 							<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
-							<span class="sub" style="margin: 0">{[r.prep_minutes ? `${r.prep_minutes} min` : null, kitchen.dietsOf(r).map((d) => dietName(d)).join(' of '), priceOf(r.id), alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : null].filter(Boolean).join(' · ')}{#if !alreadyOn(r.id) && kitchen.gapFor(r.id, date).ago !== null}{' · '}<Ago days={kitchen.gapFor(r.id, date).ago!} soon={kitchen.gapFor(r.id, date).ago! < kitchen.prefs.no_repeat_days} />{/if}</span>
+							<span class="sub" style="margin: 0">{@render first(r, kitchen.dietsOf(r))}{after(!!(r.prep_minutes || kitchen.dietsOf(r).length), [priceOf(r.id), alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : null])}{#if !alreadyOn(r.id) && kitchen.gapFor(r.id, date).ago !== null}{' · '}<Ago days={kitchen.gapFor(r.id, date).ago!} soon={kitchen.gapFor(r.id, date).ago! < kitchen.prefs.no_repeat_days} />{/if}</span>
 						</button></li>
 					{:else}
 						<li class="sub">{q.trim() ? 'Niets gevonden.' : dinner ? 'Nog geen gerechten.' : `Nog geen recepten voor ${MEAL_NAMES[meal].toLowerCase()}. Maak er een, of zoek een ander gerecht op naam.`}</li>
@@ -333,7 +338,7 @@
 				<div class="chosen card">
 					<div>
 						<div class="name">{recipe.name}</div>
-						<div class="sub" style="margin: 0">{[dietName(kitchen.dietOf(recipe, choices)), recipe.prep_minutes ? `${recipe.prep_minutes} min` : null].filter(Boolean).join(' · ')}</div>
+						<div class="sub" style="margin: 0">{@render first(recipe, [kitchen.dietOf(recipe, choices)].filter((d) => d !== null))}</div>
 					</div>
 					<button class="btn link" onclick={() => (picking = true)}>Ander gerecht</button>
 				</div>

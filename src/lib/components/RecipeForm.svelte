@@ -162,9 +162,9 @@
 {#snippet counter(label: string, value: number | null, set: (v: number | null) => void, by: number, min: number, max: number)}
 	<div class="counter">
 		<span id="rf-counter">{label}</span>
-		<button type="button" onclick={() => set(step(value, -by, min, max))} aria-label={`${label} minder`}>−</button>
+		<button class="pm" type="button" onclick={() => set(step(value, -by, min, max))} aria-label={`${label} minder`}>−</button>
 		<input type="number" inputmode="numeric" {min} {max} {value} oninput={(e) => set(e.currentTarget.value === '' ? null : Number(e.currentTarget.value))} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); detail = ''; } }} aria-labelledby="rf-counter" placeholder="—" />
-		<button type="button" onclick={() => set(step(value, by, min, max))} aria-label={`${label} meer`}>+</button>
+		<button class="pm" type="button" onclick={() => set(step(value, by, min, max))} aria-label={`${label} meer`}>+</button>
 	</div>
 {/snippet}
 
@@ -203,7 +203,7 @@
 						<div class="from"><span>Uit voorraad</span><Choice small label={`Product voor ingrediënt ${i + 1}`} bind:value={r.product_id} onchange={() => (r.touched = true)} options={productOptions} /></div>
 						<div class="acts">
 							<button type="button" onclick={() => addAlternative(r)} disabled={!r.text.trim() && !r.product_id}>+ Of iets anders</button>
-							<button type="button" class="del" onclick={() => { rows = rows.filter((x) => x.key !== r.key); openKey = null; }} aria-label={`Ingrediënt ${i + 1} weghalen`}>Weghalen</button>
+							<button type="button" class="del" onclick={() => { rows = rows.filter((x) => x.key !== r.key); openKey = null; }} aria-label={`Ingrediënt ${i + 1} verwijderen`}>Verwijderen</button>
 						</div>
 					</div>
 				{/if}
@@ -242,7 +242,7 @@
 		{/if}
 	</section>
 
-	<div class="dock">
+	<div class="savebar">
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<button type="button" class="btn" onclick={onCancel}>Annuleren</button>
 		<button class="btn primary" disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
@@ -265,7 +265,6 @@
 	.kinds button { padding: 0 14px; border-radius: 22px; background: var(--card); }
 	.counter { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 15px; }
 	.counter span { flex: 1; }
-	.counter button { width: 44px; height: 44px; flex-shrink: 0; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); font-size: 20px; cursor: pointer; }
 	.counter input { width: 56px; height: 44px; padding: 0; border: none; background: none; color: var(--ink); font-size: 17px; font-weight: 700; text-align: center; appearance: textfield; }
 	.counter input::-webkit-inner-spin-button { display: none; }
 	.yield { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 15px; }
@@ -299,6 +298,4 @@
 	.opts .up { transform: rotate(180deg); }
 	.in { padding: 4px 0 16px; }
 	.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-	.dock { position: sticky; bottom: 0; z-index: 2; margin: 0 -16px calc(-20px - env(safe-area-inset-bottom)); padding: 10px 16px calc(env(safe-area-inset-bottom) + 14px); display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; background: var(--bg); border-top: 1px solid var(--line); }
-	.dock .error { grid-column: 1 / -1; }
 </style>

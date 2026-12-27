@@ -150,7 +150,7 @@
 			</ul>
 		{/if}
 
-		{#if counts.inhuis > 0}<button class="btn" onclick={() => (checkOpen = true)}>{pantry.doubts.length ? `Snelle voorraadcheck · ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'twijfelgeval' : 'twijfelgevallen'}` : 'Voorraad nalopen'}{checkedLast ? ` · laatst ${fmtDate(checkedLast)}` : ''}</button>{/if}
+		{#if counts.inhuis > 0}<button class="card check" onclick={() => (checkOpen = true)}><span>{pantry.doubts.length ? `Snelle voorraadcheck, ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'product' : 'producten'}` : 'Voorraad nalopen'}{#if checkedLast}<span class="last">{' · '}laatst {fmtDate(checkedLast)}</span>{/if}</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		<input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" />
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
@@ -182,8 +182,8 @@
 								</span>
 							</button>
 							<div class="quick">
-								<button onclick={() => quick(p, -1)} disabled={busyId === p.id || stock <= 0} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} minder`}>−</button>
-								<button onclick={() => quick(p, 1)} disabled={busyId === p.id} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} erbij`}>+</button>
+								<button class="pm" onclick={() => quick(p, -1)} disabled={busyId === p.id || stock <= 0} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} minder`}>−</button>
+								<button class="pm" onclick={() => quick(p, 1)} disabled={busyId === p.id} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} erbij`}>+</button>
 							</div>
 						</li>
 					{/each}
@@ -209,6 +209,8 @@
 </Sheet>
 
 <style>
+	.check { width: 100%; min-height: 48px; padding: 6px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); font-size: 15px; text-align: left; cursor: pointer; }
+	.last { color: var(--muted); }
 	.almiss { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-size: 14px; line-height: 1.45; }
 	.pl { border: none; background: none; padding: 4px 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
@@ -231,8 +233,8 @@
 	.badge.op { background: var(--danger-soft); color: var(--danger); }
 	@media (prefers-color-scheme: dark) { .badge.bijna { background: #3d3214; color: var(--yellow); } }
 	.quick { display: flex; gap: 6px; padding-right: 10px; }
-	.quick button { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 20px; cursor: pointer; }
-	.quick button:disabled { opacity: 0.4; }
+	.quick button:not(.pm) { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 20px; cursor: pointer; }
+	.quick button:not(.pm):disabled { opacity: 0.4; }
 	.quick.wide button { width: auto; padding: 0 12px; font-size: 14px; }
 	.static { cursor: default; }
 	.expcard { display: flex; flex-direction: column; gap: 8px; border-color: #ebc9a8; background: color-mix(in srgb, #fdf0d2 40%, var(--card)); font-size: 15px; line-height: 1.45; }

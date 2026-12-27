@@ -110,7 +110,7 @@
 							{s.name}{#if s.kind === 'bezorg'}<span class="tag">bezorgt{s.delivery_days?.length ? ` ${DAYS.filter(([d]) => s.delivery_days?.includes(d)).map(([, l]) => l).join(' ')}` : ''}</span>{/if}
 							<span class="chev" aria-hidden="true">{editId === s.id ? '▾' : '▸'}</span>
 						</button>
-						<button class="btn link warn" onclick={() => { removing = s; confirmOpen = true; }} disabled={busy}>Verwijder</button>
+						<button class="btn link warn" onclick={() => { removing = s; confirmOpen = true; }} disabled={busy}>Verwijderen</button>
 					</div>
 					{#if editId === s.id}
 						<div class="edit">
@@ -135,9 +135,9 @@
 								</div>
 								<div class="lbl">Bestellen tot … uur voor de bezorgdag</div>
 								<div class="stepper">
-									<button class="btn" onclick={() => patch(s, { order_cutoff_hours: Math.max(0, (s.order_cutoff_hours ?? 24) - 1) })} disabled={busy} aria-label="Eén uur minder">−</button>
+									<button class="pm" onclick={() => patch(s, { order_cutoff_hours: Math.max(0, (s.order_cutoff_hours ?? 24) - 1) })} disabled={busy} aria-label="Eén uur minder">−</button>
 									<output>{s.order_cutoff_hours ?? 24} uur{(s.order_cutoff_hours ?? 24) <= 24 ? ` (${String(24 - (s.order_cutoff_hours ?? 24)).padStart(2, '0')}:00 de dag ervoor)` : ''}</output>
-									<button class="btn" onclick={() => patch(s, { order_cutoff_hours: Math.min(168, (s.order_cutoff_hours ?? 24) + 1) })} disabled={busy} aria-label="Eén uur meer">+</button>
+									<button class="pm" onclick={() => patch(s, { order_cutoff_hours: Math.min(168, (s.order_cutoff_hours ?? 24) + 1) })} disabled={busy} aria-label="Eén uur meer">+</button>
 								</div>
 								<label class="opt"><input type="checkbox" checked={!s.delivers} onchange={(e) => patch(s, { delivers: e.currentTarget.checked ? null : CATEGORIES.map((c) => c.id) })} disabled={busy} /> Levert alle afdelingen</label>
 								{#if s.delivers}
@@ -179,9 +179,9 @@
 	<div class="setrow">
 		<div><div class="lbl">Boodschappen voor</div><p class="sub" style="margin: 0">Zoveel dagen vooruit kijkt je lijst</p></div>
 		<div class="stepper">
-			<button class="btn" onclick={() => setPrefs({ horizon_days: Math.max(1, kitchen.prefs.horizon_days - 1) })} disabled={busy} aria-label="Eén dag korter vooruit">−</button>
+			<button class="pm" onclick={() => setPrefs({ horizon_days: Math.max(1, kitchen.prefs.horizon_days - 1) })} disabled={busy} aria-label="Eén dag korter vooruit">−</button>
 			<output>{kitchen.prefs.horizon_days} {kitchen.prefs.horizon_days === 1 ? 'dag' : 'dagen'}</output>
-			<button class="btn" onclick={() => setPrefs({ horizon_days: Math.min(14, kitchen.prefs.horizon_days + 1) })} disabled={busy} aria-label="Eén dag verder vooruit">+</button>
+			<button class="pm" onclick={() => setPrefs({ horizon_days: Math.min(14, kitchen.prefs.horizon_days + 1) })} disabled={busy} aria-label="Eén dag verder vooruit">+</button>
 		</div>
 	</div>
 	<label class="setrow"><span><span class="lbl">Prijs vragen bij afvinken</span><br /><span class="sub" style="margin: 0">Zo weet Pansist wat boodschappen kosten</span></span><input type="checkbox" checked={kitchen.prefs.price_on_check} onchange={(e) => setPrefs({ price_on_check: e.currentTarget.checked })} disabled={busy} /></label>
@@ -225,8 +225,7 @@
 	.cats { display: flex; flex-wrap: wrap; gap: 6px; }
 	.cats button { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
 	.cats button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
-	.stepper { display: grid; grid-template-columns: 40px 1fr 40px; gap: 6px; align-items: center; }
-	.stepper .btn { min-height: 38px; padding: 0; }
+	.stepper { display: grid; grid-template-columns: 44px 1fr 44px; gap: 6px; align-items: center; }
 	.stepper output { text-align: center; font-size: 14px; }
 	.tag { font-size: 11px; font-weight: 600; color: var(--green-ink); background: var(--green-soft); border-radius: 999px; padding: 2px 7px; }
 	.chips { display: flex; flex-wrap: wrap; gap: 8px; }

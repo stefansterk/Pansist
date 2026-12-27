@@ -40,7 +40,7 @@
 <div class="stack" style="gap: 8px">
 	<h3>Vingerafdruk of gezicht</h3>
 	{#each keys as k (k.id)}
-		<div class="row"><span><strong>{k.friendly_name || 'Toestel'}</strong><br /><span class="sub">toegevoegd {fmtDate(localISO(new Date(k.created_at)))}</span></span><button class="btn link warn" onclick={() => { removing = k; open = true; }} disabled={busy}>Verwijder</button></div>
+		<div class="row"><span><strong>{k.friendly_name || 'Toestel'}</strong><br /><span class="sub">toegevoegd {fmtDate(localISO(new Date(k.created_at)))}</span></span><button class="btn link warn" onclick={() => { removing = k; open = true; }} disabled={busy}>Verwijderen</button></div>
 	{/each}
 	<button class="btn" onclick={add} disabled={busy}>{keys.length ? 'Nog een toestel toevoegen' : 'Dit toestel gebruiken om in te loggen'}</button>
 	{#if error}<div class="error" role="alert">{error}</div>{/if}

@@ -545,9 +545,9 @@
 								{#if packOf(l)}
 									<div class="amount">
 										<span class="sub" style="margin: 0">Aantal</span>
-										<button onclick={() => (packs = Math.max(1, packs - 1))} disabled={packs <= 1} aria-label="Eén minder">−</button>
+										<button class="pm" onclick={() => (packs = Math.max(1, packs - 1))} disabled={packs <= 1} aria-label="Eén minder">−</button>
 										<output>{packText(l, packs)}</output>
-										<button onclick={() => (packs = Math.min(99, packs + 1))} aria-label="Eén meer">+</button>
+										<button class="pm" onclick={() => (packs = Math.min(99, packs + 1))} aria-label="Eén meer">+</button>
 									</div>
 									{#if packs !== packsOf(l)}
 										<div class="amount">
@@ -812,12 +812,12 @@
 	.name { font-weight: 600; }
 	.meta { font-size: 13px; color: var(--muted); }
 	.menu { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 8px 12px 52px !important; min-height: 0 !important; border-top: none !important; }
-	.menu button, .menu a { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+	.menu button:not(.pm), .menu a { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
 	.menu button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.menu .rm { color: var(--danger); border-color: transparent; background: none; }
 	.menu a.rm { color: var(--green); }
 	.amount { display: flex; align-items: center; gap: 8px; width: 100%; }
-	.menu .amount button { min-height: 38px; min-width: 40px; justify-content: center; font-size: 14px; font-weight: 600; }
+	.menu .amount button:not(.pm) { min-height: 38px; min-width: 40px; justify-content: center; font-size: 14px; font-weight: 600; }
 	.menu .amount .go { background: var(--green); border-color: var(--green); color: #fff; }
 	@media (prefers-color-scheme: dark) { .menu .amount .go { color: #0d1f16; } }
 	.amount output { min-width: 90px; text-align: center; font-weight: 600; font-size: 14px; }

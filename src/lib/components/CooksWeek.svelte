@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
-	import { todayISO } from '#lib/format.js';
+	import { cap, todayISO } from '#lib/format.js';
 	import type { MealPlan } from '#lib/types.js';
 	import Avatar from './Avatar.svelte';
 
@@ -41,7 +41,7 @@
 		<ul class="card list">
 			{#each days as p (p.id)}
 				<li>
-					<div><strong>{label(p.date)}</strong><div class="sub" style="margin: 0">{p.kind === 'restjes' ? 'Restjes' : (kitchen.recipe(p.recipe_id)?.name ?? '')}</div></div>
+					<div><strong>{cap(label(p.date))}</strong><div class="sub" style="margin: 0">{p.kind === 'restjes' ? 'Restjes' : (kitchen.recipe(p.recipe_id)?.name ?? '')}</div></div>
 					<div class="who">
 						{#each kitchen.members as m (m.id)}
 							<button role="checkbox" aria-checked={p.cooks.includes(m.id)} aria-label={`${m.name} kookt ${label(p.date)}`} class={{ on: p.cooks.includes(m.id) }} onclick={() => toggle(p, m.id)} disabled={busy}><Avatar id={m.id} size={22} />{m.name}</button>

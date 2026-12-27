@@ -1,11 +1,23 @@
 <script lang="ts">
 	/** Zwevende knop rechtsonder, boven de tabbalk: binnen bereik van de duim en altijd in beeld. */
-	let { label, onclick, icon = 'plus', away = false }: { label: string; onclick: () => void; icon?: 'plus' | 'ai'; /** Even weg, bijvoorbeeld tijdens het scrollen of slepen. */ away?: boolean } = $props();
+	let { label, onclick, icon = 'plus', away = false }: { label: string; onclick: () => void; icon?: 'plus' | 'ai'; /** Even weg, bijvoorbeeld tijdens het slepen. Bij scrollen gebeurt dat vanzelf. */ away?: boolean } = $props();
+
+	// Tijdens het scrollen gaat de knop even weg, zodat hij nooit over de lijst hangt.
+	let scrolling = $state(false);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	function onscroll() {
+		scrolling = true;
+		clearTimeout(timer);
+		timer = setTimeout(() => (scrolling = false), 500);
+	}
+	$effect(() => () => clearTimeout(timer));
 </script>
+
+<svelte:window {onscroll} />
 
 <!-- Houdt onderaan ruimte vrij, zodat de knop nooit over de laatste regel blijft staan. -->
 <div class="room" aria-hidden="true"></div>
-<button {onclick} aria-label={label} class={{ away }}>
+<button {onclick} aria-label={label} class={{ away: away || scrolling }}>
 	{#if icon === 'ai'}
 		<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-10.8 6.7L4.5 19.5l1.3-4.4A7.5 7.5 0 0 1 12.5 4" /><path d="M18 2.5l.9 2.6 2.6.9-2.6.9L18 9.5l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" stroke-width="1" /></svg>
 	{:else}

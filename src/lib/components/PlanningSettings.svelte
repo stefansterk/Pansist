@@ -50,17 +50,17 @@
 	<div class="row">
 		<div><div class="lbl">Vega-dagen per week</div><div class="sub" style="margin: 0">Voorstellen houden hier rekening mee</div></div>
 		<div class="step">
-			<button class="btn" onclick={() => set({ veg_target: Math.max(0, p.veg_target - 1) })} disabled={busy} aria-label="Eén vega-dag minder">−</button>
+			<button class="pm" onclick={() => set({ veg_target: Math.max(0, p.veg_target - 1) })} disabled={busy} aria-label="Eén vega-dag minder">−</button>
 			<output>{p.veg_target}</output>
-			<button class="btn" onclick={() => set({ veg_target: Math.min(7, p.veg_target + 1) })} disabled={busy} aria-label="Eén vega-dag meer">+</button>
+			<button class="pm" onclick={() => set({ veg_target: Math.min(7, p.veg_target + 1) })} disabled={busy} aria-label="Eén vega-dag meer">+</button>
 		</div>
 	</div>
 	<div class="row">
 		<div><div class="lbl">Niet herhalen binnen</div><div class="sub" style="margin: 0">Daarna mag een gerecht weer in de voorstellen. Eerder alleen als er niets anders is</div></div>
 		<div class="step">
-			<button class="btn" onclick={() => set({ no_repeat_days: Math.max(0, p.no_repeat_days - 1) })} disabled={busy} aria-label="Eén dag minder">−</button>
+			<button class="pm" onclick={() => set({ no_repeat_days: Math.max(0, p.no_repeat_days - 1) })} disabled={busy} aria-label="Eén dag minder">−</button>
 			<output>{p.no_repeat_days} d</output>
-			<button class="btn" onclick={() => set({ no_repeat_days: Math.min(60, p.no_repeat_days + 1) })} disabled={busy} aria-label="Eén dag meer">+</button>
+			<button class="pm" onclick={() => set({ no_repeat_days: Math.min(60, p.no_repeat_days + 1) })} disabled={busy} aria-label="Eén dag meer">+</button>
 		</div>
 	</div>
 	<label class="row">
@@ -78,9 +78,9 @@
 	<div class="row">
 		<div><div class="lbl">Restjes in de koelkast</div><div class="sub" style="margin: 0">Zo lang blijven ze goed; de vriezer is 90 dagen</div></div>
 		<div class="step">
-			<button class="btn" onclick={() => set({ fridge_days: Math.max(1, p.fridge_days - 1) })} disabled={busy} aria-label="Eén dag korter">−</button>
+			<button class="pm" onclick={() => set({ fridge_days: Math.max(1, p.fridge_days - 1) })} disabled={busy} aria-label="Eén dag korter">−</button>
 			<output>{p.fridge_days} d</output>
-			<button class="btn" onclick={() => set({ fridge_days: Math.min(7, p.fridge_days + 1) })} disabled={busy} aria-label="Eén dag langer">+</button>
+			<button class="pm" onclick={() => set({ fridge_days: Math.min(7, p.fridge_days + 1) })} disabled={busy} aria-label="Eén dag langer">+</button>
 		</div>
 	</div>
 	<div class="row wk">
@@ -97,9 +97,9 @@
 	<div class="row">
 		<div><div class="lbl">Eten duurt</div><div class="sub" style="margin: 0">Zo lang staat het in de agenda</div></div>
 		<div class="step">
-			<button class="btn" onclick={() => set({ dinner_minutes: Math.max(15, p.dinner_minutes - 15) })} disabled={busy} aria-label="Een kwartier korter eten">−</button>
+			<button class="pm" onclick={() => set({ dinner_minutes: Math.max(15, p.dinner_minutes - 15) })} disabled={busy} aria-label="Een kwartier korter eten">−</button>
 			<output>{p.dinner_minutes} min</output>
-			<button class="btn" onclick={() => set({ dinner_minutes: Math.min(300, p.dinner_minutes + 15) })} disabled={busy} aria-label="Een kwartier langer eten">+</button>
+			<button class="pm" onclick={() => set({ dinner_minutes: Math.min(300, p.dinner_minutes + 15) })} disabled={busy} aria-label="Een kwartier langer eten">+</button>
 		</div>
 	</div>
 </section>
@@ -153,8 +153,7 @@
 	.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 	.row:first-of-type { border-top: none; padding-top: 0; }
 	.lbl { font-weight: 600; }
-	.step { display: grid; grid-template-columns: 40px minmax(44px, auto) 40px; align-items: center; gap: 4px; flex-shrink: 0; }
-	.step .btn { min-height: 38px; padding: 0; font-size: 18px; }
+	.step { display: grid; grid-template-columns: 44px minmax(40px, auto) 44px; align-items: center; gap: 4px; flex-shrink: 0; }
 	.step output { text-align: center; font-weight: 600; }
 	.wk { flex-wrap: wrap; }
 	.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }

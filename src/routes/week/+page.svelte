@@ -8,7 +8,7 @@
 	import { kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
-	import { addDaysISO, daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
+	import { addDaysISO, cap, daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
 	import { type Meal, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
@@ -23,6 +23,7 @@
 	import Avatar from '#lib/components/Avatar.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
 	import Ago from '#lib/components/Ago.svelte';
+	import Heart from '#lib/components/Heart.svelte';
 	import DishFacts from '#lib/components/DishFacts.svelte';
 	import QuickShop from '#lib/components/QuickShop.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
@@ -57,15 +58,6 @@
 	let notesOpen = $state(false);
 	let earlierOpen = $state(false);
 	let busy = $state('');
-
-	// Tijdens het scrollen gaat de zwevende knop even weg, zodat hij nooit over de lijst hangt.
-	let scrolling = $state(false);
-	let scrollTimer: ReturnType<typeof setTimeout> | undefined;
-	function onScroll() {
-		scrolling = true;
-		clearTimeout(scrollTimer);
-		scrollTimer = setTimeout(() => (scrolling = false), 500);
-	}
 
 	const planRecipe = $derived(page.url.searchParams.get('plan'));
 	// Vanaf vandaag, of de kalenderweek van maandag t/m zondag
@@ -252,7 +244,6 @@
 </script>
 
 <svelte:head><title>Week · Pansist</title></svelte:head>
-<svelte:window onscroll={onScroll} />
 
 <main class="page stack">
 	<div class="head">
@@ -349,7 +340,7 @@
 				<a class="btn primary" href={resolve('/gerechten')}>Naar Gerechten</a>
 			</div>
 		{/if}
-		{#if ai.button && !planRecipe}<AddButton icon="ai" label="Vraag je AI" away={scrolling || !!drag} onclick={() => (aiOpen = true)} />{/if}
+		{#if ai.button && !planRecipe}<AddButton icon="ai" label="Vraag je AI" away={!!drag} onclick={() => (aiOpen = true)} />{/if}
 	{/if}
 </main>
 
@@ -389,7 +380,7 @@
 	</button>
 {/snippet}
 
-{#snippet dish(p: MealPlan, r: Recipe | undefined)}{planName(p, r)}{#if r && kitchen.variantOf(r.id, p.choices)}<span class="variant">{' · '}{kitchen.variantOf(r.id, p.choices)}</span>{/if}{#if r?.favorite}<span class="star" aria-label="favoriet"> ★</span>{/if}{/snippet}
+{#snippet dish(p: MealPlan, r: Recipe | undefined)}{planName(p, r)}{#if r && kitchen.variantOf(r.id, p.choices)}<span class="variant">{' · '}{kitchen.variantOf(r.id, p.choices)}</span>{/if}{#if r?.favorite}<span class="fav">{' '}<Heart on size={15} /><span class="sr-only">favoriet</span></span>{/if}{/snippet}
 
 {#snippet facts(p: MealPlan, r: Recipe | undefined)}
 	{const diet = $derived(r ? kitchen.dietOf(r, p.choices) : null)}
@@ -514,7 +505,7 @@
 
 {#if drag}<div class="ghost" style={`left: ${drag.x}px; top: ${drag.y}px`}>{drag.name}</div>{/if}
 
-<Sheet bind:open={dayOpen} title={dayDate ? (dayMeal !== 'diner' ? `${MEAL_NAMES[dayMeal]} · ` : '') + new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}>
+<Sheet bind:open={dayOpen} title={dayDate ? dayMeal !== 'diner' ? `${MEAL_NAMES[dayMeal]} · ${new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })}` : cap(new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })) : ''}>
 	{#key dayDate + dayMeal + (dayPlan ?? '') + (preset ?? '')}
 		<DaySheet date={dayDate} meal={dayMeal} planId={dayPlan} start={dayStart} cook={dayCook} presetRecipe={preset && (kitchen.recipe(preset)?.meal_type ?? 'diner') === dayMeal ? preset : null} onDone={done} onMeal={(m, id) => { dayMeal = m; dayPlan = id ?? null; dayCook = false; dayStart = false; }} />
 	{/key}
@@ -591,7 +582,7 @@
 	.name > span:first-child { min-width: 0; }
 	@media (max-width: 359px) { .name { flex-wrap: wrap; row-gap: 2px; } .main .top { padding-left: 12px; gap: 6px; } }
 	.variant { font-weight: 500; color: var(--muted); }
-	.star { color: #e08a3c; }
+	.fav { color: var(--green); }
 	.avs { display: inline-flex; flex-shrink: 0; }
 	.avs :global(.av + .av) { margin-left: -6px; }
 	.meta { font-size: 13px; line-height: 1.4; }

@@ -16,6 +16,7 @@
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
 	import Ago from '#lib/components/Ago.svelte';
+	import Heart from '#lib/components/Heart.svelte';
 	import DietMark from '#lib/components/DietMark.svelte';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
@@ -129,7 +130,7 @@
 		</div>
 		<ul class="card list">
 			{#each list as { r, ds, av, cost, ns, last } (r.id)}
-				<li>
+				<li class="dish">
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.name}</span>
 						<span class="meta">
@@ -141,13 +142,11 @@
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
 							{#if cost}<span>{cost.complete ? '' : '± '}{r.meal_type === 'bakken' ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}</span>{/if}
 							{#if kitchen.isWholegrain(r.id)}<span>volkoren</span>{:else if kitchen.canWholegrain(r.id)}<span>kan volkoren</span>{/if}
+							{#if r.rating}<span class="rated"><span aria-hidden="true">★ {r.rating.toLocaleString('nl-NL')}</span><span class="sr-only">{r.rating.toLocaleString('nl-NL')} van 5 sterren</span></span>{/if}
 							{#if last}<Ago days={-daysUntil(last)} title={last === todayISO() ? 'vandaag gegeten' : `laatst gegeten op ${fmtDate(last)}`} />{:else}<span>nog nooit</span>{/if}
 						</span>
 					</button>
-					<div class="act">
-						<span class="stars" role="group" aria-label={`Waardering ${r.name}`}>{#each [1, 2, 3, 4, 5] as n (n)}<button class={{ on: kitchen.starsFor(r) >= n }} aria-label={`${r.name}: ${n} ${n > 1 ? 'sterren' : 'ster'}`} aria-pressed={kitchen.starsFor(r) === n} onclick={() => quickly(() => kitchen.setRating(r, n))}>★</button>{/each}{#if r.rating && r.rating !== kitchen.starsFor(r)}<span class="avg">gemiddeld {r.rating.toLocaleString('nl-NL')}</span>{/if}</span>
-						<button class={['fav', r.favorite && 'on']} aria-label={`${r.name} ${r.favorite ? 'geen favoriet meer' : 'favoriet maken'}`} aria-pressed={r.favorite} onclick={() => quickly(() => kitchen.toggleFavorite(r))}>{r.favorite ? '♥' : '♡'}</button>
-					</div>
+					<button class={['fav', r.favorite && 'on']} aria-label={`${r.name} ${r.favorite ? 'geen favoriet meer' : 'favoriet maken'}`} aria-pressed={r.favorite} onclick={() => quickly(() => kitchen.toggleFavorite(r))}><Heart on={r.favorite} size={22} /></button>
 				</li>
 			{:else}
 				<li class="sub" style="padding: 14px 0">{type !== 'alle' && !nOf(type) ? `Nog geen recepten voor ${typeName}.` : 'Niets gevonden.'}</li>
@@ -217,15 +216,14 @@
 	.back .name { flex: 1; min-width: 0; }
 	.wipe { color: var(--danger); }
 	.back { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; }
-	.main { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+	.main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.name { font-weight: 600; }
 	.meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 	.deal { font-weight: 700; color: #b06a00; }
 	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
-	.act { display: flex; justify-content: space-between; align-items: center; margin: -6px 0 4px -8px; }
-	.stars button { width: 34px; height: 40px; padding: 0; border: none; background: none; color: var(--line); font-size: 20px; cursor: pointer; }
-	.stars button.on { color: #e0a100; }
-	.avg { font-size: 13px; color: var(--muted); align-self: center; margin-left: 4px; }
-	.fav { width: 44px; height: 44px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
+	.dish { display: flex; align-items: center; gap: 4px; }
+	.rated { color: #8a6200; font-weight: 600; }
+	@media (prefers-color-scheme: dark) { .rated { color: var(--yellow); } }
+	.fav { width: 44px; height: 44px; flex-shrink: 0; margin-right: -8px; display: grid; place-items: center; padding: 0; border: none; background: none; color: var(--muted); cursor: pointer; }
 	.fav.on { color: var(--green); }
 </style>

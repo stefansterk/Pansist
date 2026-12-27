@@ -15,7 +15,7 @@
 		{ href: '/meer', label: 'Meer', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3' }
 	] as const;
 	const tabs = $derived(auth.canEdit ? all : all.filter((t) => t.href === '/lijst' || t.href === '/meer'));
-	const isActive = (href: (typeof all)[number]['href']) => page.url.pathname.startsWith(resolve(href));
+	const isActive = (href: (typeof all)[number]['href']) => page.url.pathname.startsWith(resolve(href)) || (href === '/meer' && [resolve('/statistieken'), resolve('/beheer')].some((x) => page.url.pathname.startsWith(x)));
 </script>
 
 <nav aria-label="Hoofdmenu" style={`grid-template-columns: repeat(${tabs.length}, 1fr)`}>

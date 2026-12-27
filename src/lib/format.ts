@@ -56,6 +56,9 @@ export function daysUntil(iso: string): number {
 	return Math.round((new Date(iso + 'T12:00:00').getTime() - new Date(todayISO() + 'T12:00:00').getTime()) / 86400000);
 }
 
+/** Eerste letter groot, voor een dag aan het begin van een regel. */
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 export function fmtDate(iso: string): string {
 	const n = daysUntil(iso);
 	if (n === 0) return 'vandaag';

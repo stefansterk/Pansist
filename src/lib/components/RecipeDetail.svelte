@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DietMark from './DietMark.svelte';
+	import Heart from './Heart.svelte';
 	import Nutri from './Nutri.svelte';
 	import { allergyText, kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -79,7 +80,7 @@
 		</div>
 		<div class="row3">
 			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen{r.meal_type && r.meal_type !== 'diner' ? ` bij ${MEAL_TYPES.find((t) => t.id === r.meal_type)!.name.toLowerCase()}` : ''}</button>{/if}
-			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}>{r.favorite ? '★ Favoriet' : '☆ Favoriet'}</button>
+			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}><span class={{ liked: r.favorite }}><Heart on={r.favorite} /></span>Favoriet</button>
 		</div>
 		{#if bad && (bad.allergy.length || bad.avoid.length)}
 			<p class="warn" role="note">{bad.allergy.length ? `Let op: ${allergyText(bad).charAt(0).toLowerCase()}${allergyText(bad).slice(1)}` : `Bevat ${bad.avoid.join(', ')}, dat eten jullie liever niet`}</p>
@@ -123,9 +124,9 @@
 			<div class="inghead">
 				<h3>Ingrediënten</h3>
 				<div class="step">
-					<button onclick={() => (persons = Math.max(step, persons - step))} disabled={persons <= step} aria-label={baking ? 'Eén keer minder' : 'Eén persoon minder'}>−</button>
+					<button class="pm" onclick={() => (persons = Math.max(step, persons - step))} disabled={persons <= step} aria-label={baking ? 'Eén keer minder' : 'Eén persoon minder'}>−</button>
 					<output>{baking ? `${Math.round(persons / step)}×` : `${persons} pers.`}</output>
-					<button onclick={() => (persons = Math.min(baking ? step * 10 : 50, persons + step))} aria-label={baking ? 'Eén keer meer' : 'Eén persoon meer'}>+</button>
+					<button class="pm" onclick={() => (persons = Math.min(baking ? step * 10 : 50, persons + step))} aria-label={baking ? 'Eén keer meer' : 'Eén persoon meer'}>+</button>
 				</div>
 			</div>
 			{#if cost}<p class="sub" style="margin: 0 0 8px">{cost.complete ? '' : '± '}{fmtEuro(cost.cost * persons)} voor {baking ? `${Math.round(persons / step)}× ${kitchen.unitOf(r)}`.replace('× keer', '×') : `${persons} ${persons === 1 ? 'persoon' : 'personen'}`}{cost.save * persons >= 0.1 ? `, met ${fmtEuro(cost.save * persons)} voordeel door aanbiedingen` : ''}</p>{/if}
@@ -153,19 +154,19 @@
 
 		<div class="row3">
 			<button class="btn" onclick={() => (editing = true)}>Wijzigen</button>
-			<button class="btn warn" onclick={() => (confirmDelete = true)}>Verwijderen</button>
+			<button class="btn del" onclick={() => (confirmDelete = true)}>Verwijderen</button>
 		</div>
 	</div>
 	<Confirm bind:open={confirmDelete} title={`${r.name} verwijderen?`} text={deleteText} confirmLabel="Verwijderen" danger onConfirm={async () => { await kitchen.archiveRecipe(r.id); onClose(); }} />
 {/if}
 
 <style>
+	.del { color: var(--danger); }
+	.liked { color: var(--green); }
 	.inghead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
 	.inghead h3 { margin: 0; }
 	.step { display: flex; align-items: center; gap: 6px; }
 	.step output { min-width: 66px; text-align: center; font-weight: 600; }
-	.step button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 20px; cursor: pointer; }
-	.step button:disabled { opacity: 0.4; }
 	.deal { margin-left: 6px; font-size: 12px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
 	.row3 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	h3 { margin: 0 0 8px; font-size: 15px; }

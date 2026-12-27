@@ -4,6 +4,7 @@
 	import RecipeForm from './RecipeForm.svelte';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
+	import Heart from './Heart.svelte';
 	import DishFacts from './DishFacts.svelte';
 	import Avatar from './Avatar.svelte';
 	import { toast } from '#lib/toast.svelte.js';
@@ -266,9 +267,9 @@
 		<div class="leftover">
 			<span><strong>Restjes over?</strong><br /><span class="sub" style="margin: 0">Komen bij Voorraad en als voorstel in de week</span></span>
 			<div class="lstep">
-				<button class="btn" onclick={() => (leftPortions = Math.max(0, leftPortions - 1))} aria-label="Eén portie minder">−</button>
+				<button class="pm" onclick={() => (leftPortions = Math.max(0, leftPortions - 1))} aria-label="Eén portie minder">−</button>
 				<output>{leftPortions} {leftPortions === 1 ? 'portie' : 'porties'}</output>
-				<button class="btn" onclick={() => (leftPortions = Math.min(20, leftPortions + 1))} aria-label="Eén portie meer">+</button>
+				<button class="pm" onclick={() => (leftPortions = Math.min(20, leftPortions + 1))} aria-label="Eén portie meer">+</button>
 			</div>
 		</div>
 		{#if leftPortions > 0}
@@ -277,8 +278,8 @@
 			</div>
 			<p class="sub" style="margin: 0">Goed t/m {fmtDate(addDaysISO(todayISO(), leftIn === 'vriezer' ? 90 : kitchen.prefs.fridge_days))}</p>
 		{/if}
-		{#if error}<div class="error" role="alert">{error}</div>{/if}
-		<div class="two">
+		<div class="savebar">
+			{#if error}<div class="error" role="alert">{error}</div>{/if}
 			<button class="btn" onclick={() => (cookStep = false)} disabled={busy}>Terug</button>
 			<button class="btn primary" onclick={cooked} disabled={busy}>{busy ? 'Bezig…' : 'Klopt, afboeken'}</button>
 		</div>
@@ -325,7 +326,7 @@
 				<ul class="card plain pick">
 					{#each options as r (r.id)}
 						<li><button onclick={() => choose(r.id)}>
-							<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
+							<span class="name">{r.name}{#if r.favorite}{' '}<Heart on size={15} /><span class="sr-only">favoriet</span>{/if}</span>
 							<span class="sub" style="margin: 0"><DishFacts minutes={r.prep_minutes} diets={kitchen.dietsOf(r)} />{after(!!(r.prep_minutes || kitchen.dietsOf(r).length), [priceOf(r.id), alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : null])}{#if !alreadyOn(r.id) && kitchen.gapFor(r.id, date).ago !== null}{' · '}<Ago days={kitchen.gapFor(r.id, date).ago!} soon={kitchen.gapFor(r.id, date).ago! < kitchen.prefs.no_repeat_days} />{/if}</span>
 						</button></li>
 					{:else}
@@ -357,9 +358,9 @@
 				{/if}
 				{#if needs.needs.length}
 					{#if short.length}
-						<div class="note warnnote">Nog nodig: {short.map((n) => pantry.product(n.product_id)?.name).join(', ')}</div>
+						<p class="getline"><b>Nog {short.length} halen</b> · {short.map((n) => pantry.product(n.product_id)?.name.toLowerCase()).filter(Boolean).join(', ')}</p>
 					{:else}
-						<div class="note">Alles voor dit gerecht is in huis.</div>
+						<p class="getline"><b class="good">Alles in huis</b></p>
 					{/if}
 				{/if}
 			{/if}
@@ -401,9 +402,9 @@
 		{#if meal === 'bakken'}
 			<div class="guests">
 				<span>Hoe vaak{#if recipe}<span class="sub"> ({recipe.yield_label ? `per keer ${recipe.yield_label}` : `${portions} ${portions === 1 ? 'portie' : 'porties'}`})</span>{/if}</span>
-				<button class="btn" onclick={() => (times = Math.max(1, times - 1))} aria-label="Eén keer minder">−</button>
+				<button class="pm" onclick={() => (times = Math.max(1, times - 1))} aria-label="Eén keer minder">−</button>
 				<output>{times}×</output>
-				<button class="btn" onclick={() => (times = Math.min(10, times + 1))} aria-label="Eén keer meer">+</button>
+				<button class="pm" onclick={() => (times = Math.min(10, times + 1))} aria-label="Eén keer meer">+</button>
 			</div>
 		{:else if kind !== 'geen'}
 			<fieldset>
@@ -415,16 +416,16 @@
 				</div>
 				<div class="guests">
 					<span>Gasten</span>
-					<button class="btn" onclick={() => (guests = Math.max(0, guests - 1))} aria-label="Eén gast minder">−</button>
+					<button class="pm" onclick={() => (guests = Math.max(0, guests - 1))} aria-label="Eén gast minder">−</button>
 					<output>{guests}</output>
-					<button class="btn" onclick={() => (guests = Math.min(30, guests + 1))} aria-label="Eén gast meer">+</button>
+					<button class="pm" onclick={() => (guests = Math.min(30, guests + 1))} aria-label="Eén gast meer">+</button>
 				</div>
 				{#if kind === 'recept'}
 					<div class="guests">
 						<span>Extra porties<br /><span class="sub" style="margin: 0">voor restjes, telt mee voor de boodschappen</span></span>
-						<button class="btn" onclick={() => (extra = Math.max(0, extra - 1))} aria-label="Eén extra portie minder">−</button>
+						<button class="pm" onclick={() => (extra = Math.max(0, extra - 1))} aria-label="Eén extra portie minder">−</button>
 						<output>{extra}</output>
-						<button class="btn" onclick={() => (extra = Math.min(20, extra + 1))} aria-label="Eén extra portie meer">+</button>
+						<button class="pm" onclick={() => (extra = Math.min(20, extra + 1))} aria-label="Eén extra portie meer">+</button>
 					</div>
 				{/if}
 			</fieldset>
@@ -432,11 +433,6 @@
 
 		<input class="input" placeholder="Notitie (optioneel)" bind:value={note} maxlength="200" aria-label="Notitie" />
 
-		{#if error}<div class="error" role="alert">{error}</div>{/if}
-		<div class="two">
-			<button class="btn" onclick={clear} disabled={busy}>{existing ? 'Leegmaken' : 'Annuleren'}</button>
-			<button class="btn primary" onclick={save} disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
-		</div>
 		{#if kind === 'restjes' && existing && existing.kind === 'restjes' && isPast && !existing.cooked_at}
 			<button class="btn" onclick={async () => { busy = true; try { await kitchen.eatLeftover(existing); onDone(); } catch (e) { error = friendlyError(e); } finally { busy = false; } }} disabled={busy}>Opgegeten</button>
 		{/if}
@@ -459,6 +455,11 @@
 				</div>
 			</fieldset>
 		{/if}
+		<div class="savebar">
+			{#if error}<div class="error" role="alert">{error}</div>{/if}
+			<button class="btn" onclick={clear} disabled={busy}>{existing ? 'Leegmaken' : 'Annuleren'}</button>
+			<button class="btn primary" onclick={save} disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
+		</div>
 	</div>
 {/if}
 
@@ -468,7 +469,6 @@
 	.biorow input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }
 	.askrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 	.also { border-top: 1px solid var(--line); padding-top: 12px; }
-	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
 	.seg.half { grid-template-columns: 1fr 1fr; }
 	.seg button { min-height: 40px; border: none; border-radius: 9px; background: none; color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; }
@@ -481,8 +481,7 @@
 	.pick button { width: 100%; text-align: left; border: none; background: none; color: var(--ink); display: flex; flex-direction: column; gap: 2px; padding: 4px 0; cursor: pointer; }
 	.name { font-weight: 600; }
 	.leftover { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
-	.lstep { display: grid; grid-template-columns: 40px 86px 40px; align-items: center; gap: 4px; flex-shrink: 0; }
-	.lstep .btn { min-height: 38px; padding: 0; font-size: 18px; }
+	.lstep { display: grid; grid-template-columns: 44px 78px 44px; align-items: center; gap: 4px; flex-shrink: 0; }
 	.lstep output { text-align: center; font-weight: 600; font-size: 14px; }
 	.sugtitle { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 	.fairbtn { min-height: 28px; font-size: 13px; padding: 0 0 0 8px; }
@@ -495,6 +494,5 @@
 	.people button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; cursor: pointer; }
 	.people button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.guests { display: grid; grid-template-columns: 1fr 44px 40px 44px; align-items: center; gap: 6px; }
-	.guests .btn { min-height: 40px; padding: 0; font-size: 20px; }
 	.guests output { text-align: center; font-weight: 600; }
 </style>

@@ -122,9 +122,9 @@
 		<div class="field">
 			<label for="pf-start">Hoeveel heb je nu in huis?</label>
 			<div class="stepper">
-				<button type="button" class="btn" onclick={() => (startStock = Math.max(0, startStock - 1))} aria-label="Eén verpakking minder">−</button>
+				<button class="pm" type="button" onclick={() => (startStock = Math.max(0, startStock - 1))} aria-label="Eén verpakking minder">−</button>
 				<output id="pf-start">{startStock} × {fmtQty(f.unit ?? 'st', Number(f.pack) || 1)}</output>
-				<button type="button" class="btn" onclick={() => startStock++} aria-label="Eén verpakking meer">+</button>
+				<button class="pm" type="button" onclick={() => startStock++} aria-label="Eén verpakking meer">+</button>
 			</div>
 		</div>
 	{/if}
@@ -139,9 +139,9 @@
 		<div class="field">
 			<label for="pf-min">Altijd in huis, minimaal</label>
 			<div class="stepper">
-				<button type="button" class="btn" onclick={() => (f.min_qty = Math.max(0, (f.min_qty ?? 0) - (Number(f.pack) || 1)))} aria-label="Eén verpakking minder">−</button>
+				<button class="pm" type="button" onclick={() => (f.min_qty = Math.max(0, (f.min_qty ?? 0) - (Number(f.pack) || 1)))} aria-label="Eén verpakking minder">−</button>
 				<output id="pf-min">{minPacks > 0 ? `${minPacks.toLocaleString('nl-NL', { maximumFractionDigits: 1 })} × ${fmtQty(f.unit ?? 'st', Number(f.pack) || 1)}` : 'Geen minimum'}</output>
-				<button type="button" class="btn" onclick={() => (f.min_qty = (f.min_qty ?? 0) + (Number(f.pack) || 1))} aria-label="Eén verpakking meer">+</button>
+				<button class="pm" type="button" onclick={() => (f.min_qty = (f.min_qty ?? 0) + (Number(f.pack) || 1))} aria-label="Eén verpakking meer">+</button>
 			</div>
 			<span class="hint">Komt het eronder, dan zie je "bijna op" en gaat het vanzelf op de lijst.</span>
 		</div>
@@ -210,8 +210,7 @@
 
 <style>
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-	.stepper { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; align-items: center; }
-	.stepper .btn { font-size: 22px; padding: 0; }
+	.stepper { display: grid; grid-template-columns: 44px 1fr 44px; gap: 8px; align-items: center; }
 	.stepper output { text-align: center; font-weight: 600; }
 	.al { border: none; margin: 0; padding: 0; }
 	.al legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }

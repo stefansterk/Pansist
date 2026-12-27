@@ -300,12 +300,12 @@
 							<span class="role">{m.user_id ? ROLES[m.role] : 'zonder account'}</span>
 						</div>
 						{#if m.id === auth.member?.id}
-							{#if editing !== 'me'}<button class="btn link" onclick={() => startEdit('me')}>Wijzig</button>{/if}
+							{#if editing !== 'me'}<button class="btn link" onclick={() => startEdit('me')}>Wijzigen</button>{/if}
 						{:else if !m.user_id && auth.canEdit}
 							<div class="acts">
-							<button class="btn link" onclick={() => startEdit(m.id)} disabled={busy}>Wijzig</button>
+							<button class="btn link" onclick={() => startEdit(m.id)} disabled={busy}>Wijzigen</button>
 							<button class="btn link" onclick={() => makeInvite(m)} disabled={busy}>Koppelen</button>
-							{#if isAdmin}<button class="btn link warn" onclick={() => ask('remove', m)} disabled={busy} aria-label={`${m.name} verwijderen`}>Verwijder</button>{/if}
+							{#if isAdmin}<button class="btn link warn" onclick={() => ask('remove', m)} disabled={busy} aria-label={`${m.name} verwijderen`}>Verwijderen</button>{/if}
 							</div>
 						{:else if isAdmin}
 							<div class="acts">
@@ -314,7 +314,7 @@
 								<button class="btn link" onclick={() => ask('admin', m)} disabled={busy}>Beheerder</button>
 								<button class="btn link" onclick={() => ask('list', m)} disabled={busy}>Alleen lijst</button>
 							{/if}
-							<button class="btn link warn" onclick={() => ask('remove', m)} disabled={busy} aria-label={`${m.name} verwijderen`}>Verwijder</button>
+							<button class="btn link warn" onclick={() => ask('remove', m)} disabled={busy} aria-label={`${m.name} verwijderen`}>Verwijderen</button>
 							</div>
 						{/if}
 					</li>

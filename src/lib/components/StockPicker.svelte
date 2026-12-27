@@ -63,9 +63,9 @@
 		<div class="rowx">
 			<span class="lbl">{product.unit === 'st' && product.pack === 1 ? 'Hele stuks' : `Hele verpakkingen (${fmtQty(product.unit, product.pack)})`}</span>
 			<div class="step">
-				<button type="button" onclick={() => setFull(full - 1)} disabled={busy || full <= 0} aria-label="Eén hele minder">−</button>
+				<button class="pm" type="button" onclick={() => setFull(full - 1)} disabled={busy || full <= 0} aria-label="Eén hele minder">−</button>
 				<output aria-label="Aantal hele">{full}</output>
-				<button type="button" onclick={() => setFull(full + 1)} disabled={busy} aria-label="Eén hele meer">+</button>
+				<button class="pm" type="button" onclick={() => setFull(full + 1)} disabled={busy} aria-label="Eén hele meer">+</button>
 			</div>
 		</div>
 		{#if showFractions}
@@ -105,8 +105,6 @@
 	.lbl { font-size: 14px; font-weight: 600; }
 	.step { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 	.step output { min-width: 28px; text-align: center; font-weight: 700; font-size: 18px; }
-	.step button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 20px; cursor: pointer; }
-	.step button:disabled { opacity: 0.4; }
 	.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 6px; }
 	.opts button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 17px; cursor: pointer; padding: 0; }
 	.opts button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 700; }

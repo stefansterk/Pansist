@@ -55,9 +55,9 @@
 		<div class="rowx">
 			<span>Aantal ({fmtQty(chosen.unit, chosen.pack)})</span>
 			<div class="step">
-				<button class="btn" onclick={() => (packs = Math.max(1, packs - 1))} disabled={packs <= 1} aria-label="Eén minder">−</button>
+				<button class="pm" onclick={() => (packs = Math.max(1, packs - 1))} disabled={packs <= 1} aria-label="Eén minder">−</button>
 				<output>{packs}</output>
-				<button class="btn" onclick={() => (packs += 1)} aria-label="Eén meer">+</button>
+				<button class="pm" onclick={() => (packs += 1)} aria-label="Eén meer">+</button>
 			</div>
 		</div>
 		{#if canBio}<label class="chk"><input type="checkbox" bind:checked={bio} /> Dit is de biologische variant van {want?.name}</label>{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cap } from '#lib/format.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import Ago from './Ago.svelte';
@@ -73,14 +74,14 @@
 			{#each rest as { date, l }, i (l.id)}
 				<li class={{ off: !restKeep[i] }}>
 					<label class="keep"><input type="checkbox" bind:checked={restKeep[i]} aria-label={`${label(date)} meenemen`} /></label>
-					<div class="txt"><span class="day">{label(date)}</span><span class="name">Restjes: {l.name}</span><span class="why">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · geen boodschappen nodig</span></div>
+					<div class="txt"><span class="day">{cap(label(date))}</span><span class="name">Restjes: {l.name}</span><span class="why">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · geen boodschappen nodig</span></div>
 				</li>
 			{/each}
 			{#each proposals as p, i (p.date)}
 				<li class={{ off: !p.keep }}>
 					<label class="keep"><input type="checkbox" bind:checked={p.keep} aria-label={`${label(p.date)} meenemen`} /></label>
 					<div class="txt">
-						<span class="day">{label(p.date)}</span>
+						<span class="day">{cap(label(p.date))}</span>
 						<span class="name">{kitchen.recipe(p.recipe_id)?.name}{kitchen.variantOf(p.recipe_id, p.choices) ? ` · ${kitchen.variantOf(p.recipe_id, p.choices)}` : ''}</span>
 						<span class="why">{@render facts(p, i)}</span>
 					</div>
@@ -104,7 +105,7 @@
 	.keep { width: 40px; display: grid; place-items: center; }
 	.keep input { width: 22px; height: 22px; accent-color: var(--green); }
 	.txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-	.day { font-size: 12px; color: var(--muted); text-transform: capitalize; }
+	.day { font-size: 12px; color: var(--muted); }
 	.name { font-weight: 600; }
 	.why { font-size: 13px; color: var(--muted); }
 </style>

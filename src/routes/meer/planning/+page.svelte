@@ -4,11 +4,11 @@
 	import PlanningSettings from '#lib/components/PlanningSettings.svelte';
 </script>
 
-<svelte:head><title>Koken en planning · Pansist</title></svelte:head>
+<svelte:head><title>Koken, planning en allergieën · Pansist</title></svelte:head>
 
 <main class="page stack">
 	<a class="back" href={resolve('/meer')}>‹ Meer</a>
-	<h1>Koken en planning</h1>
+	<h1>Koken, planning en allergieën</h1>
 	{#if auth.member}<PlanningSettings showTitle={false} />{/if}
 </main>
 

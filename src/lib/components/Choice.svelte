@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string | null">
 	import { tick } from 'svelte';
 	import { matching } from '#lib/matchOrder.js';
+	import { stick } from '#lib/stick.js';
 	import Sheet from './Sheet.svelte';
 	import StoreDot from './StoreDot.svelte';
 
@@ -53,7 +54,7 @@
 {#if open}
 	<Sheet bind:open title={label}>
 		<div class={['choice', searchable && 'steady']}>
-			{#if searchable}<input class="input find" type="search" placeholder="Zoeken" bind:value={q} aria-label="Zoeken in de lijst" onkeydown={(e) => e.key === 'Enter' && e.preventDefault()} />{/if}
+			{#if searchable}<div class="stick" {@attach stick}><input class="input find" type="search" placeholder="Zoeken" bind:value={q} aria-label="Zoeken in de lijst" onkeydown={(e) => e.key === 'Enter' && e.preventDefault()} /></div>{/if}
 			{#if shown.length}
 				<div class="rows">
 					{#each shown as o (o.id ?? '')}
@@ -79,7 +80,7 @@
 	.pick .none { color: var(--muted); }
 	.pick svg { flex-shrink: 0; color: var(--muted); }
 	.choice { display: grid; gap: 14px; padding: 2px 4px 0; }
-	.find { position: sticky; top: 0; z-index: 1; }
+	.choice .stick { margin: -10px -20px; padding: 10px 20px; }
 	.rows { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 0 16px; }
 	.opt { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 0; border: none; background: none; font: inherit; font-size: 16px; color: var(--ink); text-align: left; cursor: pointer; }
 	.opt + .opt { border-top: 1px solid var(--line); }

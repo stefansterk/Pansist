@@ -8,6 +8,7 @@
 	import OffPhotos from './OffPhotos.svelte';
 	import { fmtQty } from '#lib/format.js';
 	import { matching } from '#lib/matchOrder.js';
+	import { stick } from '#lib/stick.js';
 	import { CATEGORIES, type Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
 	import QuickProduct from './QuickProduct.svelte';
@@ -225,7 +226,7 @@
 	{/key}
 {:else}
 	<div class="stack steady">
-		<div class="row">
+		<div class="row stick" {@attach stick}>
 			<input class="input" type="search" placeholder="Zoek een product" bind:value={q} oninput={onInput} aria-label="Zoek een product" />
 			<button class="btn scan" onclick={() => (mode = 'scan')} aria-label="Barcode scannen">
 				<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M14 8v8M17 8v8" /></svg>

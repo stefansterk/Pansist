@@ -19,6 +19,7 @@
 	import Heart from '#lib/components/Heart.svelte';
 	import DietMark from '#lib/components/DietMark.svelte';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
+	import { stick } from '#lib/stick.js';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
 
 	$effect(() => {
@@ -118,7 +119,7 @@
 			<button class="btn primary" onclick={openAdd}>Gerecht toevoegen</button>
 		</div>
 	{:else}
-		<input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" />
+		<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" /></div>
 		<div class="chips" role="group" aria-label="Voor welke maaltijd">
 			<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alle soorten</button>
 			{#each MEAL_TYPES as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name}{nOf(t.id) ? ` (${nOf(t.id)})` : ''}</button>{/each}

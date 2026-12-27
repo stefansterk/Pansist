@@ -73,5 +73,8 @@ button, input { font: inherit; color: inherit; }
 .input:focus { border-color: var(--green); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent); }
 .error { background: var(--danger-soft); color: var(--danger); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.45; }
 .note { background: var(--green-soft); color: var(--green-ink); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.45; }
+/* Zoekbalk die bij het scrollen bovenaan blijft; de rand eromheen dekt af wat eronderdoor schuift. */
+.stick { position: sticky; top: 0; z-index: 3; margin: -10px -16px; padding: 10px 16px; background: var(--bg); }
+.page > .stick { top: env(safe-area-inset-top); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 textarea { font-family: inherit; }

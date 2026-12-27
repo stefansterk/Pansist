@@ -2,6 +2,7 @@
 	import { kitchen, EXTRAS, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
 	import RecipeForm from './RecipeForm.svelte';
+	import { stick } from '#lib/stick.js';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
 	import Heart from './Heart.svelte';
@@ -322,7 +323,7 @@
 						{/each}
 					</ul>
 				{/if}
-				<input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" />
+				<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" /></div>
 				<ul class="card plain pick">
 					{#each options as r (r.id)}
 						<li><button onclick={() => choose(r.id)}>

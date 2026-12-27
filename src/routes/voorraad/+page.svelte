@@ -13,6 +13,7 @@
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
+	import { stick } from '#lib/stick.js';
 	import StockCheck from '#lib/components/StockCheck.svelte';
 	import ProductDetail, { backOf, type View } from '#lib/components/ProductDetail.svelte';
 
@@ -151,7 +152,7 @@
 		{/if}
 
 		{#if counts.inhuis > 0}<button class="card check" onclick={() => (checkOpen = true)}><span>{pantry.doubts.length ? `Snelle voorraadcheck, ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'product' : 'producten'}` : 'Voorraad nalopen'}{#if checkedLast}<span class="last">{' · '}laatst {fmtDate(checkedLast)}</span>{/if}</span><span class="last" aria-hidden="true">›</span></button>{/if}
-		<input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" />
+		<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" /></div>
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
 			<button class={{ on: filter === 'standaard' }} onclick={() => (filter = 'standaard')}>Standaard in huis{counts.standaard ? ` (${counts.standaard})` : ''}</button>

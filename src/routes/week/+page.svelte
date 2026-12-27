@@ -609,7 +609,8 @@
 	.picks { display: flex; flex-direction: column; }
 	.day .picks { padding: 0 16px 8px 76px; }
 	.pickrow { width: 100%; min-height: 44px; margin-bottom: -8px; padding: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 16px; }
-	.today .picks { margin: 8px 0 -8px; }
+	/* Even ver ingesprongen als bij de andere dagen. */
+	.today .picks { margin: 8px 0 -8px; padding-left: 60px; }
 	.picks > * { width: 100%; border: none; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.sugg { min-height: 52px; padding: 7px 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
 	.sname { width: 100%; display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; line-height: 1.35; }

@@ -23,7 +23,7 @@
 	import Avatar from '#lib/components/Avatar.svelte';
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
 	import Ago from '#lib/components/Ago.svelte';
-	import DietMark from '#lib/components/DietMark.svelte';
+	import DishFacts from '#lib/components/DishFacts.svelte';
 	import QuickShop from '#lib/components/QuickShop.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
 
@@ -394,7 +394,7 @@
 {#snippet facts(p: MealPlan, r: Recipe | undefined)}
 	{const diet = $derived(r ? kitchen.dietOf(r, p.choices) : null)}
 	{const more = $derived([p.kind === 'restjes' ? '± 10 min opwarmen' : '', p.kind !== 'recept' ? 'geen boodschappen' : '', company(p), p.extra_portions ? `${p.extra_portions} extra ${p.extra_portions === 1 ? 'portie' : 'porties'}` : '', p.kind !== 'restjes' ? p.note : ''].filter(Boolean).join(' · '))}
-	{r?.prep_minutes ? `${r.prep_minutes} min` : ''}{#if diet}{r?.prep_minutes ? ' · ' : ''}<DietMark {diet} />{/if}{more ? `${r?.prep_minutes || diet ? ' · ' : ''}${more}` : ''}
+	<DishFacts minutes={r?.prep_minutes} diets={diet ? [diet] : []} />{more ? `${r?.prep_minutes || diet ? ' · ' : ''}${more}` : ''}
 {/snippet}
 
 {#snippet price(p: MealPlan)}
@@ -437,7 +437,7 @@
 		{#each suggest(d) as x (x.r.id)}
 			<button class="sugg" onclick={() => planSuggestion(d, x)} disabled={busy === `s-${d}`}>
 				<span class="sname"><span>{x.r.name}{x.variant ? ` · ${x.variant}` : ''}</span>{#if x.cost}<span class="sprice">{x.cost.complete ? '' : '± '}{fmtEuro(x.cost.cost * kitchen.portions({ eaters: null, guests: 0 }))}</span>{/if}</span>
-				<span class="smeta">{x.r.prep_minutes ? `${x.r.prep_minutes} min` : ''}{#if x.diet}{x.r.prep_minutes ? ' · ' : ''}<DietMark diet={x.diet} />{/if}{#if x.gap.ago !== null}{x.r.prep_minutes || x.diet ? ' · ' : ''}<Ago days={x.gap.ago} soon={x.gap.ago < kitchen.prefs.no_repeat_days} />{/if}{also(x.gap)}{why(x) ? `${x.r.prep_minutes || x.diet || x.gap.ago !== null ? ' · ' : ''}${why(x)}` : ''}</span>
+				<span class="smeta"><DishFacts minutes={x.r.prep_minutes} diets={x.diet ? [x.diet] : []} />{#if x.gap.ago !== null}{x.r.prep_minutes || x.diet ? ' · ' : ''}<Ago days={x.gap.ago} soon={x.gap.ago < kitchen.prefs.no_repeat_days} />{/if}{also(x.gap)}{why(x) ? `${x.r.prep_minutes || x.diet || x.gap.ago !== null ? ' · ' : ''}${why(x)}` : ''}</span>
 			</button>
 		{/each}
 		<button class="other" onclick={() => openDay(d)}>Iets anders, restjes of uit eten</button>

@@ -2,7 +2,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import Ago from './Ago.svelte';
-	import DietMark from './DietMark.svelte';
+	import DishFacts from './DishFacts.svelte';
 
 	let { dates, onDone }: { dates: string[]; onDone: () => void } = $props();
 
@@ -58,7 +58,7 @@
 	{const r = $derived(kitchen.recipe(p.recipe_id))}
 	{const ago = $derived(gap(i).ago)}
 	{const diet = $derived(r ? kitchen.dietOf(r, p.choices) : null)}
-	{r?.prep_minutes ? `${r.prep_minutes} min` : ''}{#if diet}{r?.prep_minutes ? ' · ' : ''}<DietMark {diet} />{/if}{#if ago !== null}{r?.prep_minutes || diet ? ' · ' : ''}<Ago days={ago} soon={ago < kitchen.prefs.no_repeat_days} />{/if}{p.reasons.length ? ` · ${p.reasons.slice(0, 2).join(' · ')}` : ''}
+	<DishFacts minutes={r?.prep_minutes} diets={diet ? [diet] : []} />{#if ago !== null}{r?.prep_minutes || diet ? ' · ' : ''}<Ago days={ago} soon={ago < kitchen.prefs.no_repeat_days} />{/if}{p.reasons.length ? ` · ${p.reasons.slice(0, 2).join(' · ')}` : ''}
 {/snippet}
 
 <div class="stack">

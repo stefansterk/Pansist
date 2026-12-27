@@ -135,7 +135,7 @@
 						<span class="meta">
 							{#if ns}<Nutri grade={ns.grade} approx={ns.approx} />{/if}
 							{#if (r.meal_type ?? 'diner') !== 'diner'}<span>{MEAL_TYPES.find((t) => t.id === r.meal_type)?.name}</span>{/if}
-							{#each ds as d (d)}<DietMark diet={d} />{/each}
+							{#each ds as d (d)}<DietMark diet={d} icon />{/each}
 							{#if cost && cost.save >= 0.05}<span class="deal">aanbieding</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}

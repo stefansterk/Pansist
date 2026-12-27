@@ -4,6 +4,7 @@
 	import RecipeForm from './RecipeForm.svelte';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
+	import DishFacts from './DishFacts.svelte';
 	import Avatar from './Avatar.svelte';
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -235,8 +236,6 @@
 	}
 </script>
 
-{#snippet first(r: Recipe, diets: Diet[])}{r.prep_minutes ? `${r.prep_minutes} min` : ''}{#each diets as d, i (d)}{i ? ' of ' : r.prep_minutes ? ' · ' : ''}<DietMark diet={d} />{/each}{/snippet}
-
 {#if moving && existing}
 	<div class="stack">
 		<p class="sub" style="margin: 0">Wat er op die dag staat, komt dan op {dayName(date)}.</p>
@@ -317,7 +316,7 @@
 						{#each suggested as x (x.r.id)}
 							<li><button onclick={() => choose(x.r.id)}>
 								<span class="name">✨ {x.r.name}{kitchen.variantOf(x.r.id, x.choices) ? ` · ${kitchen.variantOf(x.r.id, x.choices)}` : ''}</span>
-								<span class="sub" style="margin: 0">{@render first(x.r, x.diet ? [x.diet] : [])}{#if x.gap.ago !== null}{x.r.prep_minutes || x.diet ? ' · ' : ''}<Ago days={x.gap.ago} soon={x.gap.ago < kitchen.prefs.no_repeat_days} />{/if}{after(!!(x.r.prep_minutes || x.diet || x.gap.ago !== null), [priceOf(x.r.id, x.choices), ...x.reasons.slice(0, 2)])}</span>
+								<span class="sub" style="margin: 0"><DishFacts minutes={x.r.prep_minutes} diets={x.diet ? [x.diet] : []} />{#if x.gap.ago !== null}{x.r.prep_minutes || x.diet ? ' · ' : ''}<Ago days={x.gap.ago} soon={x.gap.ago < kitchen.prefs.no_repeat_days} />{/if}{after(!!(x.r.prep_minutes || x.diet || x.gap.ago !== null), [priceOf(x.r.id, x.choices), ...x.reasons.slice(0, 2)])}</span>
 							</button></li>
 						{/each}
 					</ul>
@@ -327,7 +326,7 @@
 					{#each options as r (r.id)}
 						<li><button onclick={() => choose(r.id)}>
 							<span class="name">{r.favorite ? '★ ' : ''}{r.name}</span>
-							<span class="sub" style="margin: 0">{@render first(r, kitchen.dietsOf(r))}{after(!!(r.prep_minutes || kitchen.dietsOf(r).length), [priceOf(r.id), alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : null])}{#if !alreadyOn(r.id) && kitchen.gapFor(r.id, date).ago !== null}{' · '}<Ago days={kitchen.gapFor(r.id, date).ago!} soon={kitchen.gapFor(r.id, date).ago! < kitchen.prefs.no_repeat_days} />{/if}</span>
+							<span class="sub" style="margin: 0"><DishFacts minutes={r.prep_minutes} diets={kitchen.dietsOf(r)} />{after(!!(r.prep_minutes || kitchen.dietsOf(r).length), [priceOf(r.id), alreadyOn(r.id) ? `al op ${new Date(alreadyOn(r.id)! + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' })}` : null])}{#if !alreadyOn(r.id) && kitchen.gapFor(r.id, date).ago !== null}{' · '}<Ago days={kitchen.gapFor(r.id, date).ago!} soon={kitchen.gapFor(r.id, date).ago! < kitchen.prefs.no_repeat_days} />{/if}</span>
 						</button></li>
 					{:else}
 						<li class="sub">{q.trim() ? 'Niets gevonden.' : dinner ? 'Nog geen gerechten.' : `Nog geen recepten voor ${MEAL_NAMES[meal].toLowerCase()}. Maak er een, of zoek een ander gerecht op naam.`}</li>
@@ -338,7 +337,7 @@
 				<div class="chosen card">
 					<div>
 						<div class="name">{recipe.name}</div>
-						<div class="sub" style="margin: 0">{@render first(recipe, [kitchen.dietOf(recipe, choices)].filter((d) => d !== null))}</div>
+						<div class="sub" style="margin: 0"><DishFacts minutes={recipe.prep_minutes} diets={[kitchen.dietOf(recipe, choices)].filter((d) => d !== null)} /></div>
 					</div>
 					<button class="btn link" onclick={() => (picking = true)}>Ander gerecht</button>
 				</div>

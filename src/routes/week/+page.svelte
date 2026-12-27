@@ -121,6 +121,7 @@
 	};
 
 	const weekday = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
+	const weekend = (iso: string) => [0, 6].includes(new Date(iso + 'T12:00:00').getDay());
 	const dayNum = (iso: string) => new Date(iso + 'T12:00:00').getDate();
 	const names = (ids: string[]) => ids.map((id) => kitchen.member(id)?.name ?? '').filter(Boolean).join(', ');
 	const fromStock = (r: Recipe, choices: Choices) => {
@@ -486,7 +487,7 @@
 
 {#snippet day(row: Row)}
 	{const { d, p, r } = $derived(row)}
-	<div class={['day', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked', drag?.from === d && 'src', drag?.over === d && 'hot']} data-day={d}>
+	<div class={['day', weekend(d) && 'wknd', d < todayISO() && 'past', !p && 'empty', p?.cooked_at && 'cooked', drag?.from === d && 'src', drag?.over === d && 'hot']} data-day={d}>
 		<div class="main">
 			<button class="top" onclick={() => tapDay(row)} aria-expanded={!p && !planRecipe && d >= todayISO() ? pickDay === d : undefined}>
 				{@render date(d)}
@@ -573,6 +574,10 @@
 	.list { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 	.day { position: relative; }
 	.day + .day, .day + .gap + .day { border-top: 1px solid var(--line); }
+	/* Zaterdag en zondag krijgen een zachte tint, zodat je de week sneller leest. */
+	.wknd { background: color-mix(in srgb, var(--yellow) 11%, var(--card)); }
+	.wknd .wd { color: #7a5a12; font-weight: 600; }
+	@media (prefers-color-scheme: dark) { .wknd { background: color-mix(in srgb, var(--yellow) 8%, var(--card)); } .wknd .wd { color: var(--yellow); } }
 	.past .main { opacity: 0.72; }
 	.main { display: flex; }
 	.top { border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }

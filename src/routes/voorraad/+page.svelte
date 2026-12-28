@@ -105,7 +105,7 @@
 	/** Het laatst met + toegevoegde product per groep: een tik op − haalt juist dat er weer af. */
 	let justAdded: Record<string, string> = {};
 	/** Bij een groep kiest de app het product; staat het verkeerd, dan zet één tik in de melding het om. */
-	async function plusSet(u: Unit, p: Product = pantry.product(justAdded[u.key] ?? '') ?? pantry.likely(u.items.map((x) => x.p))) {
+	async function plusSet(u: Unit, p: Product = (u.items.some((x) => x.p.group_first) ? undefined : pantry.product(justAdded[u.key] ?? '')) ?? pantry.likely(u.items.map((x) => x.p))) {
 		busyId = u.key;
 		error = '';
 		try {

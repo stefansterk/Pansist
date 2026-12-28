@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Choice from './Choice.svelte';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtQty, fmtStock, piecesIn } from '#lib/format.js';
@@ -92,6 +93,7 @@
 	{:else}
 		{#if pantry.setOf(p).length > 1}
 			<label class="naming"><span>Naam van de groep</span><input class="input" maxlength="60" value={p.group_name ?? ''} placeholder={setName([p, ...members].map((x) => x.name))} enterkeyhint="done" onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} onchange={(e) => { const v = e.currentTarget.value; act(() => pantry.renameSet(p, v)); }} /></label>
+			<div class="naming"><label for="grp-first">Met + komt erbij</label><Choice id="grp-first" label="Met + komt erbij" value={pantry.setOf(p).find((x) => x.group_first)?.id ?? ''} onchange={(v) => { act(() => pantry.setFirst(p, v || null)); }} options={[{ id: '', name: 'Wat het laatst in huis kwam' }, ...pantry.setOf(p).map((x) => ({ id: x.id, name: x.name, hint: x.brand ?? '' }))]} /></div>
 		{/if}
 		<p class="lead">{pantry.setOf(p).length > 1 ? 'Samen één regel in je voorraad. Gerechten gebruiken wat er in huis is.' : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
 		{#if members.length}

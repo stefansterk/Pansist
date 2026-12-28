@@ -34,6 +34,8 @@ export type Product = {
 	group_id?: string | null;
 	/** Zelf gekozen naam van die groep; leeg = automatisch. */
 	group_name?: string | null;
+	/** Voorkeur binnen de groep: dit product komt erbij met plus op de groepsregel. */
+	group_first?: boolean;
 	/** Biologische variant van dit (gewone) product. */
 	bio_of?: string | null;
 	/** Dit product is zelf biologisch, ook zonder gewone variant ernaast. */

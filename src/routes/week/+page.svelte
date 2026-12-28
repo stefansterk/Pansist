@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
-	import { kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
+	import { awayName, kitchen, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { addDaysISO, cap, daysUntil, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
@@ -150,7 +150,7 @@
 	const soonDay = (d: string) => d >= todayISO() && d <= addDaysISO(todayISO(), 1);
 	/** Wat er voor deze dag nog gehaald moet worden; alleen vandaag en morgen, en zolang er nog iets te koken is. */
 	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length || kitchen.courses(d).length) ? c.missing.map((m) => pantry.product(m.product_id)?.name.toLowerCase()).filter(Boolean) : []);
-	const planName = (p: MealPlan, r: Recipe | undefined) => (p.kind === 'recept' ? (r?.name ?? 'Gerecht verwijderd') : p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? 'Uit eten of bestellen' : 'Geen avondeten thuis');
+	const planName = (p: MealPlan, r: Recipe | undefined) => (p.kind === 'recept' ? (r?.name ?? 'Gerecht verwijderd') : p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? awayName(p) : 'Geen avondeten thuis');
 	const away = $derived(plansInView.filter((p) => p.kind === 'uit' || p.kind === 'geen').length);
 
 	// ---------- nog niet duidelijk of het gekookt is ----------
@@ -385,7 +385,7 @@
 
 {#snippet facts(p: MealPlan, r: Recipe | undefined)}
 	{const diet = $derived(r ? kitchen.dietOf(r, p.choices) : null)}
-	{const more = $derived([company(p), p.extra_portions ? `${p.extra_portions} extra ${p.extra_portions === 1 ? 'portie' : 'porties'}` : '', p.kind !== 'restjes' ? p.note : ''].filter(Boolean).join(' · '))}
+	{const more = $derived([company(p), p.extra_portions ? `${p.extra_portions} extra ${p.extra_portions === 1 ? 'portie' : 'porties'}` : '', p.kind === 'restjes' || (p.kind === 'uit' && (p.note === 'Uit eten' || p.note === awayName(p))) ? '' : p.note].filter(Boolean).join(' · '))}
 	<DishFacts minutes={r?.prep_minutes} diets={diet ? [diet] : []} />{more ? `${r?.prep_minutes || diet ? ' · ' : ''}${more}` : ''}
 {/snippet}
 
@@ -507,7 +507,7 @@
 
 {#if drag}<div class="ghost" style={`left: ${drag.x}px; top: ${drag.y}px`}>{drag.name}</div>{/if}
 
-<Sheet bind:open={dayOpen} title={dayDate ? dayMeal !== 'diner' ? `${MEAL_NAMES[dayMeal]} · ${new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })}` : cap(new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })) : ''}>
+<Sheet bind:open={dayOpen} title={dayDate ? dayMeal !== 'diner' ? `${MEAL_NAMES[dayMeal]} · ${new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' })}` : cap(new Date(dayDate + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })) : ''}>
 	{#key dayDate + dayMeal + (dayPlan ?? '') + (preset ?? '')}
 		<DaySheet date={dayDate} meal={dayMeal} planId={dayPlan} start={dayStart} cook={dayCook} presetRecipe={preset && (kitchen.recipe(preset)?.meal_type ?? 'diner') === dayMeal ? preset : null} onDone={done} onMeal={(m, id) => { dayMeal = m; dayPlan = id ?? null; dayCook = false; dayStart = false; }} />
 	{/key}
@@ -602,7 +602,7 @@
 	.x { flex: 1; min-width: 0; min-height: 44px; padding: 4px 0; display: flex; align-items: center; gap: 8px; border: none; background: none; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
 	.get { width: 100%; min-height: 44px; padding: 4px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: none; background: none; color: var(--ink); font-size: 14px; line-height: 1.35; text-align: left; cursor: pointer; }
 	.today .xrow, .today .get { border-top: 1px solid var(--line); }
-	.today .xrow { margin-top: 6px; }
+	.today .xrow { margin-top: 6px; padding-top: 6px; }
 	.day .xrow, .day .get { margin-top: -4px; padding: 0 16px 4px 76px; }
 	.day .get { width: 100%; }
 

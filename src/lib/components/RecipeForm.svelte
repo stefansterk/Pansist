@@ -6,6 +6,7 @@
 	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, splitIngredients } from '#lib/ingredients.js';
 	import { UNITS, findProducts, readQty, showQty, stepQty, usualAmount } from '#lib/amounts.js';
 	import { fmtStock } from '#lib/format.js';
+	import { toTop } from '#lib/stick.js';
 	import { DISH_GROUPS, groupName, groupsFromName, groupsOf, type DishGroup } from '#lib/dishGroups.js';
 	import { DIETS, type Diet, type Product, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
@@ -248,12 +249,6 @@
 		return () => v?.removeEventListener('resize', again);
 	});
 	const focus = (el: HTMLElement) => el.focus();
-	/** Het venster begint bovenaan, ook als de knop Wijzigen onderaan stond. */
-	const toTop = (el: HTMLElement) => {
-		const box = el.closest('dialog');
-		box?.scrollTo(0, 0);
-		return () => box?.scrollTo(0, 0);
-	};
 
 	let busy = $state(false);
 	let error = $state('');

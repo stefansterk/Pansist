@@ -39,6 +39,8 @@
 	/** Alleen groepen waar ook iets in zit. */
 	const groups = $derived(DISH_GROUPS.map((g) => ({ ...g, n: inType.filter((r) => groupsOf(r).includes(g.id)).length })).filter((g) => g.n));
 	const inGroup = $derived(groups.some((g) => g.id === group) ? group : null);
+	/** Alleen soorten waar je gerechten van hebt. */
+	const types = $derived(MEAL_TYPES.filter((t) => nOf(t.id) || type === t.id));
 	const typeName = $derived(MEAL_TYPES.find((t) => t.id === type)?.name.toLowerCase() ?? '');
 	/** Nieuw gerecht; staat er een soort aan, dan is die alvast ingevuld. */
 	const blank = () => ({ name: '', ...(type === 'alle' ? {} : { meal_type: type }) });
@@ -126,10 +128,10 @@
 		</div>
 	{:else}
 		<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" /></div>
-		<div class="chips" role="group" aria-label="Voor welke maaltijd">
+		{#if types.length > 1}<div class="chips" role="group" aria-label="Voor welke maaltijd">
 			<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alle soorten</button>
-			{#each MEAL_TYPES as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name}{nOf(t.id) ? ` (${nOf(t.id)})` : ''}</button>{/each}
-		</div>
+			{#each types as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name} ({nOf(t.id)})</button>{/each}
+		</div>{/if}
 		{#if groups.length}
 			<div class="chips" role="group" aria-label="Groep">
 				{#each groups as g (g.id)}<button class={{ on: inGroup === g.id }} aria-pressed={inGroup === g.id} onclick={() => (group = inGroup === g.id ? null : g.id)}>{g.name} ({g.n})</button>{/each}

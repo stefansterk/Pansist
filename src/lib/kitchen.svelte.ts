@@ -24,6 +24,9 @@ export type DayCheck = { date: string; missing: { product_id: string; short: num
 export const MEALS: Meal[] = ['ontbijt', 'lunch', 'voorgerecht', 'diner', 'bijgerecht', 'toetje', 'bakken', 'overig'];
 export const MEAL_NAMES: Record<Meal, string> = { ontbijt: 'Ontbijt', lunch: 'Lunch', diner: 'Avondeten', voorgerecht: 'Voorgerecht', bijgerecht: 'Bijgerecht', toetje: 'Toetje', bakken: 'Bakken', overig: 'Overig' };
 /** Alles naast het avondeten; daarvan kunnen er meer op een dag. */
+/** Niet thuis koken: gekozen in plaats van gewoon uit eten. Staat in de notitie, en is dan ook de naam van die dag. */
+export const AWAY = ['Afhalen of bestellen', 'Bij familie of vrienden'];
+export const awayName = (p: { note: string | null }) => (p.note && AWAY.includes(p.note) ? p.note : 'Uit eten');
 export const EXTRAS: Meal[] = ['ontbijt', 'lunch', 'bakken', 'overig'];
 
 export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b3261e', '#0f6e56', '#7d5f12', '#54606b'];

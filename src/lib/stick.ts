@@ -15,3 +15,10 @@ export function stick(el: HTMLElement): () => void {
 	el.addEventListener('input', toStart);
 	return () => el.removeEventListener('input', toStart);
 }
+
+/** Een venster (of een ander deel ervan) begint bovenaan, ook als de knop ernaartoe onderaan stond. */
+export function toTop(el: HTMLElement) {
+	const box = el.closest('dialog');
+	box?.scrollTo(0, 0);
+	return () => box?.scrollTo(0, 0);
+}

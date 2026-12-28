@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { kitchen, EXTRAS, MEAL_NAMES } from '#lib/kitchen.svelte.js';
+	import { kitchen, AWAY, awayName, EXTRAS, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
 	import RecipeForm from './RecipeForm.svelte';
-	import { stick } from '#lib/stick.js';
+	import { stick, toTop } from '#lib/stick.js';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
 	import Heart from './Heart.svelte';
@@ -29,7 +29,8 @@
 	let cooks = $state<string[]>(existing?.cooks ?? []);
 	let eaters = $state<string[]>(existing ? kitchen.eatersOf(existing) : kitchen.members.map((m) => m.id));
 	let guests = $state(existing?.guests ?? 0);
-	let note = $state(existing?.note ?? '');
+	// "Uit eten" als notitie bij uit eten voegt niets toe; dat stond er vroeger bij.
+	let note = $state(existing?.kind === 'uit' && existing.note === 'Uit eten' ? '' : (existing?.note ?? ''));
 	let q = $state('');
 	let picking = $state(!(preset ?? existing?.recipe_id) && (preset ? 'recept' : (existing?.kind ?? 'recept')) === 'recept');
 	let busy = $state(false);
@@ -108,7 +109,6 @@
 		kitchen.deduction(allUse).map((n) => ({ ...n, p: pantry.product(n.product_id), uses: n.uses.map((u) => ({ u, q: pantry.product(u.product_id)! })) }))
 	);
 
-	const REASONS = ['Uit eten', 'Afhalen of bestellen', 'Bij familie of vrienden'];
 	const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
 	const row = () => {
@@ -178,7 +178,7 @@
 	let flipped = $state<string[]>([]);
 	const goes = (p: MealPlan) => isCourse(p.meal) !== flipped.includes(p.id);
 	const dayName = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'short' });
-	const planName = (p: MealPlan | undefined) => (!p ? 'nog niets gepland' : p.kind === 'recept' ? (kitchen.recipe(p.recipe_id)?.name ?? 'Gerecht') : p.kind === 'restjes' ? 'Restjes' : p.kind === 'uit' ? 'Uit eten' : 'Geen avondeten');
+	const planName = (p: MealPlan | undefined) => (!p ? '' : p.kind === 'recept' ? (kitchen.recipe(p.recipe_id)?.name ?? 'Gerecht') : p.kind === 'restjes' ? 'Restjes' : p.kind === 'uit' ? awayName(p) : 'Geen avondeten');
 	async function moveTo(d: string) {
 		busy = true;
 		error = '';
@@ -268,7 +268,7 @@
 {/snippet}
 
 {#if moving && existing}
-	<div class="stack">
+	<div class="stack" {@attach toTop}>
 		{#if mates.length}
 			<fieldset>
 				<legend>Wat gaat mee?</legend>
@@ -289,7 +289,7 @@
 {:else if cooking && !cookStep && recipe}
 	<CookMode rid={recipe.id} portions={cookN} {choices} onStop={stopCooking} onBack={() => (cooking = false)} onCooked={() => (cookStep = true)} />
 {:else if cookStep && recipe}
-	<div class="stack">
+	<div class="stack" {@attach toTop}>
 		{#if open.length}
 			<fieldset>
 				<legend>Ook gemaakt?</legend>
@@ -345,7 +345,7 @@
 		{#if dinner}
 		<div class="seg" role="radiogroup" aria-label="Wat eten jullie?">
 			{#each [['recept', 'Gerecht'], ['restjes', 'Restjes'], ['uit', 'Uit eten'], ['geen', 'Geen']] as [k, label] (k)}
-				<button role="radio" aria-checked={kind === k} class={{ on: kind === k }} onclick={() => { kind = k as MealKind; if (k === 'recept' && !recipeId) picking = true; }}>{label}</button>
+				<button role="radio" aria-checked={kind === k} class={{ on: kind === k }} onclick={() => { if (kind === 'uit' && k !== 'uit' && AWAY.includes(note)) note = ''; kind = k as MealKind; if (k === 'recept' && !recipeId) picking = true; }}>{label}</button>
 			{/each}
 		</div>
 		{/if}
@@ -412,9 +412,9 @@
 			{/if}
 		{/if}
 
-		{#if kind === 'uit' || kind === 'geen'}
-			<div class="people" role="group" aria-label="Reden">
-				{#each REASONS as x (x)}<button class={{ on: note === x }} aria-pressed={note === x} onclick={() => (note = note === x ? '' : x)}>{x}</button>{/each}
+		{#if kind === 'uit'}
+			<div class="people" role="group" aria-label="Of liever">
+				{#each AWAY as x (x)}<button class={{ on: note === x }} aria-pressed={note === x} onclick={() => (note = note === x ? '' : x)}>{x}</button>{/each}
 			</div>
 		{/if}
 
@@ -433,6 +433,15 @@
 			{/if}
 		{/if}
 
+		{#if dinner && onMeal && (courses.length || (date >= todayISO() && ((kind === 'recept' && recipe && !picking) || kind === 'restjes')))}
+			<fieldset>
+				<legend>Meer gangen</legend>
+				<div class="people">
+					{#each courses as p (p.id)}<button class="on" onclick={() => toMeal(p.meal, p.id)} disabled={busy}>{MEAL_NAMES[p.meal]}: {kitchen.recipe(p.recipe_id)?.name ?? 'gepland'}</button>{/each}
+					{#if date >= todayISO()}{#each COURSES as m (m)}<button onclick={() => toMeal(m)} disabled={busy}>+ {MEAL_NAMES[m]}</button>{/each}{/if}
+				</div>
+			</fieldset>
+		{/if}
 		{#if dinner && (kind === 'recept' || kind === 'restjes')}
 			<fieldset>
 				<legend>Wie kookt?{#if fair && cooks.length === 0}<button class="btn link fairbtn" onclick={() => (cooks = [fair.id])}>Voorstel: {fair.name} (kookte minst vaak)</button>{/if}</legend>
@@ -452,7 +461,7 @@
 				<button class="pm" onclick={() => (times = Math.min(10, times + 1))} aria-label="Eén keer meer">+</button>
 			</div>
 		{:else if lead}
-			<div class="guests">{@render more()}</div>
+			{#if recipe && !picking}<div class="guests">{@render more()}</div>{/if}
 		{:else if kind !== 'geen'}
 			<fieldset>
 				<legend>Wie eet mee?{#if kind !== 'uit'}{' '}<span class="sub">({portions} {portions === 1 ? 'portie' : 'porties'})</span>{/if}</legend>
@@ -471,7 +480,7 @@
 			</fieldset>
 		{/if}
 
-		<input class="input" placeholder="Notitie (optioneel)" bind:value={note} maxlength="200" aria-label="Notitie" />
+		{#if kind !== 'uit' || awayName({ note }) === 'Uit eten'}<input class="input" placeholder="Notitie (optioneel)" bind:value={note} maxlength="200" aria-label="Notitie" />{/if}
 
 		{#if kind === 'restjes' && existing && existing.kind === 'restjes' && isPast && !existing.cooked_at}
 			<button class="btn" onclick={async () => { busy = true; try { await kitchen.eatLeftover(existing); onDone(); } catch (e) { error = friendlyError(e); } finally { busy = false; } }} disabled={busy}>Opgegeten</button>
@@ -486,15 +495,6 @@
 			{/if}
 		{/if}
 		{#if canMove}<button class="btn" onclick={() => (moving = true)} disabled={busy}>Verplaatsen naar een andere dag</button>{/if}
-		{#if dinner && onMeal && (courses.length || (date >= todayISO() && (kind === 'recept' || kind === 'restjes')))}
-			<fieldset class="also">
-				<legend>Meer gangen</legend>
-				<div class="people">
-					{#each courses as p (p.id)}<button class="on" onclick={() => toMeal(p.meal, p.id)} disabled={busy}>{MEAL_NAMES[p.meal]}: {kitchen.recipe(p.recipe_id)?.name ?? 'gepland'}</button>{/each}
-					{#if date >= todayISO()}{#each COURSES as m (m)}<button onclick={() => toMeal(m)} disabled={busy}>+ {MEAL_NAMES[m]}</button>{/each}{/if}
-				</div>
-			</fieldset>
-		{/if}
 		{#if dinner && onMeal}
 			<fieldset class="also">
 				<legend>Ook op deze dag</legend>

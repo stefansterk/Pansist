@@ -51,7 +51,7 @@
 		{#each list as x (x.id)}
 			<li>
 				<label><input type="checkbox" bind:checked={x.on} /><span><strong>{x.name}</strong><span class="sub">nu {catName(x.from)}</span></span></label>
-				<Choice small label={`Soort van ${x.name}`} value={x.to} onchange={(v) => { x.to = v as Category; x.on = true; }} options={CATEGORIES} />
+				<div class="to"><Choice small label={`Soort van ${x.name}`} value={x.to} onchange={(v) => { x.to = v as Category; x.on = true; }} options={CATEGORIES} /></div>
 			</li>
 		{/each}
 	</ul>
@@ -68,6 +68,7 @@
 	li + li { border-top: 1px solid var(--line); }
 	label { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
 	label span { min-width: 0; overflow-wrap: anywhere; }
+	.to { width: 47%; flex-shrink: 0; }
 	.sub { display: block; margin: 0; }
 	input { width: 22px; height: 22px; accent-color: var(--green); flex-shrink: 0; }
 </style>

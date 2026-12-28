@@ -11,7 +11,9 @@ const CACHE = `pansist-${version}`;
 const BASE = new URL(sw.registration.scope).pathname.replace(/\/$/, ''); // bijvoorbeeld /Pansist
 const withBase = (p: string) => `${BASE}/${p.replace(/^\//, '')}`;
 const SHELL = `${BASE}/`;
-const ASSETS = [...immutable.map((f) => withBase(f.path)), ...assets.map((f) => withBase(f.path)).filter((p) => !p.includes('/email/')), SHELL];
+// De lezer voor schaplabels is groot. Die haalt ocr.worker.ts pas op als je hem gebruikt, en bewaart hem dan zelf.
+const READER = 'pansist-lezen-1';
+const ASSETS = [...immutable.map((f) => withBase(f.path)), ...assets.map((f) => withBase(f.path)).filter((p) => !p.includes('/email/'))].filter((p) => !/\/ocr\/.*\.(wasm|onnx|md)$/.test(p) && !p.includes('ort-wasm')).concat(SHELL);
 
 sw.addEventListener('install', (event) => {
 	event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => sw.skipWaiting()));
@@ -19,7 +21,7 @@ sw.addEventListener('install', (event) => {
 
 sw.addEventListener('activate', (event) => {
 	event.waitUntil(
-		caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => sw.clients.claim())
+		caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== READER).map((k) => caches.delete(k)))).then(() => sw.clients.claim())
 	);
 });
 

@@ -14,8 +14,8 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"prebuild": "node -e \"require('fs').mkdirSync('static/zxing',{recursive:true});require('fs').copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','static/zxing/zxing_reader.wasm')\"",
-		"predev": "node -e \"require('fs').mkdirSync('static/zxing',{recursive:true});require('fs').copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','static/zxing/zxing_reader.wasm')\"",
+		"prebuild": "node -e \"require('fs').mkdirSync('static/zxing',{recursive:true});require('fs').copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','static/zxing/zxing_reader.wasm');for(const x of ['wasm','mjs'])require('fs').copyFileSync('node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.'+x,'static/ocr/ort-wasm-simd-threaded.'+x)\"",
+		"predev": "node -e \"require('fs').mkdirSync('static/zxing',{recursive:true});require('fs').copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','static/zxing/zxing_reader.wasm');for(const x of ['wasm','mjs'])require('fs').copyFileSync('node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.'+x,'static/ocr/ort-wasm-simd-threaded.'+x)\"",
 		"test": "node --test tests/*.test.mjs supabase/tests/*.test.mjs",
 		"test:mcp": "node --test supabase/tests/*.test.mjs"
 	},

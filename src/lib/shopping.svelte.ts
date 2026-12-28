@@ -876,6 +876,13 @@ class Shopping {
 		this.items = this.items.map((x) => (x.id === item.id ? { ...x, price_paid: total } : x));
 		await pantry.addPrice(p.id, store, price, offer, until, bio, like);
 	}
+	/** Alleen noteren wat dit kostte; de prijs van het product is al bewaard. */
+	async notePaid(item: ShoppingItem, total: number) {
+		this.hh();
+		const { error } = await supabase!.from('shopping_items').update({ price_paid: total }).eq('id', item.id);
+		if (error) throw error;
+		this.items = this.items.map((x) => (x.id === item.id ? { ...x, price_paid: total } : x));
+	}
 	async setPaid(item: ShoppingItem, total: number) {
 		this.hh();
 		const { error } = await supabase!.from('shopping_items').update({ price_paid: total }).eq('id', item.id);

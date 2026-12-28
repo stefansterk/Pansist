@@ -539,11 +539,11 @@ class Pantry {
 	}
 
 	/** like = de aanbieding waar dit bij hoort: bij dezelfde prijs is er niets nieuws, bij een andere blijven de voorwaarden staan. */
-	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null, organic = false, like: Price | null = null) {
+	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null, organic = false, like: Price | null = null, extra: { offer_text?: string | null; offer_min_qty?: number; offer_card?: boolean } = {}) {
 		const household_id = this.hh();
 		const same = isOffer && like?.is_offer && !like.seen && like.offer_until === offerUntil ? like : null;
 		if (same && Math.abs(same.price - price) < 0.005) return;
-		const terms = same ? { offer_from: same.offer_from ?? null, offer_text: same.offer_text ?? null, offer_min_qty: minPacks(same), offer_card: !!same.offer_card } : {};
+		const terms = same ? { offer_from: same.offer_from ?? null, offer_text: same.offer_text ?? null, offer_min_qty: minPacks(same), offer_card: !!same.offer_card } : isOffer ? extra : {};
 		const { data, error } = await supabase!
 			.from('product_prices')
 			.insert({ household_id, product_id: pid, store_id: storeId, price, is_offer: isOffer, offer_until: isOffer ? offerUntil : null, ...terms, organic, recorded_by: auth.session?.user.id })

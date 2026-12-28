@@ -6,6 +6,7 @@ node_modules
 !.env.example
 .DS_Store
 /static/zxing
+/static/ocr/ort-*
 
 # Eigen todo-lijst
 .todo.md

@@ -30,6 +30,7 @@
 	import Confirm from '#lib/components/Confirm.svelte';
 	import UsualCard from '#lib/components/UsualCard.svelte';
 	import CompareStores from '#lib/components/CompareStores.svelte';
+	import LabelScan from '#lib/components/LabelScan.svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -254,6 +255,14 @@
 			const sid = l.store_id;
 			toast.show(`Ben je aan het winkelen bij ${pantry.store(sid)?.name}?`, 'ok', 7000, { label: 'Start ronde', run: () => { store = sid; run('trip', () => shopping.startTrip(sid)); } });
 		}
+	}
+	// Schaplabel scannen: afvinken vanuit het scherm met de camera
+	let labelOpen = $state(false);
+	async function tick(l: Line): Promise<ShoppingItem | null> {
+		routes.record(l.store_id, l.category as Category);
+		const known = new Set(shopping.done.map((x) => x.item.id));
+		await shopping.check(l);
+		return shopping.done.find((x) => !x.pending && x.item.product_id === l.product_id && !known.has(x.item.id))?.item ?? null;
 	}
 	const offered = new Set<string>();
 	// Prijs invullen zonder af te vinken
@@ -488,6 +497,13 @@
 			<button class="btn" onclick={() => run('trip', () => shopping.startTrip(activeStore.id))} disabled={busy === 'trip'}>Ik ga winkelen bij {activeStore.name}</button>
 		{/if}
 
+		{#if activeStore?.kind === 'winkel' && auth.canEdit}
+			<button class="btn scan" onclick={() => (labelOpen = true)}>
+				<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 10h8M8 14h5" /></svg>
+				Schaplabel scannen
+			</button>
+		{/if}
+
 		{#if activeStore?.kind === 'winkel' && groups.length && !trip && kitchen.members.length > 1 && auth.canEdit}
 			<div class="whoget" role="group" aria-label="Wie haalt dit?">
 				<span>Wie haalt dit?</span>
@@ -715,6 +731,10 @@
 	{#if priceLine}{#key priceLine.key}<AskPrice product={priceLine.product_id} storeId={priceLine.store_id} onDone={() => (priceLineOpen = false)} />{/key}{/if}
 </Sheet>
 
+<Sheet bind:open={labelOpen} title="Schaplabel scannen">
+	{#if labelOpen && activeStore}<LabelScan store={activeStore} lines={now.filter((l) => l.store_id === activeStore.id && l.product_id)} onCheck={tick} />{/if}
+</Sheet>
+
 <Sheet bind:open={compareOpen} title="Vergelijk winkels"><CompareStores lines={now} /></Sheet>
 
 <Sheet bind:open={planOpen} title={activeStore ? `Bezorging ${activeStore.name}` : 'Bezorging'}>
@@ -879,6 +899,7 @@
 	.offer { font-size: 11px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
 	.cheaper { font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green-ink); padding: 2px 7px; border-radius: 999px; }
 	.total { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 4px 0; color: var(--muted); }
+	.scan { display: flex; align-items: center; justify-content: center; gap: 9px; }
 	.compare { width: 100%; min-height: 48px; padding: 6px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
 	.total strong { color: var(--ink); font-size: 18px; }
 	.paid { display: grid; grid-template-columns: 70px auto; gap: 4px; }

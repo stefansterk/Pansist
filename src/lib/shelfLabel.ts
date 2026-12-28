@@ -4,6 +4,8 @@ import type { TextLine } from './ocr.ts';
 export type Label = {
 	/** Prijs voor één verpakking, zoals je hem nu betaalt; null als hij niet zeker genoeg te lezen is. */
 	price: number | null;
+	/** De gewone prijs per stuk als de actie pas vanaf meer stuks geldt. */
+	single: number | null;
 	/** De kiloprijs of literprijs op het label bevestigt de prijs. */
 	checked: boolean;
 	offer: boolean;
@@ -28,7 +30,7 @@ const PER = new RegExp(`(?:per|1)\\s*${UNIT}\\s*[=:]?\\s*€?\\s*(\\d{1,3}[.,]\\
 const PER_AFTER = new RegExp(`(\\d{1,3}[.,]\\d{2})\\s*(?:/|per|p/)\\s*${UNIT}\\b`);
 const LOOKS_PER = /\bper\b|\bkg\b.*=|=\s*€?\s*\d|\/\s*(kg|l)\b|\b(kilo|liter)prijs/;
 const PRICE = /(?<![\d.,])(\d{1,3})\s?[.,]\s?(\d{2})(?![\d%])/g;
-const DEAL = /gratis|halve|bonus|actie|aanbied|korting|voordeel|\bvoor\b|\bvan\b.*\d|\bnu\b|\d\s*%/;
+const DEAL = /gratis|halve prijs|bonus|\bactie\b|aanbieding|korting|voordeel\b|\bvoor\s*€?\s*\d|\bvan\s*€?\s*\d|\bnu\b|-\s*\d{2}\s*%/;
 
 function sizeOf(t: string): Label['size'] {
 	const m = /(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|kilo|gram|gr|g|ml|cl|liter|ltr|l|stuks|stuk|st)\b/.exec(t);
@@ -112,7 +114,7 @@ export function readLabel(lines: TextLine[], today: string): Label {
 	const card = /klantenkaart|\bpas\b|met de app|\bplus\b.*korting/.test(all);
 	let offerText: string | null = null;
 	let minQty = 1;
-	let offer = /bonus|\bactie\b|aanbieding|korting|gratis|halve prijs|voordeel/.test(all) || !!until;
+	let offer = /bonus|\bactie\b|aanbieding|korting|gratis|halve prijs|voordeel\b/.test(all) || !!until;
 	let price: number | null = null;
 	const best = amounts.find((a) => fits(a.v)) ?? amounts[0];
 	const unit = () => {
@@ -149,6 +151,7 @@ export function readLabel(lines: TextLine[], today: string): Label {
 	const u = minQty > 1 ? unit()?.v : price;
 	return {
 		price: price && price > 0 ? price : null,
+		single: price && minQty > 1 && u && u > price ? u : null,
 		checked: !!u && fits(u),
 		offer,
 		offerText,
@@ -170,8 +173,9 @@ function alike(a: string, b: string): number {
 	if (a === b) return 1;
 	const [s, l] = a.length < b.length ? [a, b] : [b, a];
 	// "kastanje champignons" en "kastanjechampignons", of een afgebroken woord.
-	if (s.length >= 4 && l.includes(s)) return s.length / l.length > 0.7 ? 0.9 : 0.7;
-	if (s.length < 5 || l.length - s.length > 1) return 0;
+	if ((s.length >= 4 && l.startsWith(s)) || (s.length >= 5 && l.length - s.length > 1 && l.includes(s))) return s.length / l.length > 0.7 ? 0.9 : 0.7;
+	// Eén letter verkeerd gelezen; bij korte woorden is dat een ander woord (rood en brood).
+	if (s.length < 6 || l.length - s.length > 1) return 0;
 	let i = 0;
 	while (i < s.length && s[i] === l[i]) i++;
 	let j = 0;
@@ -199,6 +203,8 @@ export function matchLabel(label: Pick<Label, 'words' | 'size'>, items: Item[]):
 			let score = total ? got / total : 0;
 			// Woorden op het label die niet bij het product horen: waarschijnlijk een ander product.
 			score -= Math.min(0.35, 0.12 * extra.length);
+			// Plantaardig, vegetarisch en biologisch moeten allebei kloppen: dat is echt een ander product.
+			for (const w of ['plantaardig', 'vegetarisch', 'biologisch']) if (t.includes(w) !== seen.includes(w)) score -= 0.12;
 			const s = label.size;
 			if (s && s.unit !== 'st' && (i.unit === 'g' || i.unit === 'ml') && i.pack > 1) {
 				const r = s.n / i.pack;

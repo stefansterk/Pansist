@@ -89,7 +89,7 @@
 			{#if !alike.length && !sameKind.length}<p class="lead">Er lijkt niets op {p.name.toLowerCase()}. Zoek hieronder in al je producten.</p>{/if}
 		{/if}
 	{:else}
-		<p class="lead">{members.length ? 'Ook goed als dit op is. De voorraad telt samen.' : 'Wat is ook goed als dit op is? De voorraad telt dan samen.'}</p>
+		<p class="lead">{pantry.setOf(p).length > 1 ? `Samen één regel in je voorraad: ${pantry.nameOf(p)}. Gerechten gebruiken wat er in huis is.` : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
 		{#if members.length}
 			<div class="rows">
 				{#each members as m (m.id)}

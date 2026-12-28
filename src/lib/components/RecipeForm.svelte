@@ -47,7 +47,7 @@
 		const p = parseIngredient(text);
 		return { key: key++, ...p, product_id: matchProduct(p.name, pantry.products)?.id ?? null, choice: null };
 	}
-	const productName = (id: string | null) => (id ? pantry.product(id)?.name : null);
+	const productName = (id: string | null) => { const p = id ? pantry.product(id) : undefined; return p ? pantry.nameOf(p) : null; };
 
 	/** Alternatieven van dezelfde keuze direct onder elkaar. */
 	function grouped<T extends { choice?: string | null }>(list: T[]): T[] {
@@ -110,7 +110,14 @@
 	let searchEl = $state<HTMLInputElement>();
 	const typed = $derived(parseIngredient(q));
 	const looking = $derived(typed.qty !== null && typed.name === q.trim() ? '' : typed.name);
-	const found = $derived(findProducts(looking, pantry.products, (p) => pantry.stockOf(p.id) > 0));
+	/** Van een groep producten staat er één in de lijst: de app neemt straks vanzelf wat in huis is. */
+	const found = $derived(
+		findProducts(looking, pantry.products, (p) => pantry.stockOf(p.id) > 0, 20)
+			.map((p) => ({ ...p, set: pantry.setOf(p) }))
+			.filter((p, i, all) => all.findIndex((x) => x.set.some((s) => s.id === p.id)) === i)
+			.slice(0, 5)
+			.map((p) => ({ ...p, name: pantry.nameOf(p) }))
+	);
 	/** Het volgende ingrediënt wordt een keuze naast deze rij. */
 	let altFor = $state<number | null>(null);
 	const altRow = $derived(rows.find((x) => x.key === altFor));
@@ -382,8 +389,8 @@
 				{#if looking}
 					<div class="found">
 						{#each found as p (p.id)}
-							{const have = $derived(pantry.stockOf(p.id))}
-							<button type="button" onclick={() => pick(p.name, p.id)}><span class="nm">{p.name}{#if p.brand}<span class="prod">{' · '}{p.brand}</span>{/if}</span><span class="hint">{have > 0 ? fmtStock(p, have) : 'niet in huis'}</span></button>
+							{const have = $derived(pantry.totalOf(p, (id) => pantry.stockOf(id)))}
+							<button type="button" onclick={() => pick(p.name, p.id)}><span class="nm">{p.name}{#if p.set.length > 1}<span class="prod">{' · '}{p.set.length} soorten</span>{:else if p.brand}<span class="prod">{' · '}{p.brand}</span>{/if}</span><span class="hint">{have > 0 ? fmtStock(p, have) : 'niet in huis'}</span></button>
 						{/each}
 						<button type="button" class="new" onclick={() => lookUp(looking)}>Zoek "{looking}" in Open Food Facts</button>
 						<button type="button" class="new" onclick={loose}>"{looking}" zo toevoegen</button>

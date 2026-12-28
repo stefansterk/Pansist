@@ -114,6 +114,7 @@
 	const bioOn = $derived(bio ?? (!!costNow && !!recipeId && Math.abs(costNow.cost - (kitchen.costPerPortion(recipeId, choices, true)?.cost ?? 0)) < 0.005));
 	const isPast = $derived(date <= todayISO());
 	const allIds = $derived(kitchen.members.map((m) => m.id));
+	const need = (id: string) => { const p = pantry.product(id); return p ? inText(pantry.nameOf(p)) : ''; };
 	const short = $derived(needs.needs.filter((n) => !pantry.covered(n.product_id, n.qty)));
 	// Gangen die bij dit avondeten gemaakt zijn, boek je in één keer mee af.
 	const open = $derived(dinner ? kitchen.openCourses(date).filter((p) => p.recipe_id) : []);
@@ -426,7 +427,7 @@
 				{/if}
 				{#if needs.needs.length}
 					{#if short.length}
-						<p class="getline"><b>Nog {short.length} halen</b> · {short.map((n) => inText(pantry.product(n.product_id)?.name ?? '')).filter(Boolean).join(', ')}</p>
+						<p class="getline"><b>Nog {short.length} halen</b> · {short.map((n) => need(n.product_id)).filter(Boolean).join(', ')}</p>
 					{:else}
 						<p class="getline"><b class="good">Alles in huis</b></p>
 					{/if}

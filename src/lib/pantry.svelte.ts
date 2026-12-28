@@ -1,5 +1,6 @@
 import { lookupFacts, lookupNutriScores } from './off';
 import { allocate, convert, whyNot } from './substitutes';
+import { setName } from './sets';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
@@ -221,6 +222,24 @@ class Pantry {
 	subsFor(p: Product): Product[] {
 		return this.groupOf(p).filter((x) => !this.whyNot(p, x));
 	}
+	/** Producten die over en weer hetzelfde zijn; die staan als één regel in de voorraad. Een gewoon product is zijn eigen groep. */
+	setOf(p: Product): Product[] {
+		const all = [p, ...this.groupOf(p)];
+		if (all.length < 2 || all.some((a) => all.some((b) => a.id !== b.id && this.whyNot(a, b)))) return [p];
+		return all.sort((a, b) => Number(b.min_qty > 0) - Number(a.min_qty > 0) || a.name.localeCompare(b.name, 'nl') || a.id.localeCompare(b.id));
+	}
+	/** Naam van de groep, of gewoon van het product. */
+	nameOf(p: Product): string {
+		const set = this.setOf(p);
+		return set.length > 1 ? setName(set.map((x) => x.name)) : p.name;
+	}
+	/** Wat er echt gebruikt wordt als een gerecht dit vraagt: wat in huis is, en voor de rest wat er gekocht wordt. */
+	actual(p: Product, qty: number): Product[] {
+		if (!p.group_id) return [p];
+		const { uses, short } = this.allocate(p.id, qty);
+		const ids = [...uses.map((u) => u.product_id), ...(short > 0 || !uses.length ? [this.buyChoice(p).id] : [])];
+		return ids.map((id) => this.product(id)).filter((x): x is Product => !!x);
+	}
 	allocate(pid: string, qty: number, have: (id: string) => number = (id) => this.usableOf(id)) {
 		const p = this.product(pid);
 		if (!p) return { uses: [], short: qty };
@@ -245,7 +264,17 @@ class Pantry {
 	buyChoice(p: Product, want?: boolean | null): Product {
 		if (p.bio_of) return p.bio_pref === 'nee' || (want === false && p.bio_pref !== 'ja') ? (this.product(p.bio_of) ?? p) : p;
 		const bio = this.bioVariant(p);
-		return bio && this.wantsBio(p.id, want) && !this.whyNot(p, bio) ? bio : p;
+		if (bio && this.wantsBio(p.id, want) && !this.whyNot(p, bio)) return bio;
+		// Uit een groep: liefst van een winkel waar jullie komen, dan de goedkoopste. Weten we dat niet, dan het product zelf.
+		const set = this.setOf(p).filter((x) => !x.bio_of);
+		if (set.length < 2) return p;
+		const near = set.filter((x) => this.store(x.store_id));
+		const list = near.length ? near : set;
+		const price = (x: Product) => { const pr = this.pick(x.id, undefined, want); const n = convert(x.pack, x, p); return pr && n ? pr.price / n : null; };
+		const costs = list.map((x) => ({ x, c: price(x) }));
+		const own = list.includes(p) ? p : list[0];
+		if (costs.some((k) => k.c === null)) return own;
+		return costs.reduce((a, b) => (b.c! < a.c! - 1e-9 || (b.x === own && b.c! <= a.c! + 1e-9) ? b : a)).x;
 	}
 
 	/** Twee producten mogen elkaar vervangen. Zitten ze al in een groep, dan worden die groepen samengevoegd. */

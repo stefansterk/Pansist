@@ -115,9 +115,10 @@
 	const weekend = (iso: string) => [0, 6].includes(new Date(iso + 'T12:00:00').getDay());
 	const dayNum = (iso: string) => new Date(iso + 'T12:00:00').getDate();
 	const names = (ids: string[]) => ids.map((id) => kitchen.member(id)?.name ?? '').filter(Boolean).join(', ');
+	const productText = (id: string) => { const p = pantry.product(id); return p ? inText(pantry.nameOf(p)) : ''; };
 	const fromStock = (r: Recipe, choices: Choices) => {
 		const { needs } = kitchen.needs(r.id, r.servings, choices);
-		return needs.filter((n) => pantry.covered(n.product_id, n.qty)).map((n) => inText(pantry.product(n.product_id)?.name ?? '')).filter(Boolean) as string[];
+		return needs.filter((n) => pantry.covered(n.product_id, n.qty)).map((n) => productText(n.product_id)).filter(Boolean) as string[];
 	};
 
 	const priceOf = (p: MealPlan) => {
@@ -149,7 +150,7 @@
 	const toggleBio = (p: MealPlan, on: boolean) => act(`b-${p.date}`, () => kitchen.savePlan({ ...p, bio: !on }), on ? 'Zonder biologisch' : 'Biologisch voor dit gerecht');
 	const soonDay = (d: string) => d >= todayISO() && d <= addDaysISO(todayISO(), 1);
 	/** Wat er voor deze dag nog gehaald moet worden; alleen vandaag en morgen, en zolang er nog iets te koken is. */
-	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length || kitchen.courses(d).length) ? c.missing.map((m) => inText(pantry.product(m.product_id)?.name ?? '')).filter(Boolean) : []);
+	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length || kitchen.courses(d).length) ? c.missing.map((m) => productText(m.product_id)).filter(Boolean) : []);
 	const planName = (p: MealPlan, r: Recipe | undefined) => (p.kind === 'recept' ? (r?.name ?? 'Gerecht verwijderd') : p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? awayName(p) : 'Geen avondeten thuis');
 	const away = $derived(plansInView.filter((p) => p.kind === 'uit' || p.kind === 'geen').length);
 

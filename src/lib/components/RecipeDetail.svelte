@@ -16,7 +16,7 @@
 	let { recipeId, onClose, onPlan }: { recipeId: string; onClose: () => void; onPlan?: (rid: string) => void } = $props();
 
 	const r = $derived(kitchen.recipe(recipeId));
-	const ings = $derived(kitchen.ingredientsOf(recipeId));
+	const ings = $derived(kitchen.shownOf(recipeId));
 	const slots = $derived(kitchen.slotsOf(recipeId));
 	// Alternatieven onder elkaar, met "of" ervoor.
 	const rows = $derived(
@@ -136,7 +136,7 @@
 					<li class={{ alt: or }}>
 						<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>
 						<span class="q">{fmtIngredientQty(i.qty === null ? null : i.qty * factor, i.unit)}</span>
-						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.product(i.product_id)?.name}</span>{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}</span>
+						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.nameOf(pantry.product(i.product_id)!)}</span>{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}</span>
 						<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>
 					</li>
 				{/each}

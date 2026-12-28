@@ -6,6 +6,7 @@ import { auth } from './auth.svelte';
 import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
 import { optionLabels } from './variants';
+import { sharedWords } from './sets';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
 import { readSnapshot, saveSnapshot } from './snapshot';
@@ -35,6 +36,8 @@ export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b326
 /** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
 /** Een van de alternatieven bij een ingrediënt. */
 export type Option = Ingredient & { label: string };
+/** Een keuze in een gerecht, met de alternatieven. */
+type Slot = { id: string; options: Option[] };
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
 
 /** "Bevat pinda, kan sporen bevatten van noten (allergie)" */
@@ -195,7 +198,24 @@ class Kitchen {
 	// ---------- varianten (kip of tofu) ----------
 
 	/** Keuzegroepen van een gerecht met hun opties, in de volgorde van het recept. Het label is de keuze die we bewaren. */
-	slotsOf(rid: string): { id: string; options: Option[] }[] {
+	slotsOf(rid: string): Slot[] {
+		return this.allSlots(rid).filter((s) => !this.isSet(s));
+	}
+	/** Zijn alle alternatieven dezelfde groep producten? Dan valt er niets te kiezen: de app neemt wat in huis is. */
+	private isSet(s: Slot): boolean {
+		const first = s.options[0].product_id ? pantry.product(s.options[0].product_id) : undefined;
+		const set = first ? pantry.setOf(first) : [];
+		// Verschillende dingen die elkaar mogen vervangen, zoals melk en haverdrink, blijven een keuze.
+		return set.length > 1 && s.options.every((o) => set.some((p) => p.id === o.product_id)) && !!sharedWords(set.map((p) => p.name));
+	}
+	/** Uit zo'n groep: wat in huis is en het eerst over datum gaat, anders wat er gekocht wordt. */
+	private fromSet(s: Slot): Option {
+		const at = (o: Option) => pantry.nextExpiry(o.product_id!) ?? '9999';
+		const here = s.options.filter((o) => pantry.usableOf(o.product_id!) > 0).sort((a, b) => at(a).localeCompare(at(b)));
+		const buy = here[0] ? null : pantry.buyChoice(pantry.product(s.options[0].product_id!)!);
+		return here[0] ?? s.options.find((o) => o.product_id === buy?.id) ?? s.options[0];
+	}
+	private allSlots(rid: string): Slot[] {
 		const out: { id: string; options: Ingredient[] }[] = [];
 		for (const i of this.ingredientsOf(rid)) {
 			if (!i.choice) continue;
@@ -238,11 +258,16 @@ class Kitchen {
 	}
 	/** De ingrediënten die je echt nodig hebt bij een keuze. */
 	ingredientsFor(rid: string, choices?: Choices | null): Ingredient[] {
-		const slots = this.slotsOf(rid);
+		const slots = this.allSlots(rid);
 		if (!slots.length) return this.ingredientsOf(rid);
 		const c = this.resolve(rid, choices);
-		const chosen = new Map(slots.map((s) => [s.id, s.options.find((o) => o.label === c[s.id])?.id]));
+		const chosen = new Map(slots.map((s) => [s.id, (this.isSet(s) ? this.fromSet(s) : s.options.find((o) => o.label === c[s.id]))?.id]));
 		return this.ingredientsOf(rid).filter((i) => !i.choice || !chosen.has(i.choice) || chosen.get(i.choice) === i.id);
+	}
+	/** Alles van een gerecht om te laten zien: met de echte alternatieven, maar van een groep producten maar één. */
+	shownOf(rid: string): Ingredient[] {
+		const drop = new Set(this.allSlots(rid).filter((s) => this.isSet(s)).flatMap((s) => { const keep = this.fromSet(s).id; return s.options.filter((o) => o.id !== keep).map((o) => o.id); }));
+		return this.ingredientsOf(rid).filter((i) => !drop.has(i.id));
 	}
 	/** "tofu" of "tofu, rijst"; leeg als het gerecht geen varianten heeft. */
 	variantOf(rid: string | null, choices?: Choices | null): string {
@@ -323,7 +348,8 @@ class Kitchen {
 		const varies = this.slotsOf(r.id).length > 0;
 		if (r.diet && !varies) return r.diet;
 		const ings = this.ingredientsFor(r.id, choices);
-		const ds = ings.map((i) => (i.product_id ? pantry.product(i.product_id)?.diet : undefined)).filter((d): d is Diet => !!d);
+		// Bij een groep telt wat er echt in gaat: vegetarisch rulgehakt maakt een plantaardig gerecht vegetarisch.
+		const ds = ings.flatMap((i) => { const p = i.product_id ? pantry.product(i.product_id) : undefined; return p ? pantry.actual(p, inProductUnit(i.qty, i.unit, p) ?? 0).map((x) => x.diet) : []; });
 		const text = [varies ? '' : r.name, ...ings.map((i) => i.name)].join(' ').toLowerCase();
 		if (/\b(kip|kippen|gehakt|rund|varken|spek|ham|worst|rookworst|bacon|lam|kalkoen|biefstuk|shoarma|chorizo|salami)/.test(text)) ds.push('vlees');
 		else if (/\b(zalm|tonijn|vis|kabeljauw|garnal|mosselen|makreel|pangasius|tilapia|ansjovis)/.test(text)) ds.push('vis');
@@ -376,13 +402,15 @@ class Kitchen {
 	/** Allergenen volgens de gekoppelde producten, en bij hoeveel ingrediënten dat niet bekend is. */
 	allergensOf(rid: string, choices?: Choices | null): { has: string[]; unknown: number } {
 		const ings = this.ingredientsFor(rid, choices);
-		const list = ings.map((i) => (i.product_id ? pantry.product(i.product_id)?.allergens : null));
-		return { has: [...new Set(list.flatMap((x) => x ?? []))], unknown: list.filter((x) => !x).length };
+		// Van een groep tellen de allergenen van elk product mee: je weet vooraf niet welke het wordt.
+		const list = ings.map((i) => { const p = i.product_id ? pantry.product(i.product_id) : undefined; const all = p ? pantry.setOf(p).map((x) => x.allergens) : [null]; return all.some((x) => !x) ? null : all.flatMap((x) => x ?? []); });
+		const seen = ings.flatMap((i) => { const p = i.product_id ? pantry.product(i.product_id) : undefined; return p ? pantry.setOf(p).flatMap((x) => x.allergens ?? []) : []; });
+		return { has: [...new Set(seen)], unknown: list.filter((x) => !x).length };
 	}
 	/** Waar de producten sporen van kunnen bevatten, zonder wat er al echt in zit. */
 	tracesOf(rid: string, choices?: Choices | null): string[] {
 		const has = this.allergensOf(rid, choices).has;
-		return [...new Set(this.ingredientsFor(rid, choices).flatMap((i) => (i.product_id && pantry.product(i.product_id)?.traces) || []))].filter((t) => !has.includes(t));
+		return [...new Set(this.ingredientsFor(rid, choices).flatMap((i) => { const p = i.product_id ? pantry.product(i.product_id) : undefined; return p ? pantry.setOf(p).flatMap((x) => x.traces ?? []) : []; }))].filter((t) => !has.includes(t));
 	}
 	/**
 	 * Vezels, zout en groente en fruit per portie, uit de gekoppelde producten.

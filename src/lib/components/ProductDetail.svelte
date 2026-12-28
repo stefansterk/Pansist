@@ -19,7 +19,7 @@
 
 	let { productId, view = $bindable('hoofd'), onClose }: { productId: string; view?: View; onClose: () => void } = $props();
 
-	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Vervanger', zoeken: 'Vervanger kiezen', wijzigen: 'Wijzigen' };
+	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Groep', zoeken: 'Product kiezen', wijzigen: 'Wijzigen' };
 	const FRACTIONS: { label: string; f: number; say: string; text: string }[] = [
 		{ label: 'Leeg', f: 0, say: 'leeg', text: '' },
 		{ label: 'Bodempje', f: 1 / 8, say: 'een bodempje', text: 'bodempje' },
@@ -193,7 +193,7 @@
 	const subsText = $derived.by(() => {
 		const g = p ? pantry.groupOf(p) : [];
 		if (!p || !g.length) return '';
-		return nameNextTo(g[0], p) + (g.length > 1 ? ` en ${g.length - 1} meer` : '');
+		return 'met ' + nameNextTo(g[0], p) + (g.length > 1 ? ` en ${g.length - 1} meer` : '');
 	});
 	const partName = (x: Part) => {
 		if (!p) return '';
@@ -280,7 +280,7 @@
 				{/if}
 			</div>
 			{@render row('Prijs', priceText, 'prijs')}
-			{@render row('Vervanger', subsText, 'vervanger')}
+			{@render row('Groep', subsText, 'vervanger')}
 		</div>
 
 		{#if stock > 0}

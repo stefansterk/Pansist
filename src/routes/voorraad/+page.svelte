@@ -14,6 +14,7 @@
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
 	import { stick } from '#lib/stick.js';
+	import MergeCheck, { mergesToCheck } from '#lib/components/MergeCheck.svelte';
 	import KindCheck, { kindsToCheck } from '#lib/components/KindCheck.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
 	import ProductDetail, { backOf, type View } from '#lib/components/ProductDetail.svelte';
@@ -42,6 +43,8 @@
 	let detailOpen = $state(false);
 	let checkOpen = $state(false);
 	let kindOpen = $state(false);
+	let mergeOpen = $state(false);
+	const merges = $derived(auth.canEdit ? mergesToCheck() : []);
 	const kinds = $derived(auth.canEdit ? kindsToCheck().length : 0);
 	let detailId = $state('');
 	let detailView = $state<View>('hoofd');
@@ -68,11 +71,25 @@
 		})
 	);
 
+	const itemOf = (p: Product) => ({ p, st: pantry.statusOf(p), stock: pantry.stockOf(p.id), exp: pantry.nextExpiry(p.id), alt: pantry.stockOf(p.id) > 0 || pantry.setOf(p).length > 1 ? '' : pantry.subsFor(p).filter((x) => pantry.usableOf(x.id) > 0).map((x) => nameNextTo(x, p)).join(', ') });
+	type Item = ReturnType<typeof itemOf>;
+	/** Regels van de lijst: een los product, of een groep producten die hetzelfde zijn. Een filter dat één ervan raakt, laat de hele groep zien. */
+	const units = $derived.by(() => {
+		const seen = new Set<string>();
+		return visible
+			.flatMap((v) => {
+				const set = pantry.setOf(v);
+				if (seen.has(set[0].id)) return [];
+				seen.add(set[0].id);
+				const items = set.map(itemOf);
+				const st = items.some((x) => x.st === 'op') ? ('op' as const) : items.some((x) => x.st === 'bijna') ? ('bijna' as const) : null;
+				return [{ key: set[0].group_id ?? set[0].id, name: pantry.nameOf(v), items, st, total: pantry.totalOf(set[0], (id) => pantry.stockOf(id)), exp: items.flatMap((x) => (x.stock > 0 && x.exp ? [x.exp] : [])).sort()[0] ?? null }];
+			})
+			.sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+	});
+	let unfolded = $state<string[]>([]);
 	const groups = $derived(
-		CATEGORIES.map((c) => ({ ...c, items: visible
-			.filter((p) => p.category === c.id)
-			.sort((a, b) => a.name.localeCompare(b.name, 'nl'))
-			.map((p) => ({ p, st: pantry.statusOf(p), stock: pantry.stockOf(p.id), exp: pantry.nextExpiry(p.id), alt: pantry.stockOf(p.id) > 0 ? '' : pantry.subsFor(p).filter((x) => pantry.usableOf(x.id) > 0).map((x) => nameNextTo(x, p)).join(', ') })) })).filter((g) => g.items.length)
+		CATEGORIES.map((c) => ({ ...c, items: units.filter((u) => u.items[0].p.category === c.id) })).filter((g) => g.items.length)
 	);
 
 	const checkedLast = $derived(pantry.products.map((p) => p.checked_at?.slice(0, 10) ?? '').sort().at(-1) ?? '');
@@ -102,6 +119,29 @@
 </script>
 
 <svelte:head><title>Voorraad · Pansist</title></svelte:head>
+
+{#snippet item({ p, st, stock, exp, alt }: Item, inSet = false)}
+	<li class={{ sub1: inSet }}>
+		<button class="main" onclick={() => open(p)}>
+			<span class="name">{p.name}</span>
+			<span class="meta">
+				<span class={['qty', st]}>{fmtStock(p, stock)}</span>
+				{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
+				{#if pantry.isBio(p)}<span class="badge bio">bio</span>{/if}
+				{#if filter === 'standaard'}<span>minimaal {fmtQty(p.unit, p.min_qty)}</span>{/if}
+				{#if alt}<span>wel {alt}</span>{/if}
+				{#if p.use_up && stock > 0}<span class="badge bijna">moet op</span>{/if}
+				{#if st === 'bijna'}<span class="badge bijna">bijna op</span>{/if}
+				{#if st === 'op'}<span class="badge op">op</span>{/if}
+				{#if exp && daysUntil(exp) <= 2}<span class={['badge', daysUntil(exp) < 0 ? 'op' : 'bijna']}>{daysUntil(exp) < 0 ? 'over datum' : `tot ${fmtDate(exp)}`}</span>{/if}
+			</span>
+		</button>
+		<div class="quick">
+			<button class="pm" onclick={() => quick(p, -1)} disabled={busyId === p.id || stock <= 0} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} minder`}>−</button>
+			<button class="pm" onclick={() => quick(p, 1)} disabled={busyId === p.id} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} erbij`}>+</button>
+		</div>
+	</li>
+{/snippet}
 
 <main class="page stack">
 	<div class="head">
@@ -156,6 +196,7 @@
 
 		{#if counts.inhuis > 0}<button class="card check" onclick={() => (checkOpen = true)}><span>{pantry.doubts.length ? `Snelle voorraadcheck, ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'product' : 'producten'}` : 'Voorraad nalopen'}{#if checkedLast}<span class="last">{' · '}laatst {fmtDate(checkedLast)}</span>{/if}</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		{#if kinds}<button class="card check" onclick={() => (kindOpen = true)}><span>{kinds} {kinds === 1 ? 'product' : 'producten'} beter indelen</span><span class="last" aria-hidden="true">›</span></button>{/if}
+		{#if merges.length}<button class="card check" onclick={() => (mergeOpen = true)}><span>{merges.length === 1 ? `${merges[0].length} producten lijken` : `${merges.length} keer lijken producten`} hetzelfde</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" /></div>
 		<div class="chips" role="group" aria-label="Filter">
 			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
@@ -170,27 +211,26 @@
 			<section aria-labelledby={`g-${g.id}`}>
 				<h2 class="group" id={`g-${g.id}`}>{g.name}</h2>
 				<ul class="card list">
-					{#each g.items as { p, st, stock, exp, alt } (p.id)}
-						<li>
-							<button class="main" onclick={() => open(p)}>
-								<span class="name">{p.name}</span>
-								<span class="meta">
-									<span class={['qty', st]}>{fmtStock(p, stock)}</span>
-									{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
-									{#if pantry.isBio(p)}<span class="badge bio">bio</span>{/if}
-									{#if filter === 'standaard'}<span>minimaal {fmtQty(p.unit, p.min_qty)}</span>{/if}
-									{#if alt}<span>wel {alt}</span>{/if}
-									{#if p.use_up && stock > 0}<span class="badge bijna">moet op</span>{/if}
-									{#if st === 'bijna'}<span class="badge bijna">bijna op</span>{/if}
-									{#if st === 'op'}<span class="badge op">op</span>{/if}
-									{#if exp && daysUntil(exp) <= 2}<span class={['badge', daysUntil(exp) < 0 ? 'op' : 'bijna']}>{daysUntil(exp) < 0 ? 'over datum' : `tot ${fmtDate(exp)}`}</span>{/if}
-								</span>
-							</button>
-							<div class="quick">
-								<button class="pm" onclick={() => quick(p, -1)} disabled={busyId === p.id || stock <= 0} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} minder`}>−</button>
-								<button class="pm" onclick={() => quick(p, 1)} disabled={busyId === p.id} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} erbij`}>+</button>
-							</div>
-						</li>
+					{#each g.items as u (u.key)}
+						{#if u.items.length === 1}
+							{@render item(u.items[0])}
+						{:else}
+							{const open = $derived(unfolded.includes(u.key) || !!q.trim())}
+							<li>
+								<button class="main" aria-expanded={open} onclick={() => (unfolded = open ? unfolded.filter((x) => x !== u.key) : [...unfolded, u.key])}>
+									<span class="name">{u.name}</span>
+									<span class="meta">
+										<span class="qty">{fmtStock(u.items[0].p, u.total)}</span>
+										<span>{u.items.length} soorten</span>
+										{#if u.items.some((x) => x.p.use_up && x.stock > 0)}<span class="badge bijna">moet op</span>{/if}
+										{#if u.st}<span class={['badge', u.st]}>{u.st === 'op' ? 'op' : 'bijna op'}</span>{/if}
+										{#if u.exp && daysUntil(u.exp) <= 2}<span class={['badge', daysUntil(u.exp) < 0 ? 'op' : 'bijna']}>{daysUntil(u.exp) < 0 ? 'over datum' : `tot ${fmtDate(u.exp)}`}</span>{/if}
+									</span>
+								</button>
+								<svg class={['fold', open && 'up']} aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4" /></svg>
+							</li>
+							{#if open}{#each u.items as x (x.p.id)}{@render item(x, true)}{/each}{/if}
+						{/if}
 					{/each}
 				</ul>
 			</section>
@@ -200,6 +240,8 @@
 	{/if}
 	{#if auth.member}<AddButton label="Product toevoegen" onclick={() => (addOpen = true)} />{/if}
 </main>
+
+<Sheet bind:open={mergeOpen} title="Samenvoegen?"><MergeCheck onClose={() => (mergeOpen = false)} /></Sheet>
 
 <Sheet bind:open={kindOpen} title="Andere soort?"><KindCheck onClose={() => (kindOpen = false)} /></Sheet>
 
@@ -230,6 +272,10 @@
 	.list { list-style: none; margin: 0; padding: 0 0 0 14px; }
 	.list li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); min-height: 58px; }
 	.list li:first-child { border-top: none; }
+	.list li.sub1 { margin-left: 14px; padding-left: 12px; border-left: 2px solid var(--line); }
+	.sub1 .name { font-weight: 500; white-space: normal; }
+	.fold { flex-shrink: 0; margin-right: 22px; color: var(--muted); transition: transform 0.15s; }
+	.fold.up { transform: rotate(180deg); }
 	.main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 	.meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }

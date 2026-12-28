@@ -13,7 +13,7 @@ const SOORTEN = ["diner", "voorgerecht", "bijgerecht", "toetje", "lunch", "ontbi
 const INGREDIENTEN = {
   type: "array",
   maxItems: 60,
-  items: { type: "object", properties: { naam: str("Bijv. rundergehakt"), hoeveelheid: { type: "number" }, eenheid: str("g, ml, el, tl, stuks, ..."), keuzegroep: str("Alleen bij alternatieven: zelfde korte waarde voor elk alternatief, bijv. eiwit") }, required: ["naam"] },
+  items: { type: "object", properties: { naam: str("Bijv. rundergehakt"), hoeveelheid: { type: "number" }, eenheid: str("g, ml, el, tl, stuks, ..."), keuzegroep: str("Alleen bij alternatieven: zelfde korte waarde voor elk alternatief, bijv. eiwit"), product_id: str("Optioneel: id van het product uit voorraad_bekijken of gerecht_bekijken. Nodig als twee ingrediënten hetzelfde heten") }, required: ["naam"] },
 };
 const TOOLS = [
   {
@@ -24,7 +24,7 @@ const TOOLS = [
   },
   {
     name: "week_bekijken",
-    description: "Het geplande avondeten per dag. Onder 'ook' staan ontbijt, lunch, bakken en overig van die dag.",
+    description: "Het geplande avondeten per dag, met bij restjes hun restjes_id. Onder 'ook' staan ontbijt, lunch, bakken en overig van die dag.",
     inputSchema: { type: "object", properties: { van: str("Eerste dag, JJJJ-MM-DD (standaard vandaag)"), dagen: { type: "integer", minimum: 1, maximum: 31, description: "Aantal dagen (standaard 7)" } } },
     annotations: { readOnlyHint: true },
   },
@@ -36,7 +36,7 @@ const TOOLS = [
   },
   {
     name: "gerecht_bekijken",
-    description: "Eén gerecht met hoeveelheden, bereiding, wat er al in voorraad is en welke allergenen de producten bevatten (null = niet nagekeken). Ingrediënten met dezelfde keuzegroep zijn alternatieven: per keer kook je met één daarvan.",
+    description: "Eén gerecht met hoeveelheden, bereiding, wat er al in voorraad is en welke allergenen de producten bevatten (null = niet nagekeken). Ingrediënten met dezelfde keuzegroep zijn alternatieven: per keer kook je met één daarvan; onder 'variant' staat hoe je die kiest bij week_plannen.",
     inputSchema: { type: "object", properties: { id: str("Id uit gerechten_zoeken") }, required: ["id"] },
     annotations: { readOnlyHint: true },
   },
@@ -62,8 +62,8 @@ const TOOLS = [
     title: "Gerecht bijwerken",
     description:
       "Een bestaand gerecht wijzigen. Laat eerst zien wat er verandert en wacht op akkoord van de gebruiker. Een veld dat je weglaat blijft zoals het is; met null maak je minuten, stappen, bron of ingredienten leeg. " +
-      "LET OP: ingredienten vervangt de HELE bestaande lijst. Haal de lijst daarom eerst op met gerecht_bekijken en geef alle ingrediënten mee, ook die niet veranderen, met dezelfde naam en keuzegroep. " +
-      "Ingrediënten worden op naam aan de voorraad gekoppeld. Dieet, favoriet, sterren, laatst gegeten en de weekplanning blijven staan. Geeft het bijgewerkte gerecht terug; meld het als er iets in 'past_niet_bij' staat.",
+      "LET OP: ingredienten vervangt de HELE bestaande lijst. Haal de lijst daarom eerst op met gerecht_bekijken en geef alle ingrediënten mee, ook die niet veranderen, met dezelfde naam, keuzegroep en product_id. " +
+      "Zonder product_id worden ingrediënten op naam aan de voorraad gekoppeld. Dieet, favoriet, sterren, laatst gegeten en de weekplanning blijven staan. Geeft het bijgewerkte gerecht terug; meld het als er iets in 'past_niet_bij' staat.",
     inputSchema: {
       type: "object",
       properties: {
@@ -98,13 +98,37 @@ const TOOLS = [
         datum: str("JJJJ-MM-DD"),
         gerecht_id: str("Id uit gerechten_zoeken (bij soort recept)"),
         maaltijd: { type: "string", enum: SOORTEN, description: "Standaard diner. Voorgerecht, bijgerecht en toetje horen bij het avondeten van die dag" },
+        restjes_id: str("Id uit restjes_bekijken (bij soort restjes)"),
         soort: { type: "string", enum: ["recept", "restjes", "uit", "geen"], description: "Standaard recept" },
-        varianten: { type: "object", additionalProperties: { type: "string" }, description: "Bij gerechten met alternatieven: per keuzegroep de naam van het gekozen ingrediënt, bijv. {\"eiwit\": \"tofu\"}. Zie gerecht_bekijken" },
+        varianten: { type: "object", additionalProperties: { type: "string" }, description: "Bij gerechten met alternatieven: per keuzegroep de 'variant' uit gerecht_bekijken, bijv. {\"eiwit\": \"tofu\"}" },
         notitie: str("Optioneel"),
         overschrijven: { type: "boolean" },
       },
       required: ["datum"],
     },
+  },
+  {
+    name: "restjes_bekijken",
+    description: "Bewaarde restjes in koelkast en vriezer, met porties, tot wanneer ze goed zijn en of ze al gepland staan. 'past_niet_bij' null = Pansist weet niet wat erin zit.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "restjes_toevoegen",
+    title: "Restjes toevoegen",
+    description: "Restjes bewaren die er al zijn, bijvoorbeeld uit de vriezer of gekregen. Vraag de gebruiker eerst naar het aantal porties en waar ze liggen, en tot wanneer ze goed zijn als ze er al langer liggen. Dit boekt niets af van de voorraad.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        naam: str("Bijv. lasagne van oma"),
+        porties: { type: "integer", minimum: 1, maximum: 50 },
+        plek: { type: "string", enum: ["vriezer", "koelkast"] },
+        goed_tot: str("Laatste dag, JJJJ-MM-DD. Standaard 90 dagen in de vriezer, en in de koelkast wat het huishouden instelde"),
+        gerecht_id: str("Id uit gerechten_zoeken, als het van een eigen gerecht is"),
+      },
+      required: ["naam", "porties", "plek"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: "voorraad_bekijken",
@@ -237,10 +261,10 @@ async function handle(msg: Rpc, key: string) {
       return reply({
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "pansist", title: "Pansist", version: "1.3.0" },
+        serverInfo: { name: "pansist", title: "Pansist", version: "1.4.0" },
         instructions:
           "Pansist is de huishoud-app voor voorraad, weekmenu en boodschappen. Begin met 'huishouden' voor allergieën en voorkeuren. " +
-          "Stel gerechten voor uit 'gerechten_zoeken' en vraag de gebruiker om akkoord voordat je iets plant of opslaat. " +
+          "Kijk bij een weekmenu ook in 'restjes_bekijken': wat het eerst op moet, gaat voor. Stel gerechten voor uit 'gerechten_zoeken' en vraag de gebruiker om akkoord voordat je iets plant of opslaat. " +
           "Wijzig of verwijder een gerecht nooit zonder uitdrukkelijk akkoord van de gebruiker voor precies die wijziging: noem het gerecht, laat zien wat er verandert of verdwijnt, en wacht op een ja. " +
           "Aanbiedingen uit een folder: laat eerst de hele lijst zien (product, winkel, prijs, datums en voorwaarden) en wacht op akkoord voordat je ze toevoegt of verwijdert. " +
           "Prijzen van een kassabon: laat eerst zien welke regel van de bon bij welk product hoort, met de prijs, en wacht op akkoord. " +

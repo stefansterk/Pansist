@@ -88,7 +88,7 @@
 <main class="page stack">
 	<a class="back" href={resolve('/meer')}>‹ Meer</a>
 	<h1>Eigen AI koppelen</h1>
-	<p class="sub" style="margin: 0">Koppel je eigen AI-app, zoals Claude of ChatGPT. Die kan dan je week, gerechten, voorraad en boodschappenlijst zien, gerechten opslaan, wijzigen en verwijderen, dagen plannen, en boodschappen, prijzen en aanbiedingen toevoegen. Alleen voor jouw huishouden.</p>
+	<p class="sub" style="margin: 0">Koppel je eigen AI-app, zoals Claude of ChatGPT. Die kan dan je week, gerechten, voorraad en boodschappenlijst zien, gerechten opslaan, wijzigen en verwijderen, dagen plannen, en boodschappen, restjes, prijzen en aanbiedingen toevoegen. Alleen voor jouw huishouden.</p>
 	<a class="card changes" href={resolve('/meer/ai/wijzigingen')}><span><span class="lbl">Veranderd door je AI</span><br /><span class="sub">Bekijken of ongedaan maken</span></span><span aria-hidden="true">›</span></a>
 
 	{#if fresh}

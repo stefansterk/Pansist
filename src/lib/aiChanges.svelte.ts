@@ -17,7 +17,7 @@ export type AiChange = {
 	id: string;
 	member_id: string | null;
 	app: string;
-	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen' | 'aanbiedingen_toevoegen' | 'aanbieding_verwijderen' | 'prijzen_opslaan';
+	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen' | 'aanbiedingen_toevoegen' | 'aanbieding_verwijderen' | 'prijzen_opslaan' | 'restjes_toevoegen';
 	title: string;
 	before: unknown;
 	after: unknown;
@@ -28,7 +28,7 @@ export type AiChange = {
 /** Wat je AI achter elkaar deed, bijvoorbeeld een hele week plannen. */
 export type AiSession = { id: string; member_id: string | null; app: string; at: string; items: AiChange[] };
 
-const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet', aanbiedingen_toevoegen: 'Aanbieding toegevoegd', aanbieding_verwijderen: 'Aanbieding verwijderd', prijzen_opslaan: 'Prijs opgeslagen' };
+const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet', aanbiedingen_toevoegen: 'Aanbieding toegevoegd', aanbieding_verwijderen: 'Aanbieding verwijderd', prijzen_opslaan: 'Prijs opgeslagen', restjes_toevoegen: 'Restjes bewaard' };
 const KIND: Record<string, string> = { restjes: 'Restjes', uit: 'Uit eten', geen: 'Niet koken' };
 const meal = (id: string) => MEAL_TYPES.find((t) => t.id === id)?.name ?? id;
 const ingText = (i: Ing) => [i.naam, fmtIngredientQty(i.hoeveelheid, i.eenheid)].filter(Boolean).join(' ');
@@ -79,7 +79,7 @@ export function describe(c: AiChange): { what: string; title: string; lines: str
 		const b = c.after as PlanState;
 		const lines = [`${fmtDate(b.date)}${b.meal === 'diner' ? '' : `, ${meal(b.meal).toLowerCase()}`}`];
 		if (a) lines.push(`Eerst stond hier: ${a.gerecht ?? KIND[a.kind] ?? 'een dag zonder gerecht'}`);
-		if (b.note) lines.push(`Notitie: ${b.note}`);
+		if (b.note && c.title !== `Restjes: ${b.note}`) lines.push(`Notitie: ${b.note}`);
 		return { ...base, lines };
 	}
 	if (c.tool === 'boodschap_toevoegen') {
@@ -97,6 +97,10 @@ export function describe(c: AiChange): { what: string; title: string; lines: str
 			if (termsOf(a) !== termsOf(b)) lines.push(`Eerst: ${termsOf(a)}`);
 		}
 		return { ...base, what: a && b ? 'Aanbieding gewijzigd' : base.what, lines };
+	}
+	if (c.tool === 'restjes_toevoegen') {
+		const b = c.after as { porties: number; plek: string; goed_tot: string };
+		return { ...base, lines: [`${b.porties} ${b.porties === 1 ? 'portie' : 'porties'}, ${b.plek}, goed t/m ${fmtDate(b.goed_tot)}`] };
 	}
 	if (c.tool === 'prijzen_opslaan') {
 		const a = c.before as OfferState | null;

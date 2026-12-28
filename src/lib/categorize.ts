@@ -80,11 +80,13 @@ export function guessDiet(tags: string[], cat: Category, name = ''): Diet {
 	if (has('en:vegan')) return 'vegan';
 	if (has('en:vegetarian')) return 'vega';
 	const n = plain(name);
-	const substitute = has('en:meat-alternatives') || has('en:meat-analogues') || /\b(tofu|tempeh|vega\w*|vegetar\w*|plantaardig\w*)\b/.test(n);
+	const substitute = has('en:meat-alternatives') || has('en:meat-analogues') || /\b(tofu|tempeh|vega\w*|veggie|vegetar\w*|plantaardig\w*)\b/.test(n);
 	if (!substitute) {
 		if (tags.some((t) => /^en:(fishes|seafood|fishes-and-their-products)$/.test(t)) || /(\bvis\b|\bvis(filet|stick)|zalm|tonijn|garnalen|haring|makreel|ansjovis)/.test(n)) return 'vis';
 		if (has('en:non-vegetarian') || cat === 'vlees' || tags.some((t) => /^en:(meats|meats-and-their-products|prepared-meats|poultries)$/.test(t)) || /(gehakt\b|\bkip(filet|pen)?\b|knakworst|rookworst)/.test(n)) return 'vlees';
 	}
-	if (has('en:non-vegan') || cat === 'zuivel' || cat === 'vlees' || /\b(mayo(naise)?|honing|ei|eieren)\b/.test(n)) return 'vega';
+	// Een naam met "vegetarisch" belooft geen plantaardig product: er kan ei of melk in zitten.
+	const onlyVega = /\b(vega|veggie|vegetar\w*)\b/.test(n) && !/\b(vegan\w*|plantaardig\w*)\b/.test(n);
+	if (onlyVega || has('en:non-vegan') || cat === 'zuivel' || cat === 'vlees' || /\b(mayo(naise)?|honing|ei|eieren)\b/.test(n)) return 'vega';
 	return 'vegan';
 }

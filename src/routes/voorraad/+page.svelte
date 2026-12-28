@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import { gradeOf } from '#lib/nutri.js';
+	import DietMark from '#lib/components/DietMark.svelte';
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -80,6 +81,8 @@
 		})
 	);
 
+	/** Plantje of eitje, behalve waar plantaardig vanzelf spreekt en bij dingen die je niet eet. */
+	const dietMark = (p: Product) => (['huishouden', 'verzorging'].includes(p.category) || (p.diet === 'vegan' && ['groente', 'drinken'].includes(p.category)) || (p.diet !== 'vegan' && p.diet !== 'vega') ? null : p.diet);
 	const itemOf = (p: Product) => ({ p, st: pantry.statusOf(p), stock: pantry.stockOf(p.id), exp: pantry.nextExpiry(p.id), alt: pantry.stockOf(p.id) > 0 || pantry.setOf(p).length > 1 ? '' : pantry.subsFor(p).filter((x) => pantry.usableOf(x.id) > 0).map((x) => nameNextTo(x, p)).join(', ') });
 	type Item = ReturnType<typeof itemOf>;
 	/** Regels van de lijst: een los product, of een groep producten die hetzelfde zijn. Een filter dat één ervan raakt, laat de hele groep zien. */
@@ -166,6 +169,7 @@
 				<span class={['qty', st]}>{fmtStock(p, stock)}</span>
 				{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
 				{#if pantry.isBio(p)}<span class="badge bio">BIO</span>{/if}
+				{#if dietMark(p)}<DietMark diet={dietMark(p)!} icon />{/if}
 				{#if filter === 'standaard'}<span>minimaal {fmtQty(p.unit, p.min_qty)}</span>{/if}
 				{#if alt}<span>wel {alt}</span>{/if}
 				{#if p.use_up && stock > 0}<span class="badge bijna">moet op</span>{/if}
@@ -256,10 +260,12 @@
 							{const open = $derived(unfolded.includes(u.key) || !!q.trim())}
 							<li>
 								<button class="main" aria-expanded={open} onclick={() => (unfolded = open ? unfolded.filter((x) => x !== u.key) : [...unfolded, u.key])}>
-									<span class="name fam">{u.name}<svg class={['fold', open && 'up']} aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4" /></svg></span>
+									<span class="name fam"><span class="ft">{u.name}</span><svg class={['fold', open && 'up']} aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4" /></svg></span>
 									<span class="meta">
 										<span class="qty">{fmtStock(u.items[0].p, u.total)}</span>
 										<span>{u.items.length} soorten</span>
+										{#if u.items.every((x) => pantry.isBio(x.p))}<span class="badge bio">BIO</span>{/if}
+										{#if dietMark(u.items[0].p) && u.items.every((x) => dietMark(x.p) === dietMark(u.items[0].p))}<DietMark diet={dietMark(u.items[0].p)!} icon />{/if}
 										{#if u.items.some((x) => x.p.use_up && x.stock > 0)}<span class="badge bijna">moet op</span>{/if}
 										{#if u.st}<span class={['badge', u.st]}>{u.st === 'op' ? 'op' : 'bijna op'}</span>{/if}
 										{#if u.exp && daysUntil(u.exp) <= 2}<span class={['badge', daysUntil(u.exp) < 0 ? 'op' : 'bijna']}>{daysUntil(u.exp) < 0 ? 'over datum' : `tot ${fmtDate(u.exp)}`}</span>{/if}
@@ -340,7 +346,8 @@
 	.list li.sub1 { margin-left: 14px; padding-left: 12px; border-left: 2px solid var(--line); }
 	.list li.lift { background: var(--green-soft); border-left-color: var(--green); }
 	.sub1 .name { font-weight: 500; white-space: normal; }
-	.fam { display: flex; align-items: center; gap: 8px; white-space: normal; }
+	.fam { display: flex; align-items: center; gap: 8px; }
+	.ft { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	.edit { min-height: 44px; padding: 0; border: none; background: none; color: var(--green-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 	.fold { flex-shrink: 0; color: var(--muted); transition: transform 0.15s; }
 	.fold.up { transform: rotate(180deg); }

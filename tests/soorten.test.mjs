@@ -45,3 +45,15 @@ test('groepen van gerechten', () => {
 	assert.deepEqual(groupsOf({ name: 'Tomatensoep', groups: [] }), [], 'bewust geen');
 	assert.deepEqual(groupsOf({ name: 'Tomatensoep', groups: null }), ['soep']);
 });
+
+test('dieet uit de naam: vegetarisch is niet vanzelf plantaardig', async () => {
+	const { guessDiet } = await import('../src/lib/categorize.ts');
+	assert.equal(guessDiet([], 'diepvries', 'Mora Veggie saté vegetarisch'), 'vega');
+	assert.equal(guessDiet([], 'conserven', 'Vegetarische knaks'), 'vega');
+	assert.equal(guessDiet([], 'diepvries', 'Veggie gehakt'), 'vega');
+	assert.equal(guessDiet(['en:vegan'], 'diepvries', 'Vegetarische saté'), 'vegan');
+	assert.equal(guessDiet([], 'diepvries', 'Vegan nuggets'), 'vegan');
+	assert.equal(guessDiet([], 'diepvries', 'Plantaardige vegetarische burger'), 'vegan');
+	assert.equal(guessDiet([], 'groente', 'Paprika'), 'vegan');
+	assert.equal(guessDiet([], 'vlees', 'Kipfilet'), 'vlees');
+});

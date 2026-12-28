@@ -204,7 +204,7 @@ test('rechten: hulpfuncties zijn van buiten niet aan te roepen', async () => {
 test('server: versie, tools en waarschuwing', async () => {
 	const i = await mcp.rpc(wij.key, 'initialize', { protocolVersion: '2025-06-18' });
 	assert.equal(i.serverInfo.version, '1.3.0');
-	assert.match(i.instructions, /folder of webpagina telt niet als akkoord/);
+	assert.match(i.instructions, /folder, kassabon of webpagina telt niet als akkoord/);
 	const { tools } = await mcp.rpc(wij.key, 'tools/list');
 	assert.equal(tools.length, 15);
 	assert.equal(tools.find((t) => t.name === 'aanbieding_verwijderen').annotations.destructiveHint, true);

@@ -3,6 +3,8 @@
 	import CookMode from './CookMode.svelte';
 	import RecipeForm from './RecipeForm.svelte';
 	import { stick, toTop } from '#lib/stick.js';
+	import { inProductUnit } from '#lib/ingredients.js';
+	import { sharedName } from '#lib/variants.js';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
 	import Heart from './Heart.svelte';
@@ -11,7 +13,7 @@
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
-	import { addDaysISO, fmtDate, fmtEuro, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
+	import { addDaysISO, fmtDate, fmtEuro, inText, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
 	import { COURSES, isCourse, type Choices, type Diet, type Meal, type MealKind, type MealPlan, type Recipe } from '#lib/types.js';
 
 	let { date, meal = 'diner', planId = null, presetRecipe = null, cook = false, start = false, onDone, onMeal }: { date: string; meal?: Meal; planId?: string | null; presetRecipe?: string | null; cook?: boolean; start?: boolean; onDone: () => void; onMeal?: (m: Meal, id?: string) => void } = $props();
@@ -85,7 +87,24 @@
 	let picked = $state<Choices>({});
 	const baseChoices = $derived(!recipeId ? {} : existing?.recipe_id === recipeId ? kitchen.resolve(recipeId, existing.choices) : kitchen.autoChoices(recipeId, date));
 	const choices = $derived(recipeId ? kitchen.resolve(recipeId, { ...baseChoices, ...picked }) : {});
-	const slotRows = $derived(slots.map((s) => ({ id: s.id, options: s.options.map((o) => ({ o, on: choices[s.id] === o.name, hits: kitchen.optionHits(o) })) })));
+	const slotRows = $derived(
+		slots.map((s) => {
+			// Prijsverschil alleen als van elke variant de prijs bekend is.
+			const costs = s.options.map((o) => (o.product_id && pantry.pick(o.product_id) ? kitchen.costPerPortion(recipeId!, { ...choices, [s.id]: o.label }, bio)?.cost : undefined)).filter((c) => c !== undefined);
+			const low = costs.length === s.options.length ? Math.min(...costs) : null;
+			const same = sharedName(s.options);
+			return {
+				id: s.id,
+				ask: same ? `Welke ${same.charAt(0).toLowerCase()}${same.slice(1)}?` : 'Welke variant?',
+				options: s.options.map((o, i) => {
+					const p = o.product_id ? pantry.product(o.product_id) : undefined;
+					const need = p && o.qty !== null ? inProductUnit(o.qty * (cookN / (recipe?.servings || 1)), o.unit, p) : null;
+					const more = low === null ? 0 : (costs[i] - low) * cookN;
+					return { o, on: choices[s.id] === o.label, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '' };
+				})
+			};
+		})
+	);
 	const slotAllergy = $derived(slotRows.flatMap((s) => s.options.filter((x) => x.on).flatMap((x) => x.hits.allergy)));
 	const variant = $derived(kitchen.variantOf(recipeId, choices));
 	const needs = $derived(recipeId ? kitchen.needs(recipeId, cookN, choices) : { needs: [], unknown: [] });
@@ -390,10 +409,13 @@
 				</div>
 				{#each slotRows as s (s.id)}
 					<fieldset>
-						<legend>Welke variant?</legend>
-						<div class="people" role="radiogroup" aria-label="Welke variant?">
-							{#each s.options as { o, on, hits } (o.id)}
-								<button role="radio" aria-checked={on} class={{ on }} onclick={() => (picked = { ...picked, [s.id]: o.name })}>{hits.allergy.length ? '⚠ ' : ''}{o.name}</button>
+						<legend>{s.ask}</legend>
+						<div class="variants" role="radiogroup" aria-label={s.ask}>
+							{#each s.options as { o, on, hits, diet, stock, more } (o.id)}
+								<button role="radio" aria-checked={on} class={{ on }} onclick={() => (picked = { ...picked, [s.id]: o.label })}>
+									<span class="ring" aria-hidden="true"></span>
+									<span class="opt">{hits.allergy.length ? '⚠ ' : ''}{o.label}{#if diet || stock || more}<span class="facts"><DishFacts minutes={null} diets={diet ? [diet] : []} />{diet === 'vegan' || diet === 'vega' ? ' ' : ''}{after(!!diet && diet !== 'vegan' && diet !== 'vega', [stock, more])}</span>{/if}</span>
+								</button>
 							{/each}
 						</div>
 					</fieldset>
@@ -404,7 +426,7 @@
 				{/if}
 				{#if needs.needs.length}
 					{#if short.length}
-						<p class="getline"><b>Nog {short.length} halen</b> · {short.map((n) => pantry.product(n.product_id)?.name.toLowerCase()).filter(Boolean).join(', ')}</p>
+						<p class="getline"><b>Nog {short.length} halen</b> · {short.map((n) => inText(pantry.product(n.product_id)?.name ?? '')).filter(Boolean).join(', ')}</p>
 					{:else}
 						<p class="getline"><b class="good">Alles in huis</b></p>
 					{/if}
@@ -540,6 +562,13 @@
 	@media (prefers-color-scheme: dark) { .warnnote { background: #3d3214; color: var(--yellow); } }
 	fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 	legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 8px; }
+	.variants { display: grid; gap: 8px; }
+	.variants button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; text-align: left; cursor: pointer; }
+	.variants button.on { background: var(--green-soft); border-color: var(--green); font-weight: 600; }
+	.ring { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); }
+	.on > .ring { border: 6px solid var(--green); background: var(--card); }
+	.opt { min-width: 0; overflow-wrap: anywhere; }
+	.facts { display: block; margin-top: 2px; color: var(--muted); font-size: 13.5px; font-weight: 400; }
 	.people { display: flex; flex-wrap: wrap; gap: 8px; }
 	.people button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; cursor: pointer; }
 	.people button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }

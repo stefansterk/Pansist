@@ -5,6 +5,7 @@ import { supabase } from './supabase';
 import { auth } from './auth.svelte';
 import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
+import { optionLabels } from './variants';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
 import { readSnapshot, saveSnapshot } from './snapshot';
@@ -32,6 +33,8 @@ export const EXTRAS: Meal[] = ['ontbijt', 'lunch', 'bakken', 'overig'];
 export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b3261e', '#0f6e56', '#7d5f12', '#54606b'];
 
 /** Een (voorgenomen) gerecht op een dag, met de gekozen variant. */
+/** Een van de alternatieven bij een ingrediënt. */
+export type Option = Ingredient & { label: string };
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
 
 /** "Bevat pinda, kan sporen bevatten van noten (allergie)" */
@@ -191,8 +194,8 @@ class Kitchen {
 	}
 	// ---------- varianten (kip of tofu) ----------
 
-	/** Keuzegroepen van een gerecht met hun opties, in de volgorde van het recept. */
-	slotsOf(rid: string): { id: string; options: Ingredient[] }[] {
+	/** Keuzegroepen van een gerecht met hun opties, in de volgorde van het recept. Het label is de keuze die we bewaren. */
+	slotsOf(rid: string): { id: string; options: Option[] }[] {
 		const out: { id: string; options: Ingredient[] }[] = [];
 		for (const i of this.ingredientsOf(rid)) {
 			if (!i.choice) continue;
@@ -200,7 +203,12 @@ class Kitchen {
 			if (s) s.options.push(i);
 			else out.push({ id: i.choice, options: [i] });
 		}
-		return out.filter((s) => s.options.length > 1);
+		return out
+			.filter((s) => s.options.length > 1)
+			.map((s) => {
+				const labels = optionLabels(s.options.map((o) => ({ ...o, product: o.product_id ? pantry.product(o.product_id)?.name : undefined })));
+				return { id: s.id, options: s.options.map((o, i) => ({ ...o, label: labels[i] })) };
+			});
 	}
 	/** Allergieën en dingen die het huishouden niet eet in een naam. */
 	private hits(names: string[], ings: Ingredient[] = []) {
@@ -220,9 +228,11 @@ class Kitchen {
 	resolve(rid: string, choices?: Choices | null): Choices {
 		const out: Choices = {};
 		for (const s of this.slotsOf(rid)) {
-			const picked = s.options.find((o) => o.name === choices?.[s.id]);
+			const c = choices?.[s.id];
+			// Oudere keuzes, en die van je eigen AI, noemen het ingrediënt.
+			const picked = s.options.find((o) => o.label === c) ?? s.options.find((o) => o.name === c);
 			const safe = s.options.find((o) => { const h = this.optionHits(o); return !h.allergy.length && !h.avoid.length; });
-			out[s.id] = (picked ?? safe ?? s.options[0]).name;
+			out[s.id] = (picked ?? safe ?? s.options[0]).label;
 		}
 		return out;
 	}
@@ -231,7 +241,7 @@ class Kitchen {
 		const slots = this.slotsOf(rid);
 		if (!slots.length) return this.ingredientsOf(rid);
 		const c = this.resolve(rid, choices);
-		const chosen = new Map(slots.map((s) => [s.id, s.options.find((o) => o.name === c[s.id])?.id]));
+		const chosen = new Map(slots.map((s) => [s.id, s.options.find((o) => o.label === c[s.id])?.id]));
 		return this.ingredientsOf(rid).filter((i) => !i.choice || !chosen.has(i.choice) || chosen.get(i.choice) === i.id);
 	}
 	/** "tofu" of "tofu, rijst"; leeg als het gerecht geen varianten heeft. */
@@ -259,10 +269,10 @@ class Kitchen {
 				if (p && q !== null && pantry.covered(p.id, q)) n += 3;
 				const d = p?.diet;
 				if (vegWanted && (d === 'vegan' || d === 'vega')) n += 4;
-				if (lastPick[s.id] === o.name) n -= 2;
+				if (lastPick[s.id] === o.label) n -= 2;
 				return { o, n };
 			});
-			out[s.id] = scored.sort((a, b) => b.n - a.n)[0].o.name;
+			out[s.id] = scored.sort((a, b) => b.n - a.n)[0].o.label;
 		}
 		return out;
 	}
@@ -296,14 +306,14 @@ class Kitchen {
 		const fits = (c: Choices) => { const d = r ? this.dietOf(r, c) : null; return d === 'vegan' || (want === 'vega' && d === 'vega'); };
 		if (!want || fits(auto)) return auto;
 		let combos: Choices[] = [{}];
-		for (const s of this.slotsOf(rid)) combos = combos.flatMap((c) => s.options.filter((o) => !this.optionHits(o).allergy.length).map((o) => ({ ...c, [s.id]: o.name }))).slice(0, 60);
+		for (const s of this.slotsOf(rid)) combos = combos.flatMap((c) => s.options.filter((o) => !this.optionHits(o).allergy.length).map((o) => ({ ...c, [s.id]: o.label }))).slice(0, 60);
 		const same = (c: Choices) => Object.keys(c).filter((k) => c[k] === auto[k]).length;
 		return combos.filter(fits).sort((a, b) => same(b) - same(a))[0] ?? auto;
 	}
 	/** Alle diëten die met dit gerecht mogelijk zijn, de standaardvariant voorop. */
 	dietsOf(r: Recipe): Diet[] {
 		let combos: Choices[] = [{}];
-		for (const s of this.slotsOf(r.id)) combos = combos.flatMap((c) => s.options.map((o) => ({ ...c, [s.id]: o.name }))).slice(0, 36);
+		for (const s of this.slotsOf(r.id)) combos = combos.flatMap((c) => s.options.map((o) => ({ ...c, [s.id]: o.label }))).slice(0, 36);
 		return [...new Set([this.dietOf(r), ...combos.map((c) => this.dietOf(r, c))])].filter((d): d is Diet => !!d);
 	}
 
@@ -510,7 +520,7 @@ class Kitchen {
 	canWholegrain(rid: string): boolean {
 		if (this.isWholegrain(rid) !== false) return false;
 		let combos: Choices[] = [{}];
-		for (const s of this.slotsOf(rid)) combos = combos.flatMap((c) => s.options.map((o) => ({ ...c, [s.id]: o.name }))).slice(0, 36);
+		for (const s of this.slotsOf(rid)) combos = combos.flatMap((c) => s.options.map((o) => ({ ...c, [s.id]: o.label }))).slice(0, 36);
 		return combos.some((c) => wholegrain(this.ingredientsFor(rid, c).map((i) => {
 			const p = i.product_id ? pantry.product(i.product_id) : undefined;
 			return (p && pantry.subsFor(p).find((x) => wholegrain([x.name]))?.name) ?? `${i.name} ${p?.name ?? ''}`;

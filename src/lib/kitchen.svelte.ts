@@ -19,7 +19,7 @@ import { addDaysISO, daysUntil } from './format';
 import { allergyHits, counted } from './allergens';
 
 export type Need = { product_id: string; qty: number };
-export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[] };
+export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[]; /** Wat er per gerecht (id uit de planning) nog ontbreekt. */ per: Record<string, string[]> };
 
 /** Gerechten, ingrediënten, planning en leden van het huishouden, live bijgewerkt. */
 /** Volgorde op een dag. */
@@ -489,7 +489,7 @@ class Kitchen {
 			}
 			if (!dates.includes(p.date)) continue;
 			const ex = out.get(p.date);
-			out.set(p.date, { date: p.date, missing: [...(ex?.missing ?? []), ...missing.filter((m) => !ex?.missing.some((x) => x.product_id === m.product_id))], unknown: [...(ex?.unknown ?? []), ...unknown] });
+			out.set(p.date, { date: p.date, missing: [...(ex?.missing ?? []), ...missing.filter((m) => !ex?.missing.some((x) => x.product_id === m.product_id))], unknown: [...(ex?.unknown ?? []), ...unknown], per: { ...ex?.per, [p.id]: missing.map((m) => m.product_id) } });
 		}
 		return out;
 	}

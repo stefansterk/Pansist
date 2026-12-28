@@ -24,6 +24,7 @@
 	import RecipeDetail from '#lib/components/RecipeDetail.svelte';
 	import Ago from '#lib/components/Ago.svelte';
 	import Heart from '#lib/components/Heart.svelte';
+	import CartMark from '#lib/components/CartMark.svelte';
 	import DishFacts from '#lib/components/DishFacts.svelte';
 	import QuickShop from '#lib/components/QuickShop.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
@@ -95,7 +96,7 @@
 	};
 
 	type Sugg = ReturnType<typeof kitchen.suggestions>[number] & { stock: string[]; cost: { cost: number; complete: boolean } | null; variant: string; diet: Diet | null };
-	type Row = { d: string; p: MealPlan | undefined; r: Recipe | undefined; c: { missing: { product_id: string }[] } | undefined };
+	type Row = { d: string; p: MealPlan | undefined; r: Recipe | undefined; c: { missing: { product_id: string }[]; per: Record<string, string[]> } | undefined };
 	const rows = $derived<Row[]>(dates.map((d) => { const p = kitchen.plan(d); return { d, p, r: p?.recipe_id ? kitchen.recipe(p.recipe_id) : undefined, c: checks.get(d) }; }));
 	// Vandaag krijgt een eigen kaart; de andere dagen staan als regels in een lijst.
 	const now = $derived(rows.findIndex((x) => x.d === todayISO()));
@@ -151,6 +152,14 @@
 	const soonDay = (d: string) => d >= todayISO() && d <= addDaysISO(todayISO(), 1);
 	/** Wat er voor deze dag nog gehaald moet worden; alleen vandaag en morgen, en zolang er nog iets te koken is. */
 	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length || kitchen.courses(d).length) ? c.missing.map((m) => productText(m.product_id)).filter(Boolean) : []);
+	/** Zoveel moet er voor dit gerecht nog komen. Vandaag en morgen staat dat al in de regel eronder, met de producten erbij. */
+	const toGet = (p: MealPlan): number => (soonDay(p.date) && !planRecipe ? 0 : (checks.get(p.date)?.per[p.id] ?? []).filter((id: string) => !onTheWay(id, p.date)).length);
+	/** Besteld en op tijd bezorgd: dat hoef je niet meer te halen. */
+	const onTheWay = (id: string, date: string) => {
+		const p = pantry.product(id);
+		const same = p ? [...pantry.setOf(p).map((x) => x.id), pantry.buyChoice(p).id] : [id];
+		return shopping.loaded && shopping.orders.some((o) => o.date <= date && o.items.some((i) => !!i.product_id && same.includes(i.product_id)));
+	};
 	const planName = (p: MealPlan, r: Recipe | undefined) => (p.kind === 'recept' ? (r?.name ?? 'Gerecht verwijderd') : p.kind === 'restjes' ? `Restjes${p.note ? `: ${p.note}` : ''}` : p.kind === 'uit' ? awayName(p) : 'Geen avondeten thuis');
 	const away = $derived(plansInView.filter((p) => p.kind === 'uit' || p.kind === 'geen').length);
 
@@ -387,7 +396,7 @@
 {#snippet facts(p: MealPlan, r: Recipe | undefined)}
 	{const diet = $derived(r ? kitchen.dietOf(r, p.choices) : null)}
 	{const more = $derived([company(p), p.extra_portions ? `${p.extra_portions} extra ${p.extra_portions === 1 ? 'portie' : 'porties'}` : '', p.kind === 'restjes' || (p.kind === 'uit' && (p.note === 'Uit eten' || p.note === awayName(p))) ? '' : p.note].filter(Boolean).join(' · '))}
-	<DishFacts minutes={r?.prep_minutes} diets={diet ? [diet] : []} />{more ? `${r?.prep_minutes || diet ? ' · ' : ''}${more}` : ''}
+	<DishFacts minutes={r?.prep_minutes} diets={diet ? [diet] : []} />{more ? `${r?.prep_minutes || diet ? ' · ' : ''}${more}` : ''}{#if toGet(p)}{r?.prep_minutes || diet || more ? ' · ' : ''}<CartMark n={toGet(p)} />{/if}
 {/snippet}
 
 {#snippet price(p: MealPlan)}
@@ -409,14 +418,14 @@
 		<div class={['xrow', course && drag?.from === d && !x.cooked_at && !x.skipped && 'src']}>
 			<button class="x" onclick={() => openDay(d, x.meal, false, x.id)}>
 				<span class="good">{MEAL_NAMES[x.meal]}</span>
-				<span class="grow">{kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}<span class="muted">{[x.meal === 'bakken' || (course && row.p) ? '' : kitchen.amountOf(x), x.cooked_at ? '✓ gemaakt' : x.skipped ? 'niet gemaakt' : ''].filter(Boolean).map((t) => ` · ${t}`).join('')}</span></span>
+				<span class="grow">{kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}<span class="muted">{[x.meal === 'bakken' || (course && row.p) ? '' : kitchen.amountOf(x), x.cooked_at ? '✓ gemaakt' : x.skipped ? 'niet gemaakt' : ''].filter(Boolean).map((t) => ` · ${t}`).join('')}{#if toGet(x)}{' · '}<CartMark n={toGet(x)} />{/if}</span></span>
 				{#if cost}<b>{fmtEuro(cost.now)}</b>{/if}
 			</button>
 			{#if d <= todayISO() && !x.cooked_at && !x.skipped && x.recipe_id && !planRecipe && !(course && row.p?.kind === 'recept' && !row.p.cooked_at && !row.p.skipped)}<button class="btn small" onclick={() => openDay(d, x.meal, true, x.id)}>Gemaakt</button>{/if}
 		</div>
 	{/each}
 	{#if missingOf(row).length}
-		<button class="get" onclick={() => { shopDate = d; shopOpen = true; }}><span><b class="amber">Nog {row.c!.missing.length} halen</b> · {missingOf(row).join(', ')}</span><span class="muted" aria-hidden="true">›</span></button>
+		<button class="get" onclick={() => { shopDate = d; shopOpen = true; }}><span><CartMark /> <b class="amber">Nog {row.c!.missing.length} halen</b> · {missingOf(row).join(', ')}</span><span class="muted" aria-hidden="true">›</span></button>
 	{/if}
 {/snippet}
 

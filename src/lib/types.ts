@@ -32,6 +32,8 @@ export type Product = {
 	bio_pref?: 'auto' | 'ja' | 'nee';
 	/** Producten met dezelfde group_id mogen elkaar vervangen. */
 	group_id?: string | null;
+	/** Zelf gekozen naam van die groep; leeg = automatisch. */
+	group_name?: string | null;
 	/** Biologische variant van dit (gewone) product. */
 	bio_of?: string | null;
 	/** Dit product is zelf biologisch, ook zonder gewone variant ernaast. */

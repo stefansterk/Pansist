@@ -100,6 +100,34 @@
 		detailOpen = true;
 	}
 
+	const openGroup = (p: Product) => open(p, 'vervanger');
+	type Unit = (typeof units)[number];
+	/** Het laatst met + toegevoegde product per groep: een tik op − haalt juist dat er weer af. */
+	let justAdded: Record<string, string> = {};
+	/** Bij een groep kiest de app het product; staat het verkeerd, dan zet één tik in de melding het om. */
+	async function plusSet(u: Unit, p: Product = pantry.product(justAdded[u.key] ?? '') ?? pantry.likely(u.items.map((x) => x.p))) {
+		busyId = u.key;
+		error = '';
+		try {
+			const undo = await pantry.undoable(p, () => pantry.add(p.id, p.pack, pantry.defaultExpiry(p)));
+			justAdded[u.key] = p.id;
+			const all = u.items.map((x) => x.p);
+			const other = all[(all.findIndex((x) => x.id === p.id) + 1) % all.length];
+			toast.show(`${p.name}: ${p.pack === 1 ? 'één' : 'één pak'} erbij`, 'ok', 6000, { label: 'Andere soort', run: () => { undo().then(() => plusSet(u, other)).catch((e) => (error = friendlyError(e))); } });
+		} catch (e) {
+			error = friendlyError(e);
+		} finally {
+			busyId = '';
+		}
+	}
+	function minusSet(u: Unit) {
+		const all = u.items.map((x) => x.p);
+		const last = all.find((p) => p.id === justAdded[u.key] && pantry.stockOf(p.id) > 1e-9);
+		delete justAdded[u.key];
+		const p = last ?? pantry.firstOut(all);
+		if (p) return quick(p, -1);
+	}
+
 	async function quick(p: Product, dir: 1 | -1) {
 		busyId = p.id;
 		error = '';
@@ -218,7 +246,7 @@
 							{const open = $derived(unfolded.includes(u.key) || !!q.trim())}
 							<li>
 								<button class="main" aria-expanded={open} onclick={() => (unfolded = open ? unfolded.filter((x) => x !== u.key) : [...unfolded, u.key])}>
-									<span class="name">{u.name}</span>
+									<span class="name fam">{u.name}<svg class={['fold', open && 'up']} aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4" /></svg></span>
 									<span class="meta">
 										<span class="qty">{fmtStock(u.items[0].p, u.total)}</span>
 										<span>{u.items.length} soorten</span>
@@ -227,9 +255,12 @@
 										{#if u.exp && daysUntil(u.exp) <= 2}<span class={['badge', daysUntil(u.exp) < 0 ? 'op' : 'bijna']}>{daysUntil(u.exp) < 0 ? 'over datum' : `tot ${fmtDate(u.exp)}`}</span>{/if}
 									</span>
 								</button>
-								<svg class={['fold', open && 'up']} aria-hidden="true" width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4" /></svg>
+								<div class="quick">
+									<button class="pm" onclick={() => minusSet(u)} disabled={!!busyId || u.total <= 0} aria-label={`${u.name} minder`}>−</button>
+									<button class="pm" onclick={() => plusSet(u)} disabled={!!busyId} aria-label={`${u.name} erbij`}>+</button>
+								</div>
 							</li>
-							{#if open}{#each u.items as x (x.p.id)}{@render item(x, true)}{/each}{/if}
+							{#if open}{#each u.items as x (x.p.id)}{@render item(x, true)}{/each}{#if auth.canEdit && !q.trim()}<li class="sub1"><button class="edit" onclick={() => openGroup(u.items[0].p)}>Naam of producten wijzigen</button></li>{/if}{/if}
 						{/if}
 					{/each}
 				</ul>
@@ -274,7 +305,9 @@
 	.list li:first-child { border-top: none; }
 	.list li.sub1 { margin-left: 14px; padding-left: 12px; border-left: 2px solid var(--line); }
 	.sub1 .name { font-weight: 500; white-space: normal; }
-	.fold { flex-shrink: 0; margin-right: 22px; color: var(--muted); transition: transform 0.15s; }
+	.fam { display: flex; align-items: center; gap: 8px; white-space: normal; }
+	.edit { min-height: 44px; padding: 0; border: none; background: none; color: var(--green-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+	.fold { flex-shrink: 0; color: var(--muted); transition: transform 0.15s; }
 	.fold.up { transform: rotate(180deg); }
 	.main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 0; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }
 	.name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

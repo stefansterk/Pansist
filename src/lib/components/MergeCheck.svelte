@@ -45,6 +45,7 @@
 				const [a, b] = [...items].sort((x, y) => Number(isBio(x)) - Number(isBio(y)));
 				if (items.length === 2) await pantry.linkSubs(a.id, b.id, !isBio(a) && isBio(b));
 				else for (const p of items.slice(1)) await pantry.linkSubs(items[0].id, p.id);
+				await pantry.renameSet(pantry.product(items[0].id)!, g.name);
 			}
 			apart = [...new Set([...apart, ...list.filter((x) => !x.on).map((x) => x.key)])];
 			try {
@@ -52,7 +53,7 @@
 			} catch {
 				/* privé-venster: dan vraagt de app het later nog eens */
 			}
-			if (n) toast.show(n === 1 ? `${list.find((x) => x.on)?.name} staat nu op één regel` : `${n} groepen gemaakt`);
+			if (n) toast.show(n === 1 ? `${list.find((x) => x.on)?.name.trim() || 'De groep'} staat nu op één regel` : `${n} groepen gemaakt`);
 			onClose();
 		} catch (e) {
 			error = friendlyError(e);
@@ -67,7 +68,8 @@
 	<ul class="card">
 		{#each list as g (g.key)}
 			<li>
-				<label><input type="checkbox" bind:checked={g.on} /><span><strong>{g.name}</strong>{#each g.items as i (i.id)}<span class="sub">{i.text}</span>{/each}</span></label>
+				<label><input type="checkbox" bind:checked={g.on} /><span>{#each g.items as i (i.id)}<span class="sub">{i.text}</span>{/each}</span></label>
+				{#if g.on}<label class="naming"><span>Naam</span><input class="input" maxlength="60" bind:value={g.name} /></label>{/if}
 			</li>
 		{/each}
 	</ul>
@@ -83,6 +85,9 @@
 	li + li { border-top: 1px solid var(--line); }
 	label { min-height: 44px; padding: 12px 0; display: flex; align-items: center; gap: 12px; cursor: pointer; }
 	label span { min-width: 0; overflow-wrap: anywhere; }
-	li .sub { display: block; margin: 2px 0 0; }
-	input { width: 22px; height: 22px; accent-color: var(--green); flex-shrink: 0; }
+	li .sub { display: block; margin: 2px 0 0; font-size: 15px; color: var(--ink); }
+	.naming { padding: 0 0 12px; }
+	.naming > span { color: var(--muted); font-size: 14px; }
+	.naming input { flex: 1; min-width: 0; }
+	input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--green); flex-shrink: 0; }
 </style>

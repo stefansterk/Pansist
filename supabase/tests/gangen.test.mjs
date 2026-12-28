@@ -26,6 +26,13 @@ describe('soorten en groepen', () => {
 		for (const c of ['sauzen', 'beleg', 'kruiden', 'verzorging', 'conserven']) await als(wij, `insert into products(household_id, name, category) values ($1, 'X', $2)`, [wij.hh, c]);
 		await assert.rejects(als(wij, `insert into products(household_id, name, category) values ($1, 'X', 'fiets')`, [wij.hh]), /check constraint/);
 	});
+	test('groep producten: eigen naam mag, een lege of te lange niet', async () => {
+		const id = (await als(wij, `insert into products(household_id, name) values ($1, 'Rulgehakt') returning id`, [wij.hh]))[0].id;
+		await als(wij, 'update products set group_name = $1 where id = $2', ['Vega rulgehakt', id]);
+		for (const n of ['', '   ', 'x'.repeat(61)]) await assert.rejects(als(wij, 'update products set group_name = $1 where id = $2', [n, id]), /check constraint/);
+		await als(zij, 'update products set group_name = $1 where id = $2', ['Van een ander', id]);
+		assert.equal((await rij('select group_name from products where id = $1', [id])).group_name, 'Vega rulgehakt');
+	});
 	test('groepen: meer tegelijk, leeg en automatisch', async () => {
 		for (const g of [['soep', 'oven'], [], null]) await als(wij, 'update recipes set groups = $1 where id = $2', [g, soep]);
 		await assert.rejects(als(wij, `update recipes set groups = '{fiets}' where id = $1`, [soep]), /check constraint/);

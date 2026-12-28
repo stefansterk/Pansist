@@ -2,6 +2,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtQty, fmtStock, piecesIn } from '#lib/format.js';
+	import { setName } from '#lib/sets.js';
 	import { similarity } from '#lib/similar.js';
 	import { organicFromName } from '#lib/categorize.js';
 	import { catName, type Product } from '#lib/types.js';
@@ -89,7 +90,10 @@
 			{#if !alike.length && !sameKind.length}<p class="lead">Er lijkt niets op {p.name.toLowerCase()}. Zoek hieronder in al je producten.</p>{/if}
 		{/if}
 	{:else}
-		<p class="lead">{pantry.setOf(p).length > 1 ? `Samen één regel in je voorraad: ${pantry.nameOf(p)}. Gerechten gebruiken wat er in huis is.` : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
+		{#if pantry.setOf(p).length > 1}
+			<label class="naming"><span>Naam van de groep</span><input class="input" maxlength="60" value={p.group_name ?? ''} placeholder={setName([p, ...members].map((x) => x.name))} enterkeyhint="done" onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} onchange={(e) => { const v = e.currentTarget.value; act(() => pantry.renameSet(p, v)); }} /></label>
+		{/if}
+		<p class="lead">{pantry.setOf(p).length > 1 ? 'Samen één regel in je voorraad. Gerechten gebruiken wat er in huis is.' : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
 		{#if members.length}
 			<div class="rows">
 				{#each members as m (m.id)}
@@ -113,6 +117,8 @@
 <style>
 	.stack { gap: 18px; }
 	h3 { margin: 0 0 8px; font-size: 15px; }
+	.naming { display: grid; gap: 6px; font-size: 15px; font-weight: 600; }
+	.naming input { font-weight: 400; }
 	.lead { margin: 0; font-size: 16px; color: var(--muted); }
 	.rows { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 0 16px; }
 	.row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; padding: 8px 0; }

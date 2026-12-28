@@ -231,7 +231,29 @@ class Pantry {
 	/** Naam van de groep, of gewoon van het product. */
 	nameOf(p: Product): string {
 		const set = this.setOf(p);
-		return set.length > 1 ? setName(set.map((x) => x.name)) : p.name;
+		return set.length > 1 ? (p.group_name ?? setName(set.map((x) => x.name))) : p.name;
+	}
+	/** Eigen naam voor de groep; leeg of gelijk aan wat de app zelf kiest, dan weer automatisch. */
+	async renameSet(p: Product, name: string) {
+		this.hh();
+		const all = [p, ...this.groupOf(p)];
+		const clean = name.trim().slice(0, 60);
+		const group_name = clean && clean !== setName(all.map((x) => x.name)) ? clean : null;
+		if (group_name === (p.group_name ?? null)) return;
+		const ids = all.map((x) => x.id);
+		const { error } = await supabase!.from('products').update({ group_name }).in('id', ids);
+		if (error) throw error;
+		this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_name } : x));
+	}
+	/** Welk product van een groep erbij komt met één tik: wat het laatst in huis kwam, anders wat er gekocht wordt. */
+	likely(set: Product[]): Product {
+		const last = this.batches.filter((b) => set.some((p) => p.id === b.product_id)).sort((a, b) => b.added_at.localeCompare(a.added_at))[0];
+		return set.find((p) => p.id === last?.product_id) ?? this.buyChoice(set[0]);
+	}
+	/** Welk product van een groep eraf gaat: een open pak, dan wat het eerst over datum gaat. */
+	firstOut(set: Product[]): Product | undefined {
+		const at = (p: Product) => this.nextExpiry(p.id) ?? '9999';
+		return set.filter((p) => this.stockOf(p.id) > 1e-9).sort((a, b) => Number(!!this.openOf(b)) - Number(!!this.openOf(a)) || at(a).localeCompare(at(b)))[0];
 	}
 	/** Wat er echt gebruikt wordt als een gerecht dit vraagt: wat in huis is, en voor de rest wat er gekocht wordt. */
 	actual(p: Product, qty: number): Product[] {
@@ -284,11 +306,12 @@ class Pantry {
 		const b = this.product(bId);
 		if (!a || !b || a.id === b.id) return;
 		const gid = a.group_id ?? b.group_id ?? crypto.randomUUID();
-		const ids = [a, b, ...this.groupOf(a), ...this.groupOf(b)].filter((x) => x.group_id !== gid || !x.group_id).map((x) => x.id);
+		const group_name = a.group_name ?? b.group_name ?? null;
+		const ids = [a, b, ...this.groupOf(a), ...this.groupOf(b)].filter((x) => x.group_id !== gid || (x.group_name ?? null) !== group_name).map((x) => x.id);
 		if (ids.length) {
-			const { error } = await supabase!.from('products').update({ group_id: gid }).in('id', ids);
+			const { error } = await supabase!.from('products').update({ group_id: gid, group_name }).in('id', ids);
 			if (error) throw error;
-			this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_id: gid } : x));
+			this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_id: gid, group_name } : x));
 		}
 		if (bio) await this.patchProduct(b.id, { bio_of: a.bio_of ?? a.id, organic: true });
 	}
@@ -299,14 +322,14 @@ class Pantry {
 		if (!p) return;
 		const rest = this.groupOf(p);
 		const ids = rest.length <= 1 ? [id, ...rest.map((x) => x.id)] : [id];
-		const { error } = await supabase!.from('products').update({ group_id: null, bio_of: null }).in('id', ids);
+		const { error } = await supabase!.from('products').update({ group_id: null, group_name: null, bio_of: null }).in('id', ids);
 		if (error) throw error;
 		const kids = this.products.filter((x) => x.bio_of === id && !ids.includes(x.id)).map((x) => x.id);
 		if (kids.length) {
 			const { error: e2 } = await supabase!.from('products').update({ bio_of: null }).in('id', kids);
 			if (e2) throw e2;
 		}
-		this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_id: null, bio_of: null } : kids.includes(x.id) ? { ...x, bio_of: null } : x));
+		this.products = this.products.map((x) => (ids.includes(x.id) ? { ...x, group_id: null, group_name: null, bio_of: null } : kids.includes(x.id) ? { ...x, bio_of: null } : x));
 	}
 
 	statusOf(p: Product): Status {

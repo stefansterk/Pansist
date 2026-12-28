@@ -205,8 +205,8 @@ class Kitchen {
 	private isSet(s: Slot): boolean {
 		const first = s.options[0].product_id ? pantry.product(s.options[0].product_id) : undefined;
 		const set = first ? pantry.setOf(first) : [];
-		// Verschillende dingen die elkaar mogen vervangen, zoals melk en haverdrink, blijven een keuze.
-		return set.length > 1 && s.options.every((o) => set.some((p) => p.id === o.product_id)) && !!sharedWords(set.map((p) => p.name));
+		// Verschillende dingen die elkaar mogen vervangen, zoals melk en haverdrink, blijven een keuze, tenzij je ze zelf één naam gaf.
+		return set.length > 1 && s.options.every((o) => set.some((p) => p.id === o.product_id)) && !!(first!.group_name || sharedWords(set.map((p) => p.name)));
 	}
 	/** Uit zo'n groep: wat in huis is en het eerst over datum gaat, anders wat er gekocht wordt. */
 	private fromSet(s: Slot): Option {

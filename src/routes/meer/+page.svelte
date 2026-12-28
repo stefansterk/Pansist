@@ -34,6 +34,11 @@
 	});
 
 	type Item = { href: string; icon: string; title: string; sub: string };
+	const deals = $derived.by(() => {
+		const soon = pantry.offers.filter((o) => o.coming).length;
+		const now = pantry.offers.length - soon;
+		return [now ? `${now} ${now === 1 ? 'loopt' : 'lopen'} nu` : soon ? '' : 'Geen lopende aanbiedingen', soon ? `${soon} ${soon === 1 ? 'komt' : 'komen'} eraan` : ''].filter(Boolean).join(', ');
+	});
 	const groups = $derived<{ title: string; items: Item[] }[]>([
 		{
 			title: 'Huishouden',
@@ -49,7 +54,7 @@
 			title: 'Boodschappen',
 			items: [
 				{ href: '/meer/winkels', icon: 'M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6', title: 'Winkels en bezorging', sub: `${pantry.stores.length} ${pantry.stores.length === 1 ? 'winkel' : 'winkels'}${pantry.stores.some((s) => s.kind === 'bezorg') ? ' · met bezorging' : ''}` },
-				{ href: '/meer/aanbiedingen', icon: 'M20 12l-8 8-9-9V4h7l10 8zM7.5 7.5h.01', title: 'Aanbiedingen', sub: pantry.offers.length ? `${pantry.offers.length} ${pantry.offers.length === 1 ? 'loopt' : 'lopen'} nu` : 'Geen lopende aanbiedingen' },
+				{ href: '/meer/aanbiedingen', icon: 'M20 12l-8 8-9-9V4h7l10 8zM7.5 7.5h.01', title: 'Aanbiedingen', sub: deals },
 				{ href: '/statistieken', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2', title: 'Statistieken', sub: 'Gekookt, vega, winkelrondes, uitgaven' }
 			]
 		}

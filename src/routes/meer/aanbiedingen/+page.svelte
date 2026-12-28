@@ -2,7 +2,8 @@
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
-	import { addDaysISO, agoText, fmtDate, fmtEuro, fmtQty, todayISO } from '#lib/format.js';
+	import { addDaysISO, agoText, fmtEuro, fmtQty, todayISO } from '#lib/format.js';
+	import { offerTerms } from '#lib/offers.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import StoreDot from '#lib/components/StoreDot.svelte';
 	import Choice from '#lib/components/Choice.svelte';
@@ -52,18 +53,21 @@
 	<h1>Aanbiedingen</h1>
 	{#if auth.member && pantry.loaded}
 		{#if pantry.offers.length}
-			<ul class="card list">
-				{#each pantry.offers as { pr, p, regular } (pr.id)}
-					<li>
-						<div class="t">
-							<strong>{p.name}{pr.organic ? ' (bio)' : ''}</strong>
-							<div class="sub" style="margin: 0"><StoreDot color={pantry.store(pr.store_id)?.color ?? null} color2={pantry.store(pr.store_id)?.color2 ?? null} /> {pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{pr.offer_until ? ` · t/m ${fmtDate(pr.offer_until)}` : ''}{pr.seen ? ` · ${agoText(pr.seen.on)} gezien door ${pr.seen.households > 1 ? `${pr.seen.households} anderen` : 'een ander'}` : ''}</div>
-						</div>
-						<div class="p"><strong>{fmtEuro(pr.price)}</strong>{#if regular && regular.price > pr.price}<s>{fmtEuro(regular.price)}</s>{/if}</div>
-						{#if !pr.seen}<button class="btn link" onclick={() => run(() => pantry.endOffer(pr.id), 'Aanbieding gestopt')} disabled={busy} aria-label={`Aanbieding van ${p.name} stoppen`}>Stop</button>{/if}
-					</li>
-				{/each}
-			</ul>
+			{#each [{ title: '', items: pantry.offers.filter((o) => !o.coming) }, { title: 'Binnenkort', items: pantry.offers.filter((o) => o.coming) }].filter((g) => g.items.length) as g (g.title)}
+				{#if g.title}<h2>{g.title}</h2>{/if}
+				<ul class="card list">
+					{#each g.items as { pr, p, regular, coming } (pr.id)}
+						<li>
+							<div class="t">
+								<strong>{p.name}{pr.organic ? ' (bio)' : ''}</strong>
+								<div class="sub" style="margin: 0"><StoreDot color={pantry.store(pr.store_id)?.color ?? null} color2={pantry.store(pr.store_id)?.color2 ?? null} /> {pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{pr.offer_text || pr.offer_until || pr.offer_card || coming ? ` · ${offerTerms(pr, todayISO()).replace(/^aanbieding, /, '')}` : ''}{pr.seen ? ` · ${agoText(pr.seen.on)} gezien door ${pr.seen.households > 1 ? `${pr.seen.households} anderen` : 'een ander'}` : ''}</div>
+							</div>
+							<div class="p"><strong>{fmtEuro(pr.price)}</strong>{#if regular && regular.price > pr.price}<s>{fmtEuro(regular.price)}</s>{/if}</div>
+							{#if !pr.seen}<button class="btn link" onclick={() => run(() => pantry.endOffer(pr.id), coming ? 'Aanbieding verwijderd' : 'Aanbieding gestopt')} disabled={busy} aria-label={`Aanbieding van ${p.name} ${coming ? 'verwijderen' : 'stoppen'}`}>{coming ? 'Weg' : 'Stop'}</button>{/if}
+						</li>
+					{/each}
+				</ul>
+			{/each}
 		{:else}
 			<p class="card" style="margin: 0">Er lopen geen aanbiedingen.</p>
 		{/if}

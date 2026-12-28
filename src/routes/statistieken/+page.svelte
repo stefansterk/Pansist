@@ -6,6 +6,7 @@
 	import { supabase } from '#lib/supabase.js';
 	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
 
+	import { bestOffer, packsFor } from '#lib/offers.js';
 	import { isCourse, type MealPlan } from '#lib/types.js';
 	import type { Trip } from '#lib/shopping.svelte.js';
 
@@ -26,7 +27,8 @@
 			const p = pantry.product(i.product_id ?? '');
 			if (!p || !i.qty || !i.store_id) return sum;
 			const day = i.checked_at.slice(0, 10);
-			const offer = pantry.prices.find((x) => x.product_id === p.id && x.store_id === i.store_id && x.is_offer && x.recorded_at.slice(0, 10) <= day && (!x.offer_until || x.offer_until >= day));
+			// Zonder begindatum geldt hij vanaf het invoeren.
+			const offer = bestOffer(pantry.prices.filter((x) => x.product_id === p.id && x.store_id === i.store_id && (x.offer_from || x.recorded_at.slice(0, 10) <= day)), day, packsFor(i.qty, p.pack));
 			const reg = offer ? pantry.regularOf(offer) : null;
 			return reg && offer && reg.price > offer.price ? sum + ((reg.price - offer.price) * i.qty) / p.pack : sum;
 		}, 0)

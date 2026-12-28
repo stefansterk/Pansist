@@ -3,6 +3,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { agoText, fmtEuro, fmtDate, addDaysISO, todayISO } from '#lib/format.js';
+	import { minPacks, offerTerms } from '#lib/offers.js';
 	import type { Price, Product } from '#lib/types.js';
 	import Choice from './Choice.svelte';
 
@@ -10,6 +11,8 @@
 
 	const list = $derived(pantry.pricesOf(product.id, false));
 	const bioList = $derived(pantry.pricesOf(product.id, true));
+	/** Prijzen die pas tellen als je er meer koopt, of die nog moeten beginnen. */
+	const later = $derived(pantry.offers.filter((o) => o.p.id === product.id && (o.coming || minPacks(o.pr) > 1)).map((o) => o.pr));
 	let organic = $state(false);
 	const prefs = [
 		{ id: 'auto', name: 'Zoals ingesteld' },
@@ -27,7 +30,7 @@
 	function extra(pr: Price, bio: boolean, cheap: boolean) {
 		const t: string[] = [];
 		const disc = pantry.store(pr.store_id)?.bio_discount ?? 0;
-		if (pr.is_offer) t.push(`aanbieding${pr.offer_until ? ` t/m ${fmtDate(pr.offer_until)}` : ''}`);
+		if (pr.is_offer) t.push(offerTerms(pr, todayISO()));
 		else if (bio && disc > 0) t.push(`met ${disc}% bio-korting`);
 		if (pr.seen) t.push(`${agoText(pr.seen.on)} gezien door ${pr.seen.households > 1 ? `${pr.seen.households} anderen` : 'een ander'}`);
 		if (!pr.seen && !pr.is_offer) {
@@ -70,12 +73,18 @@
 </script>
 
 <section class="stack prices">
-	{#if list.length || bioList.length}
+	{#if list.length || bioList.length || later.length}
 		<div class="rows">
 			{#each [...list.map((pr, i) => ({ pr, bio: false, cheap: i === 0 && list.length > 1 })), ...bioList.map((pr, i) => ({ pr, bio: true, cheap: i === 0 && bioList.length > 1 }))] as { pr, bio, cheap } (`${pr.id}${bio}`)}
 				<div class="row">
 					<span><span class="nm">{pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{#if bio}<span class="bio">bio</span>{/if}</span>{#if extra(pr, bio, cheap)}<span class="ex">{extra(pr, bio, cheap)}</span>{/if}</span>
 					<span class={['val', pr.seen && 'seen']}>{fmtEuro(pr.price)}</span>
+				</div>
+			{/each}
+			{#each later as pr (pr.id)}
+				<div class="row">
+					<span><span class="nm">{pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{#if pr.organic}<span class="bio">bio</span>{/if}</span><span class="ex">{offerTerms(pr, todayISO())}</span></span>
+					<span class="val seen">{fmtEuro(pr.price)}</span>
 				</div>
 			{/each}
 		</div>

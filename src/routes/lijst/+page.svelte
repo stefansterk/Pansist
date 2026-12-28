@@ -23,6 +23,7 @@
 	import { isConfigured } from '#lib/supabase.js';
 	import { CATEGORIES } from '#lib/types.js';
 	import { addDaysISO, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
+	import { offerTerms, packsFor } from '#lib/offers.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import { matching } from '#lib/matchOrder.js';
 	import Empty from '#lib/components/Empty.svelte';
@@ -127,14 +128,19 @@
 	}
 
 	// Kosten: per regel de prijs bij de winkel van die regel, anders de goedkoopste bekende
-	const costOf = (l: Line) => (l.product_id && l.qty ? pantry.costOf(l.product_id, l.qty, l.store_id, l.bio) : null);
+	/** Zoveel verpakkingen staan er in totaal op de lijst bij deze winkel; een prijs vanaf 2 stuks telt pas mee als het er genoeg zijn. */
+	const onList = (l: Line) => {
+		const p = l.product_id ? pantry.product(l.product_id) : undefined;
+		return p ? Math.max(1, packsFor(shopping.lines.reduce((s, x) => s + (x.product_id === l.product_id && x.store_id === l.store_id ? (x.qty ?? 0) : 0), 0), p.pack)) : 1;
+	};
+	const costOf = (l: Line) => (l.product_id && l.qty ? pantry.costOf(l.product_id, l.qty, l.store_id, l.bio, onList(l)) : null);
 	/** Geschat met een prijs die een ander huishouden zag. */
-	const guess = (l: Line) => !!l.product_id && !!pantry.pick(l.product_id, l.store_id, l.bio)?.seen;
+	const guess = (l: Line) => !!l.product_id && !!pantry.pick(l.product_id, l.store_id, l.bio, onList(l))?.seen;
 	const cheaperElsewhere = (l: Line) => {
 		if (!l.product_id || !l.qty) return null;
 		const bio = bioPrice(l);
-		const here = pantry.priceAt(l.product_id, l.store_id, bio);
-		const best = pantry.pricesOf(l.product_id, bio)[0];
+		const here = pantry.priceAt(l.product_id, l.store_id, bio, onList(l));
+		const best = pantry.pricesOf(l.product_id, bio, onList(l))[0];
 		if (!here || !best || best.store_id === l.store_id || best.price >= here.price - 0.05) return null;
 		const p = pantry.product(l.product_id)!;
 		return { seen: !!(best.seen || here.seen), store: pantry.store(best.store_id)?.name ?? 'elders', save: (here.price - best.price) * (l.qty / p.pack) };
@@ -146,9 +152,11 @@
 	};
 	const offerOf = (l: Line) => {
 		if (!l.product_id) return null;
-		const pr = pantry.priceAt(l.product_id, l.store_id, bioPrice(l));
+		const pr = pantry.priceAt(l.product_id, l.store_id, bioPrice(l), onList(l));
 		return pr?.is_offer ? pr : null;
 	};
+	/** Voordeliger als je er meer neemt dan nu op de lijst staat. */
+	const moreOf = (l: Line) => (l.product_id ? pantry.moreDeal(l.product_id, l.store_id, bioPrice(l), onList(l)) : null);
 	const visibleLines = $derived(groups.flatMap((g) => g.items));
 	const total = $derived(visibleLines.reduce((s, l) => s + (costOf(l) ?? 0), 0));
 	const priced = $derived(visibleLines.filter((l) => costOf(l) !== null).length);
@@ -539,11 +547,12 @@
 										<button onclick={() => run(l.key, () => shopping.accept(l.store_id, l.product_id))} disabled={busy === l.key} aria-label={l.state === 'weg' ? `${l.name} van de lijst halen` : `${l.name} verlagen`}>{l.state === 'weg' ? 'Verwijderen' : 'Verlagen'}</button>
 									</div>
 								{/if}
-								{#if offerOf(l) || dearer(l) || cheaperElsewhere(l) || isBio(l) || (!l.state && shopping.changeOf(l))}
+								{#if offerOf(l) || moreOf(l) || dearer(l) || cheaperElsewhere(l) || isBio(l) || (!l.state && shopping.changeOf(l))}
 									<span class="tags">
 										{#if !l.state && shopping.changeOf(l)}<span class="new">{shopping.changeOf(l) === 'nieuw' ? 'nieuw' : `${shopping.changeOf(l)} nodig`}</span>{/if}
 										{#if isBio(l)}<span class="bio">bio</span>{/if}
-										{#if offerOf(l)}<span class="offer">aanbieding{offerOf(l)!.offer_until ? ` t/m ${fmtDate(offerOf(l)!.offer_until!)}` : ''}</span>{/if}
+										{#if offerOf(l)}<span class="offer">{offerTerms(offerOf(l)!, todayISO())}</span>{/if}
+										{#if moreOf(l)}<span class="offer">{fmtEuro(moreOf(l)!.price)} per stuk: {offerTerms(moreOf(l)!, todayISO())}</span>{/if}
 										{#if dearer(l)}<span class="late">duurder, was {fmtEuro(dearer(l)!.from)}</span>{/if}
 										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}{cheaperElsewhere(l)!.seen ? ', volgens anderen' : ''}</span>{/if}
 									</span>

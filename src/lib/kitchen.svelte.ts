@@ -516,7 +516,8 @@ class Kitchen {
 			// Wat er echt gekocht wordt: het product zelf of de bio-variant, met de hoeveelheid in die eenheid.
 			const alt = p && b && b.id !== p.id && pantry.pick(b.id, undefined, bio) ? { id: b.id, qty: convert(n.qty, p, b) ?? 0, pack: b.pack } : null;
 			const buy = alt ?? { id: n.product_id, qty: n.qty, pack: p?.pack ?? 1 };
-			const c = pantry.costOf(buy.id, buy.qty, undefined, bio);
+			// Een prijs vanaf 2 stuks telt hier niet mee: of je er genoeg koopt, weten we pas op de lijst.
+			const c = pantry.costOf(buy.id, buy.qty, undefined, bio, 1);
 			if (c !== null) { cost += c; known++; }
 			const pr = pantry.pick(buy.id, undefined, bio);
 			const reg = pr?.is_offer ? pantry.regularOf(pr) : null;

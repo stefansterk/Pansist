@@ -3,6 +3,7 @@
 	import { shopping, type ShoppingItem } from '#lib/shopping.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
+	import { offerTerms, packsFor } from '#lib/offers.js';
 	import { addDaysISO, agoText, fmtEuro, fmtPack, todayISO } from '#lib/format.js';
 
 	/** Wat kost het? Na het afvinken (item), of los voor een product op de lijst. */
@@ -12,7 +13,8 @@
 	const p = pantry.product(item?.product_id ?? product ?? '');
 	// svelte-ignore state_referenced_locally
 	const sid = item?.store_id ?? storeId ?? p?.store_id ?? null;
-	const known = p ? pantry.priceAt(p.id, sid) : null;
+	// svelte-ignore state_referenced_locally
+	const known = p ? pantry.priceAt(p.id, sid, undefined, item?.qty ? packsFor(item.qty, p.pack) : 1) : null;
 	/** Van een ander huishouden: alleen als hulp, want jij ziet wat het nu echt kost. */
 	const seen = known?.seen ? known : null;
 	const last = seen ? null : known;
@@ -38,8 +40,8 @@
 		busy = true;
 		error = '';
 		try {
-			if (item) await shopping.paid(item, n, offer, offer ? until : null, bio);
-			else if (p) await pantry.addPrice(p.id, sid, n, offer, offer ? until : null, bio);
+			if (item) await shopping.paid(item, n, offer, offer ? until : null, bio, last);
+			else if (p) await pantry.addPrice(p.id, sid, n, offer, offer ? until : null, bio, last);
 			const news = p && !offer && (!last || last.is_offer || Math.abs(n - pantry.shelfPrice(last)) > 0.005) ? pantry.changeText(p.id, sid, bio) : '';
 			if (news) toast.show(`${p!.name}: ${news}`, 'ok', 6000);
 			onDone();
@@ -58,6 +60,7 @@
 		<input class="input" inputmode="decimal" placeholder="€ 0,00" bind:value={price} aria-label={`Prijs ${fmtPack(p)}`} autofocus onfocus={(e) => e.currentTarget.select()} />
 		{#if seen}<button type="button" class="seen" onclick={same}><span>Een ander zag {agoText(seen.seen!.on)} {seen.is_offer ? 'een aanbieding voor' : ''} {fmtEuro(pantry.shelfPrice(seen))}</span><b>Klopt</b></button>{/if}
 		<label class="chk"><input type="checkbox" bind:checked={offer} /> Aanbieding</label>
+		{#if offer && last?.is_offer && (last.offer_text || last.offer_card)}<p class="note" style="margin: 0">{offerTerms(last, todayISO())}</p>{/if}
 		{#if offer}<label class="chk">Geldig t/m <input class="input" type="date" bind:value={until} style="max-width: 180px" /></label>{/if}
 		{#if elsewhere}<p class="note" style="margin: 0">Goedkoper bij {pantry.store(elsewhere.store_id)?.name ?? 'een andere winkel'}: {fmtEuro(elsewhere.price)}{elsewhere.seen ? `, ${agoText(elsewhere.seen.on)} gezien door een ander` : ''}</p>{/if}
 		{#if error}<div class="error" role="alert">{error}</div>{/if}

@@ -1,19 +1,23 @@
 import { supabase } from './supabase';
 import { friendlyError } from './auth.svelte';
-import { fmtDate } from './format';
+import { fmtDate, fmtEuro, todayISO } from './format';
+import { offerTerms } from './offers';
 import { fmtIngredientQty } from './ingredients';
 import { kitchen } from './kitchen.svelte';
+import { pantry } from './pantry.svelte';
 import { shopping } from './shopping.svelte';
 import { MEAL_TYPES } from './types';
 
 type Ing = { naam: string; hoeveelheid: number | null; eenheid: string | null; keuzegroep: string | null };
 type RecipeState = { naam: string; soort: string; personen: number; minuten: number | null; stappen: string | null; bron: string | null; ingredienten: Ing[] };
 type PlanState = { date: string; meal: string; kind: string; gerecht: string | null; note: string | null };
+type OfferState = { winkel: string | null; prijs: number; van: string | null; tot: string | null; actie: string | null; minimum: number; klantenkaart: boolean };
+const termsOf = (o: OfferState) => offerTerms({ is_offer: true, price: 0, offer_from: o.van, offer_until: o.tot, offer_text: o.actie, offer_min_qty: o.minimum, offer_card: o.klantenkaart }, todayISO());
 export type AiChange = {
 	id: string;
 	member_id: string | null;
 	app: string;
-	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen';
+	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen' | 'aanbiedingen_toevoegen' | 'aanbieding_verwijderen';
 	title: string;
 	before: unknown;
 	after: unknown;
@@ -24,7 +28,7 @@ export type AiChange = {
 /** Wat je AI achter elkaar deed, bijvoorbeeld een hele week plannen. */
 export type AiSession = { id: string; member_id: string | null; app: string; at: string; items: AiChange[] };
 
-const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet' };
+const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet', aanbiedingen_toevoegen: 'Aanbieding toegevoegd', aanbieding_verwijderen: 'Aanbieding verwijderd' };
 const KIND: Record<string, string> = { restjes: 'Restjes', uit: 'Uit eten', geen: 'Niet koken' };
 const meal = (id: string) => MEAL_TYPES.find((t) => t.id === id)?.name ?? id;
 const ingText = (i: Ing) => [i.naam, fmtIngredientQty(i.hoeveelheid, i.eenheid)].filter(Boolean).join(' ');
@@ -83,6 +87,17 @@ export function describe(c: AiChange): { what: string; title: string; lines: str
 		const q = fmtIngredientQty(b.hoeveelheid, b.eenheid);
 		return { ...base, lines: q ? [q] : [] };
 	}
+	if (c.tool === 'aanbiedingen_toevoegen' || c.tool === 'aanbieding_verwijderen') {
+		const a = c.before as OfferState | null;
+		const b = c.after as OfferState | null;
+		const o = (b ?? a)!;
+		const lines = [`${o.winkel ?? 'Zonder winkel'}, ${fmtEuro(Number(o.prijs))}`, termsOf(o)];
+		if (a && b) {
+			if (Number(a.prijs) !== Number(b.prijs)) lines.push(`Eerst ${fmtEuro(Number(a.prijs))}`);
+			if (termsOf(a) !== termsOf(b)) lines.push(`Eerst: ${termsOf(a)}`);
+		}
+		return { ...base, what: a && b ? 'Aanbieding gewijzigd' : base.what, lines };
+	}
 	return base;
 }
 
@@ -136,7 +151,7 @@ class AiChanges {
 			}
 		}
 		this.failed = failed;
-		await Promise.all([this.load(), ...(done ? [kitchen.load(true), shopping.load(true)] : [])]);
+		await Promise.all([this.load(), ...(done ? [kitchen.load(true), shopping.load(true), pantry.load(true)] : [])]);
 		return done;
 	}
 }

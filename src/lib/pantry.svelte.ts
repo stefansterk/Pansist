@@ -1,6 +1,7 @@
 import { lookupFacts, lookupNutriScores } from './off';
 import { allocate, convert, whyNot } from './substitutes';
 import { setName } from './sets';
+import { bestOffer, minPacks, packsFor } from './offers';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { auth } from './auth.svelte';
@@ -406,13 +407,13 @@ class Pantry {
 	 * Laatst bekende prijs per verpakking bij een winkel (aanbieding alleen zolang die geldt).
 	 * bio: true = de biologische prijs, met de bio-korting van de winkel (niet op aanbiedingen);
 	 * zonder bio = wat het huishouden voor dit product zou kopen (bio als dat gewenst en bekend is).
+	 * packs = zoveel verpakkingen koop je; "vanaf 2 stuks" telt alleen mee als dat er genoeg zijn.
 	 */
-	priceAt(pid: string, storeId: string | null, bio?: boolean): Price | null {
-		if (bio === undefined) return (this.wantsBio(pid) ? this.priceAt(pid, storeId, true) : null) ?? this.priceAt(pid, storeId, false);
-		const today = todayISO();
+	priceAt(pid: string, storeId: string | null, bio?: boolean, packs = 1): Price | null {
+		if (bio === undefined) return (this.wantsBio(pid) ? this.priceAt(pid, storeId, true, packs) : null) ?? this.priceAt(pid, storeId, false, packs);
 		// Eigen prijzen staan vooraan en gaan dus voor.
 		const list = [...this.ownOf(pid), ...this.sharedOf(pid)].filter((x) => x.store_id === storeId && !!x.organic === bio);
-		const offer = list.find((x) => x.is_offer && (!x.offer_until || x.offer_until >= today));
+		const offer = bestOffer(list, todayISO(), packs);
 		let regular = list.find((x) => !x.is_offer) ?? null;
 		const disc = this.discountAt(pid, storeId, bio);
 		if (regular && disc > 0) regular = { ...regular, price: Math.round(regular.price * (100 - disc)) / 100 };
@@ -452,50 +453,64 @@ class Pantry {
 		return c ? `${fmtEuro(Math.abs(c.diff))} ${c.diff > 0 ? 'duurder' : 'goedkoper'} dan ${dayText(c.was)}` : '';
 	}
 	/** Per winkel de geldende prijs, goedkoopste eerst. */
-	pricesOf(pid: string, bio?: boolean): Price[] {
+	pricesOf(pid: string, bio?: boolean, packs = 1): Price[] {
 		if (bio === undefined && this.wantsBio(pid) && this.hasBioPrice(pid)) bio = true;
 		const stores = [...new Set([...this.ownOf(pid), ...this.sharedOf(pid)].map((x) => x.store_id))];
-		return stores.map((s) => this.priceAt(pid, s, bio)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
+		return stores.map((s) => this.priceAt(pid, s, bio, packs)).filter((x): x is Price => !!x).sort((a, b) => a.price - b.price);
 	}
 	/** De prijs bij precies deze winkel: bio als dat gewenst en daar bekend is, anders de gewone. */
-	private priceIn(pid: string, storeId: string | null, want?: boolean | null): Price | null {
-		return (this.wantsBio(pid, want) ? this.priceAt(pid, storeId, true) : null) ?? this.priceAt(pid, storeId, false);
+	private priceIn(pid: string, storeId: string | null, want?: boolean | null, packs = 1): Price | null {
+		return (this.wantsBio(pid, want) ? this.priceAt(pid, storeId, true, packs) : null) ?? this.priceAt(pid, storeId, false, packs);
 	}
 	/** Kosten bij precies deze winkel, of null als we de prijs daar niet kennen. */
 	costIn(pid: string, qty: number, storeId: string, want?: boolean | null): number | null {
 		const p = this.product(pid);
-		const pr = p && this.priceIn(pid, storeId, want);
+		const pr = p && this.priceIn(pid, storeId, want, packsFor(qty, p.pack));
 		return pr ? (qty / p.pack) * pr.price : null;
 	}
 	/** Prijs die telt: bij de opgegeven winkel, anders de vaste winkel, anders de goedkoopste. want = bio voor dit gerecht. */
-	pick(pid: string, storeId?: string | null, want?: boolean | null): Price | null {
+	pick(pid: string, storeId?: string | null, want?: boolean | null, packs = 1): Price | null {
 		const p = this.product(pid);
 		if (!p) return null;
 		const bio = this.wantsBio(pid, want);
-		const at = (s: string | null) => this.priceIn(pid, s, want);
-		return (storeId !== undefined ? at(storeId) : null) ?? at(p.store_id) ?? this.pricesOf(pid, bio && this.hasBioPrice(pid))[0] ?? null;
+		const at = (s: string | null) => this.priceIn(pid, s, want, packs);
+		return (storeId !== undefined ? at(storeId) : null) ?? at(p.store_id) ?? this.pricesOf(pid, bio && this.hasBioPrice(pid), packs)[0] ?? null;
 	}
 	/** Gewone prijs zonder aanbieding bij dezelfde winkel. */
 	regularOf(pr: Price): Price | null {
 		return [...this.ownOf(pr.product_id), ...this.sharedOf(pr.product_id)].find((x) => x.store_id === pr.store_id && !!x.organic === !!pr.organic && !x.is_offer) ?? null;
 	}
-	/** Lopende aanbiedingen, per product en winkel de laatste. */
-	get offers(): { pr: Price; p: Product; regular: Price | null }[] {
+	/** Loopt hier een aanbieding waarvoor je er meer moet kopen dan dit? */
+	moreDeal(pid: string, storeId: string | null, bio: boolean, packs = 1): Price | null {
+		const now = this.priceAt(pid, storeId, bio, packs);
+		const more = this.priceAt(pid, storeId, bio, 99);
+		return more?.is_offer && minPacks(more) > packs && (!now || more.price < now.price) ? more : null;
+	}
+	/** Lopende en komende aanbiedingen, per product, winkel en voorwaarde de laatste. */
+	get offers(): { pr: Price; p: Product; regular: Price | null; coming: boolean }[] {
 		const today = todayISO();
 		const seen = new Set<string>();
-		const out: { pr: Price; p: Product; regular: Price | null }[] = [];
+		const out: { pr: Price; p: Product; regular: Price | null; coming: boolean }[] = [];
 		for (const pr of [...this.prices, ...this.products.flatMap((p) => this.sharedOf(p.id))]) {
-			const k = `${pr.product_id}|${pr.store_id}|${!!pr.organic}`;
+			const coming = !!pr.offer_from && pr.offer_from > today;
+			const k = `${pr.product_id}|${pr.store_id}|${!!pr.organic}|${minPacks(pr)}|${coming ? pr.offer_from : ''}`;
 			const p = this.product(pr.product_id);
 			if (!pr.is_offer || !p || seen.has(k) || (pr.offer_until && pr.offer_until < today)) continue;
 			seen.add(k);
-			out.push({ pr, p, regular: this.regularOf(pr) });
+			out.push({ pr, p, regular: this.regularOf(pr), coming });
 		}
 		return out.sort((a, b) => (a.pr.offer_until ?? '9999').localeCompare(b.pr.offer_until ?? '9999') || a.p.name.localeCompare(b.p.name, 'nl'));
 	}
-	/** Aanbieding stopt: vanaf nu geldt de gewone prijs weer. */
+	/** Aanbieding stopt: vanaf nu geldt de gewone prijs weer. Wat nog moest beginnen, gaat helemaal weg. */
 	async endOffer(id: string) {
 		this.hh();
+		const from = this.prices.find((x) => x.id === id)?.offer_from;
+		if (from && from > todayISO()) {
+			const { error } = await supabase!.from('product_prices').delete().eq('id', id);
+			if (error) throw error;
+			this.prices = this.prices.filter((x) => x.id !== id);
+			return;
+		}
 		const offer_until = addDaysISO(todayISO(), -1);
 		const { error } = await supabase!.from('product_prices').update({ offer_until }).eq('id', id);
 		if (error) throw error;
@@ -503,10 +518,10 @@ class Pantry {
 	}
 
 	/** Prijs voor een hoeveelheid (in de eenheid van het product), bij de vaste winkel of anders de goedkoopste. */
-	costOf(pid: string, qty: number, storeId?: string | null, want?: boolean | null): number | null {
+	costOf(pid: string, qty: number, storeId?: string | null, want?: boolean | null, packs?: number): number | null {
 		const p = this.product(pid);
 		if (!p) return null;
-		const pr = this.pick(pid, storeId, want);
+		const pr = this.pick(pid, storeId, want, packs ?? packsFor(qty, p.pack));
 		return pr ? (qty / p.pack) * pr.price : null;
 	}
 
@@ -523,11 +538,15 @@ class Pantry {
 		return this.prices.some((x) => x.product_id === pid && x.organic) || this.sharedOf(pid).some((x) => x.organic);
 	}
 
-	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null, organic = false) {
+	/** like = de aanbieding waar dit bij hoort: bij dezelfde prijs is er niets nieuws, bij een andere blijven de voorwaarden staan. */
+	async addPrice(pid: string, storeId: string | null, price: number, isOffer = false, offerUntil: string | null = null, organic = false, like: Price | null = null) {
 		const household_id = this.hh();
+		const same = isOffer && like?.is_offer && !like.seen && like.offer_until === offerUntil ? like : null;
+		if (same && Math.abs(same.price - price) < 0.005) return;
+		const terms = same ? { offer_from: same.offer_from ?? null, offer_text: same.offer_text ?? null, offer_min_qty: minPacks(same), offer_card: !!same.offer_card } : {};
 		const { data, error } = await supabase!
 			.from('product_prices')
-			.insert({ household_id, product_id: pid, store_id: storeId, price, is_offer: isOffer, offer_until: isOffer ? offerUntil : null, organic, recorded_by: auth.session?.user.id })
+			.insert({ household_id, product_id: pid, store_id: storeId, price, is_offer: isOffer, offer_until: isOffer ? offerUntil : null, ...terms, organic, recorded_by: auth.session?.user.id })
 			.select()
 			.single();
 		if (error) throw error;

@@ -230,6 +230,14 @@ export type Price = {
 	price: number;
 	is_offer: boolean;
 	offer_until: string | null;
+	/** Eerste dag; leeg = vanaf het invoeren. */
+	offer_from?: string | null;
+	/** Zoals in de folder, bijvoorbeeld 1+1 gratis. */
+	offer_text?: string | null;
+	/** Zoveel verpakkingen moet je kopen voor deze prijs. */
+	offer_min_qty?: number;
+	/** Alleen met klantenkaart of app van de winkel. */
+	offer_card?: boolean;
 	organic?: boolean;
 	recorded_at: string;
 	/** Gezien door andere huishoudens die prijzen delen; niet zelf ingevuld. */

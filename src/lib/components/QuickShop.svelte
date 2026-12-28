@@ -5,6 +5,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { convert } from '#lib/substitutes.js';
 	import { fmtEuro, fmtQty, todayISO } from '#lib/format.js';
+	import { packsFor } from '#lib/offers.js';
 	import StoreDot from './StoreDot.svelte';
 
 	/** Snel even halen: alleen wat voor één dag ontbreekt, bij één winkel. */
@@ -32,8 +33,9 @@
 	function priceAt(r: Row, sid: string): { v: number; known: boolean; offer: boolean } | null {
 		const p = pantry.product(r.id);
 		if (!p) return null;
-		const here = pantry.priceAt(r.id, sid);
-		const pr = here ?? pantry.pricesOf(r.id)[0] ?? null;
+		const n = packsFor(r.qty, p.pack);
+		const here = pantry.priceAt(r.id, sid, undefined, n);
+		const pr = here ?? pantry.pricesOf(r.id, undefined, n)[0] ?? null;
 		return pr ? { v: (pr.price * r.qty) / p.pack, known: !!here && !here.seen, offer: !!here?.is_offer } : null;
 	}
 	const totals = $derived(stores.map((s) => { const ps = all.map((r) => priceAt(r, s.id)); return { s, sum: ps.reduce((a, x) => a + (x?.v ?? 0), 0), sure: ps.length > 0 && ps.every((x) => x?.known) }; }));

@@ -36,7 +36,7 @@
 	const contains = $derived(kitchen.allergensOf(recipeId));
 	const factor = $derived(persons / (r?.servings || 1));
 	const cost = $derived(kitchen.costPerPortion(recipeId));
-	const offerOf = (pid: string | null) => { const pr = pid ? pantry.pick(pid) : null; return pr?.is_offer ? (pantry.store(pr.store_id)?.name ?? 'winkel') : null; };
+	const offerOf = (pid: string | null) => { const pr = pid ? pantry.pick(pid) : null; return pr?.is_offer ? [pantry.store(pr.store_id)?.name ?? 'winkel', pr.offer_card ? 'met klantenkaart' : ''].filter(Boolean).join(', ') : null; };
 	async function rate(n: number, member?: string) {
 		try {
 			await kitchen.setRating(r!, n, member);

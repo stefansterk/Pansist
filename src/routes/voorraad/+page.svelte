@@ -18,6 +18,7 @@
 	import { sorter } from '#lib/sorter.svelte.js';
 	import MergeCheck, { mergesToCheck } from '#lib/components/MergeCheck.svelte';
 	import KindCheck, { kindsToCheck } from '#lib/components/KindCheck.svelte';
+	import LeftoverForm from '#lib/components/LeftoverForm.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
 	import ProductDetail, { backOf, type View } from '#lib/components/ProductDetail.svelte';
 
@@ -42,6 +43,12 @@
 	let q = $state('');
 	let filter = $state<'alles' | 'standaard' | 'bijna' | 'datum' | 'inhuis'>('alles');
 	let addOpen = $state(false);
+	/** Wat voeg je toe: een product, of restjes. */
+	let addKind = $state<'product' | 'restjes'>('product');
+	const openAdd = (k: typeof addKind = 'product') => { addKind = k; addOpen = true; };
+	let restOpen = $state(false);
+	let restId = $state('');
+	const rest = $derived(kitchen.leftovers.find((l) => l.id === restId));
 	let detailOpen = $state(false);
 	let checkOpen = $state(false);
 	let kindOpen = $state(false);
@@ -190,7 +197,7 @@
 		<div class="card empty stack">
 			<h2>Begin met je voorraad</h2>
 			<p class="sub" style="margin: 0">Zoek een product, scan de barcode of vul het zelf in. Begin met wat je altijd in huis wilt hebben, zoals melk, brood en eieren.</p>
-			<button class="btn primary" onclick={() => (addOpen = true)}>Eerste product toevoegen</button>
+			<button class="btn primary" onclick={() => openAdd()}>Eerste product toevoegen</button>
 		</div>
 	{:else}
 		{#if expired.length || soonList.length}
@@ -211,11 +218,11 @@
 			<a class="card almiss" href={`${resolve('/meer/planning')}#allergie`}><span>Van <strong>{pantry.allergensMissing.length} {pantry.allergensMissing.length === 1 ? 'product' : 'producten'}</strong> zijn de allergenen niet ingevuld. Daarvoor kan Pansist niet waarschuwen.</span><span aria-hidden="true">›</span></a>
 		{/if}
 		{#if kitchen.leftovers.length}
-			<h2 class="group">Restjes</h2>
+			<div class="ghead"><h2 class="group">Restjes</h2>{#if auth.canEdit}<button class="btn link" onclick={() => openAdd('restjes')}>Toevoegen</button>{/if}</div>
 			<ul class="card list rest">
 				{#each kitchen.leftovers as l (l.id)}
 					<li>
-						<div class="main static"><span class="name">{l.name}</span><span class="meta">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · {l.location} · t/m {fmtDate(l.until)}</span></div>
+						<button class="main" onclick={() => { restId = l.id; restOpen = true; }} disabled={!auth.canEdit}><span class="name">{l.name}</span><span class="meta">{l.portions} {l.portions === 1 ? 'portie' : 'porties'} · {l.location} · t/m {fmtDate(l.until)}</span></button>
 						<div class="quick wide">
 							{#if l.location === 'koelkast'}<button onclick={() => kitchen.moveLeftover(l, 'vriezer')}>Naar vriezer</button>{:else}<button onclick={() => kitchen.moveLeftover(l, 'koelkast')}>Ontdooien</button>{/if}
 							<button onclick={() => bulk(() => kitchen.tossLeftover(l), [l.id], 'Weggegooid')}>Weg</button>
@@ -276,7 +283,7 @@
 			<p class="sub" style="text-align: center">{filter === 'standaard' && !counts.standaard ? 'Nog geen vaste producten. Open een product, tik op "Altijd in huis" en kies hoeveel je minimaal wilt hebben.' : 'Niets gevonden.'}</p>
 		{/each}
 	{/if}
-	{#if auth.member}<AddButton label="Product toevoegen" onclick={() => (addOpen = true)} />{/if}
+	{#if auth.member}<AddButton label="Product toevoegen, of restjes" onclick={() => openAdd()} />{/if}
 	<span class="sr-only" role="status">{sorter.said}</span>
 </main>
 
@@ -284,8 +291,21 @@
 
 <Sheet bind:open={kindOpen} title="Andere soort?"><KindCheck onClose={() => (kindOpen = false)} /></Sheet>
 
-<Sheet bind:open={addOpen} title="Product toevoegen">
-	<AddProduct onOpen={(p) => open(p)} onDone={(p) => open(p)} />
+<Sheet bind:open={addOpen} title={addKind === 'restjes' ? 'Restjes toevoegen' : 'Product toevoegen'}>
+	{#if auth.canEdit}
+		<div class="kind" role="radiogroup" aria-label="Wat voeg je toe?">
+			{#each [['product', 'Product'], ['restjes', 'Restjes']] as const as [k, label] (k)}<button role="radio" aria-checked={addKind === k} class={{ on: addKind === k }} onclick={() => (addKind = k)}>{label}</button>{/each}
+		</div>
+	{/if}
+	{#if addKind === 'restjes'}
+		<LeftoverForm onSaved={(l) => { addOpen = false; toast.show(`${l.name} staat bij Restjes`); }} />
+	{:else}
+		<AddProduct onOpen={(p) => open(p)} onDone={(p) => open(p)} />
+	{/if}
+</Sheet>
+
+<Sheet bind:open={restOpen} title="Restjes aanpassen">
+	{#if rest}{#key rest.id}<LeftoverForm existing={rest} onSaved={() => { restOpen = false; toast.show('Opgeslagen'); }} onCancel={() => (restOpen = false)} />{/key}{/if}
 </Sheet>
 
 <Sheet bind:open={checkOpen} title="Voorraad nalopen">
@@ -307,6 +327,12 @@
 	.chips button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
+	.kind { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+	.kind button { min-height: 42px; border: none; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+	.kind button.on { background: var(--green); color: #fff; font-weight: 600; }
+	@media (prefers-color-scheme: dark) { .kind button.on { color: #0d1f16; } }
+	.ghead { display: flex; justify-content: space-between; align-items: center; }
+	.ghead .group { margin: 0; }
 	.group { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 6px 0 8px; }
 	.list { list-style: none; margin: 0; padding: 0 0 0 14px; }
 	.list li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); min-height: 58px; }

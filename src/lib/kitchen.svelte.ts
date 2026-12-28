@@ -1028,12 +1028,20 @@ class Kitchen {
 		return this.leftovers.filter((l) => (!onDate || l.until >= onDate) && !this.plans.some((p) => p.leftover_id === l.id && !p.cooked_at));
 	}
 
-	async addLeftover(name: string, recipe_id: string | null, portions: number, location: Leftover['location'] = 'koelkast') {
+	async addLeftover(name: string, recipe_id: string | null, portions: number, location: Leftover['location'] = 'koelkast', until = addDaysISO(todayISO(), location === 'vriezer' ? 90 : this.prefs.fridge_days)): Promise<Leftover> {
 		const household_id = this.hh();
-		const until = addDaysISO(todayISO(), location === 'vriezer' ? 90 : this.prefs.fridge_days);
 		const { data, error } = await supabase!.from('leftovers').insert({ household_id, recipe_id, name: name.slice(0, 100), portions, location, until }).select().single();
 		if (error) throw error;
-		if (!this.leftovers.some((x) => x.id === data.id)) this.leftovers = [...this.leftovers, data as Leftover];
+		if (!this.leftovers.some((x) => x.id === data.id)) this.leftovers = [...this.leftovers, data as Leftover].sort((a, b) => a.until.localeCompare(b.until));
+		return data as Leftover;
+	}
+
+	async updateLeftover(id: string, fields: Pick<Leftover, 'name' | 'recipe_id' | 'portions' | 'location' | 'until'>): Promise<Leftover> {
+		this.hh();
+		const { error } = await supabase!.from('leftovers').update(fields).eq('id', id);
+		if (error) throw error;
+		this.leftovers = this.leftovers.map((x) => (x.id === id ? { ...x, ...fields } : x)).sort((a, b) => a.until.localeCompare(b.until));
+		return this.leftovers.find((x) => x.id === id)!;
 	}
 
 	async moveLeftover(l: Leftover, location: Leftover['location']) {

@@ -13,6 +13,7 @@
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
+	import LeftoverForm from './LeftoverForm.svelte';
 	import { addDaysISO, fmtDate, fmtEuro, inText, nameNextTo, fmtAmount, todayISO } from '#lib/format.js';
 	import { COURSES, isCourse, type Choices, type Diet, type Meal, type MealKind, type MealPlan, type Recipe } from '#lib/types.js';
 
@@ -49,6 +50,9 @@
 	let times = $state(existing?.servings ? Math.max(1, Math.round(existing.servings / (kitchen.recipe(existing.recipe_id)?.servings || 1))) : 1);
 	// svelte-ignore state_referenced_locally
 	let leftoverId = $state<string | null>(existing?.leftover_id ?? null);
+	let addingRest = $state(false);
+	/** Wat er al getypt is bij nieuwe restjes, maar nog niet toegevoegd. */
+	let restName = $state('');
 	let leftPortions = $state(0);
 	let leftIn = $state<'koelkast' | 'vriezer'>('koelkast');
 	const freeLeftovers = $derived(kitchen.freeLeftovers(date).concat(kitchen.leftovers.filter((l) => l.id === existing?.leftover_id)));
@@ -235,9 +239,13 @@
 	async function save() {
 		error = '';
 		if (kind === 'recept' && !recipeId) return (error = dinner ? 'Kies een gerecht, of kies Restjes, Uit eten of Geen.' : 'Kies een gerecht.');
+		if (kind === 'restjes' && restName.trim()) return (error = `Tik eerst op Toevoegen bij ${restName.trim()}.`);
+		const r = row();
+		// De naam van de restjes staat als notitie bij de dag; een eigen notitie blijft staan.
+		if (!r.note || kitchen.leftovers.some((l) => l.name === r.note)) r.note = kind === 'restjes' ? (kitchen.leftovers.find((l) => l.id === leftoverId)?.name ?? null) : existing?.kind === 'restjes' ? null : r.note;
 		busy = true;
 		try {
-			await kitchen.savePlan(row());
+			await kitchen.savePlan(r);
 			onDone();
 		} catch (e) {
 			error = friendlyError(e);
@@ -451,8 +459,13 @@
 						{/each}
 					</div>
 				</fieldset>
-			{:else}
-				<p class="sub" style="margin: 0">Geen bewaarde restjes.</p>
+			{/if}
+			{#if auth.canEdit}
+				{#if addingRest || !freeLeftovers.length}
+					<div class="card newrest"><LeftoverForm bind:name={restName} onSaved={(l) => { leftoverId = l.id; addingRest = false; restName = ''; }} onCancel={freeLeftovers.length ? () => { addingRest = false; restName = ''; } : undefined} /></div>
+				{:else}
+					<button class="btn" onclick={() => (addingRest = true)}>Andere restjes toevoegen</button>
+				{/if}
 			{/if}
 		{/if}
 
@@ -554,6 +567,7 @@
 	.pick button { width: 100%; text-align: left; border: none; background: none; color: var(--ink); display: flex; flex-direction: column; gap: 2px; padding: 4px 0; cursor: pointer; }
 	.name { font-weight: 600; }
 	.leftover { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+	.newrest { padding: 14px; }
 	.lstep { display: grid; grid-template-columns: 44px 78px 44px; align-items: center; gap: 4px; flex-shrink: 0; }
 	.lstep output { text-align: center; font-weight: 600; font-size: 14px; }
 	.sugtitle { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }

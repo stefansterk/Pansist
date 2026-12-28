@@ -165,7 +165,7 @@
 			<span class="meta">
 				<span class={['qty', st]}>{fmtStock(p, stock)}</span>
 				{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
-				{#if pantry.isBio(p)}<span class="badge bio">bio</span>{/if}
+				{#if pantry.isBio(p)}<span class="badge bio">BIO</span>{/if}
 				{#if filter === 'standaard'}<span>minimaal {fmtQty(p.unit, p.min_qty)}</span>{/if}
 				{#if alt}<span>wel {alt}</span>{/if}
 				{#if p.use_up && stock > 0}<span class="badge bijna">moet op</span>{/if}

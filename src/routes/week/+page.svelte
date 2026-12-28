@@ -146,7 +146,7 @@
 		const b = p.cooked_at || p.skipped || p.date < todayISO() ? null : bioCalc(p);
 		if (!b) return null;
 		const sum = fmtEuro(Math.abs(b.diff));
-		return { on: b.on, text: b.on ? '✓ Bio' : `Bio ${b.diff > 0 ? '+' : '−'}${sum.replace(/\s/g, '')}`, label: b.on ? 'Nu biologisch. Tik voor zonder biologisch' : `Biologisch kopen, ${b.diff > 0 ? 'kost' : 'scheelt'} ${sum}${b.diff > 0 ? ' meer' : ''}` };
+		return { on: b.on, text: b.on ? '✓ BIO' : `BIO ${b.diff > 0 ? '+' : '−'}${sum.replace(/\s/g, '')}`, label: b.on ? 'Nu biologisch. Tik voor zonder biologisch' : `Biologisch kopen, ${b.diff > 0 ? 'kost' : 'scheelt'} ${sum}${b.diff > 0 ? ' meer' : ''}` };
 	};
 	const toggleBio = (p: MealPlan, on: boolean) => act(`b-${p.date}`, () => kitchen.savePlan({ ...p, bio: !on }), on ? 'Zonder biologisch' : 'Biologisch voor dit gerecht');
 	const soonDay = (d: string) => d >= todayISO() && d <= addDaysISO(todayISO(), 1);

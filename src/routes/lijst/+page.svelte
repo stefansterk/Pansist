@@ -23,7 +23,7 @@
 	import { isConfigured } from '#lib/supabase.js';
 	import { CATEGORIES } from '#lib/types.js';
 	import { addDaysISO, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
-	import { offerTerms, packsFor } from '#lib/offers.js';
+	import { minPacks, offerTerms, packsFor } from '#lib/offers.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import { matching } from '#lib/matchOrder.js';
 	import Empty from '#lib/components/Empty.svelte';
@@ -375,6 +375,44 @@
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;
 		return !!p && !l.manual && (!!p.bio_of || !!pantry.bioVariant(p) || pantry.hasBioPrice(p.id));
 	};
+	// ---------- één regel onder de naam; alles voluit staat onder ⋯ ----------
+	const overText = (l: Line) => { const p = l.product_id ? pantry.product(l.product_id) : undefined; return p && l.over && l.over > 1e-6 ? `${fmtQty(p.unit, l.over)} blijft over` : ''; };
+	const storeName = (l: Line) => pantry.store(l.store_id)?.name ?? '';
+	/** Korte labels, het belangrijkste eerst: wat niet past, valt weg. */
+	function tagsOf(l: Line): { kind: string; text: string }[] {
+		const out: { kind: string; text: string }[] = [];
+		const add = (kind: string, text: string | null | undefined | false) => { if (text) out.push({ kind, text }); };
+		const change = !l.state && shopping.changeOf(l);
+		const offer = offerOf(l);
+		const more = moreOf(l);
+		const cheap = cheaperElsewhere(l);
+		add('late', deliveryOf(l) && tooLate(l) && 'zelf halen');
+		add('new', change && (change === 'nieuw' ? 'nieuw' : `${change} nodig`));
+		add('bio', isBio(l) && 'BIO');
+		add('offer', offer && (offer.offer_text && offer.offer_text.length <= 16 ? offer.offer_text : 'actie'));
+		add('offer', more && `vanaf ${minPacks(more)}: ${fmtEuro(more.price)}`);
+		add('late', dearer(l) && 'duurder');
+		add('via', store === 'alle' && deliveryOf(l) && !tooLate(l) && `via ${storeName(l)}`);
+		add('cheaper', cheap && `${cheap.store} −${fmtEuro(cheap.save)}`);
+		return out;
+	}
+	const restOf = (l: Line) => [store === 'alle' && !(deliveryOf(l) && !tooLate(l)) ? storeName(l) : '', ...l.reasons, overText(l)].filter(Boolean).join(' · ');
+	function detailsOf(l: Line): string[] {
+		const offer = offerOf(l);
+		const more = moreOf(l);
+		const cheap = cheaperElsewhere(l);
+		const late = deliveryOf(l) && tooLate(l);
+		return [
+			l.name.length > 22 ? l.name : '',
+			l.reasons.length ? `Waarom op de lijst: ${l.reasons.join(' · ')}` : '',
+			overText(l),
+			late ? 'Nodig vóór de bezorging. Afvinken is zelf halen.' : deliveryOf(l) ? `Via ${storeName(l)}, bezorgt ${fmtDate(deliveryOf(l)!.date)}` : '',
+			offer ? `Aanbieding: ${offerTerms(offer, todayISO()).replace(/^aanbieding, /, '')}` : '',
+			more ? `${fmtEuro(more.price)} per stuk: ${offerTerms(more, todayISO())}` : '',
+			dearer(l) ? `Duurder, was ${fmtEuro(dearer(l)!.from)}` : '',
+			cheap ? `${fmtEuro(cheap.save)} goedkoper bij ${cheap.store}${cheap.seen ? ', volgens anderen' : ''}` : ''
+		].filter(Boolean);
+	}
 	let otherOpen = $state(false);
 	let otherLine = $state<Line | null>(null);
 	async function toggleBio(l: Line) {
@@ -550,12 +588,10 @@
 							</button>
 							<div class="txt">
 								<span class="name">{l.name}</span>
-								<span class="meta">{[qtyText(l), l.reasons.join(' · '), l.over && l.over > 1e-6 && l.product_id && pantry.product(l.product_id) ? `${fmtQty(pantry.product(l.product_id)!.unit, l.over)} blijft over` : ''].filter(Boolean).join(' · ')}{store === 'alle' && l.store_id && pantry.store(l.store_id) ? ` · ${pantry.store(l.store_id)?.name}` : ''}</span>
-								{#if deliveryOf(l)}
-									<span class="tags">
-										{#if tooLate(l)}<span class="late">nodig vóór de bezorging · afvinken = zelf halen</span>{:else}<span class="via">via {pantry.store(l.store_id)?.name}, bezorgt {fmtDate(deliveryOf(l)!.date)}</span>{/if}
-									</span>
-								{/if}
+								<div class="under">
+									<span class="meta"><span>{qtyText(l)}</span>{#each tagsOf(l) as t (t.text)}<span class={t.kind}>{t.text}</span>{/each}{#if restOf(l)}<span class="rest">{restOf(l)}</span>{/if}</span>
+									{#if costOf(l) !== null}<span class="cost">{guess(l) ? '± ' : ''}{fmtEuro(costOf(l)!)}</span>{/if}
+								</div>
 								{#if l.state}
 									<div class="choose">
 										<span class="late">{l.state === 'weg' ? 'niet meer nodig' : `minder nodig: ${qtyText({ ...l, qty: l.less! })}`}</span>
@@ -563,22 +599,12 @@
 										<button onclick={() => run(l.key, () => shopping.accept(l.store_id, l.product_id))} disabled={busy === l.key} aria-label={l.state === 'weg' ? `${l.name} van de lijst halen` : `${l.name} verlagen`}>{l.state === 'weg' ? 'Verwijderen' : 'Verlagen'}</button>
 									</div>
 								{/if}
-								{#if offerOf(l) || moreOf(l) || dearer(l) || cheaperElsewhere(l) || isBio(l) || (!l.state && shopping.changeOf(l))}
-									<span class="tags">
-										{#if !l.state && shopping.changeOf(l)}<span class="new">{shopping.changeOf(l) === 'nieuw' ? 'nieuw' : `${shopping.changeOf(l)} nodig`}</span>{/if}
-										{#if isBio(l)}<span class="bio">bio</span>{/if}
-										{#if offerOf(l)}<span class="offer">{offerTerms(offerOf(l)!, todayISO())}</span>{/if}
-										{#if moreOf(l)}<span class="offer">{fmtEuro(moreOf(l)!.price)} per stuk: {offerTerms(moreOf(l)!, todayISO())}</span>{/if}
-										{#if dearer(l)}<span class="late">duurder, was {fmtEuro(dearer(l)!.from)}</span>{/if}
-										{#if cheaperElsewhere(l)}<span class="cheaper">{fmtEuro(cheaperElsewhere(l)!.save)} goedkoper bij {cheaperElsewhere(l)!.store}{cheaperElsewhere(l)!.seen ? ', volgens anderen' : ''}</span>{/if}
-									</span>
-								{/if}
 							</div>
-							{#if costOf(l) !== null}<span class="cost">{guess(l) ? '± ' : ''}{fmtEuro(costOf(l)!)}</span>{/if}
 							<button class="x" onclick={() => openMenu(l)} aria-label={`Meer voor ${l.name}`} aria-expanded={menuFor === l.key}>⋯</button>
 						</li>
 						{#if menuFor === l.key}
 							<li class="menu">
+								{#if detailsOf(l).length}<div class="details">{#each detailsOf(l) as t (t)}<span>{t}</span>{/each}</div>{/if}
 								{#if packOf(l)}
 									<div class="amount">
 										<span class="sub" style="margin: 0">Aantal</span>
@@ -609,7 +635,7 @@
 								{#if l.product_id && auth.canEdit}<button onclick={() => { menuFor = ''; priceLine = l; priceLineOpen = true; }}>Prijs invullen</button>{/if}
 								{#if l.store_id && pantry.stores.some((s) => s.kind === 'winkel' && s.id !== l.store_id)}<button onclick={() => openOut(l)}>Niet op voorraad</button>{/if}
 								{#if auth.canEdit}<button onclick={() => { menuFor = ''; otherLine = l; otherOpen = true; }}>Iets anders gekocht</button>{/if}
-								{#if bioPossible(l) && auth.canEdit}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet bio' : 'Bio'}</button>{/if}
+								{#if bioPossible(l) && auth.canEdit}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet BIO' : 'BIO'}</button>{/if}
 								{#if !l.manual && l.product_id && auth.canEdit}<a class="rm" href={resolve('/voorraad')}>Minimum aanpassen bij Voorraad</a>{/if}
 							</li>
 						{/if}
@@ -666,7 +692,7 @@
 							<button class="check" onclick={() => run(l.key, () => shopping.check(l))} disabled={busy === l.key} aria-label={`${l.name} nu al afvinken`}><span class="box" aria-hidden="true"></span></button>
 							<div class="txt">
 								<span class="name">{l.name}</span>
-								<span class="meta">{qtyText(l)} · koop vanaf {fmtDate(l.later!)} · {l.reasons.join(' · ')}</span>
+								<span class="meta">{qtyText(l)} · vanaf {fmtDate(l.later!)} · {l.reasons.join(' · ')}</span>
 							</div>
 							<button class="btn link" onclick={() => run(l.key, () => shopping.addManual(l.name, l.product_id, l.qty, l.store_id))} disabled={busy === l.key} aria-label={`${l.name} nu al op de lijst`}>Nu al</button>
 						</li>
@@ -855,8 +881,14 @@
 	.box.on { background: var(--green); border-color: var(--green); color: #fff; margin: 0 12px; }
 	.check:hover .box { border-color: var(--green); }
 	.txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
-	.name { font-weight: 600; }
-	.meta { font-size: 13px; color: var(--muted); }
+	.name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.meta { min-width: 0; font-size: 13px; line-height: 20px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.under { display: flex; align-items: baseline; gap: 8px; }
+	/* Eén regel hoog: een label dat er niet meer bij past, springt naar een regel die je niet ziet. */
+	.under .meta { flex: 1; height: 20px; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 6px; }
+	.under .meta > * { flex-shrink: 0; line-height: 16px; }
+	.under .meta > .rest { flex: 1 1 56px; min-width: 0; line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
+	.details { width: 100%; display: grid; gap: 2px; padding-bottom: 4px; font-size: 14px; line-height: 1.4; }
 	.menu { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 8px 12px 52px !important; min-height: 0 !important; border-top: none !important; }
 	.menu button:not(.pm), .menu a { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 13px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
 	.menu button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
@@ -893,8 +925,7 @@
 	.got.no { color: var(--muted); text-decoration: line-through; }
 	.x { width: 40px; height: 40px; border: none; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 	.toggle { border: none; background: none; color: var(--ink); font-weight: 600; font-size: 15px; text-align: left; padding: 8px 0; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
-	.cost { font-size: 14px; font-weight: 600; color: var(--muted); padding: 0 4px; white-space: nowrap; }
-	.tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+	.cost { font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 	.bio { font-size: 11px; font-weight: 700; background: #e3f1d8; color: #2f5c12; padding: 2px 7px; border-radius: 999px; }
 	.offer { font-size: 11px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
 	.cheaper { font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green-ink); padding: 2px 7px; border-radius: 999px; }

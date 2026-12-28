@@ -75,7 +75,7 @@
 
 {#snippet option(x: Product)}
 	<button class="row tap" onclick={() => link(x)} disabled={busy} aria-label={`${x.name}${x.brand ? ` (${x.brand})` : ''} koppelen`}>
-		<span class="t"><span class="nm">{x.name}{#if pantry.isBio(x)}<span class="bio">bio</span>{/if}</span><span class="ex">{sub(x)}</span>{#if pantry.whyNot(p, x)}<span class="ex">Telt niet vanzelf mee: {pantry.whyNot(p, x)}</span>{/if}</span>
+		<span class="t"><span class="nm">{x.name}{#if pantry.isBio(x)}<span class="bio">BIO</span>{/if}</span><span class="ex">{sub(x)}</span>{#if pantry.whyNot(p, x)}<span class="ex">Telt niet vanzelf mee: {pantry.whyNot(p, x)}</span>{/if}</span>
 		<span class="plus" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg></span>
 	</button>
 {/snippet}
@@ -105,7 +105,7 @@
 				{#each rows as m (m.id)}
 					<div class={['row', sorter.dragging === m.id && 'lift']} data-sort={sorted ? m.id : undefined}>
 						{#if sorted}<Grip set={rows} product={m} onError={(msg) => (error = msg)} />{/if}
-						<span class="t"><span class="nm">{m.name}{#if pantry.isBio(m)}<span class="bio">bio</span>{/if}</span><span class="ex">{memberSub(m)}</span>
+						<span class="t"><span class="nm">{m.name}{#if pantry.isBio(m)}<span class="bio">BIO</span>{/if}</span><span class="ex">{memberSub(m)}</span>
 							{#if asBio(m)}<button class="mark" onclick={() => link(m)} disabled={busy}>Instellen als bio-variant</button>{/if}
 						</span>
 						<button class="un" onclick={() => act(() => pantry.unlinkSub(m.id))} disabled={busy} aria-label={`${m.name} loskoppelen`}>Loskoppelen</button>

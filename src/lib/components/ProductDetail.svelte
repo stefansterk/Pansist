@@ -243,7 +243,7 @@
 			<h2>{p.name}</h2>
 			<div class="meta">
 				<span>{p.brand || catName(p.category)}</span>
-				{#if pantry.isBio(p)}<span class="bio">bio</span>{/if}
+				{#if pantry.isBio(p)}<span class="bio">BIO</span>{/if}
 				{#if gradeOf(p)}<button class="ns" onclick={() => (why = !why)} aria-expanded={why}>Nutri-Score {gradeOf(p)!.toUpperCase()}</button>{/if}
 			</div>
 		</div>

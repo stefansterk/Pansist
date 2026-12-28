@@ -462,7 +462,7 @@
 			{/if}
 			{#if auth.canEdit}
 				{#if addingRest || !freeLeftovers.length}
-					<div class="card newrest"><LeftoverForm bind:name={restName} onSaved={(l) => { leftoverId = l.id; addingRest = false; restName = ''; }} onCancel={freeLeftovers.length ? () => { addingRest = false; restName = ''; } : undefined} /></div>
+					<div class="card newrest"><LeftoverForm bind:name={restName} onSaved={(l) => { leftoverId = l.id; addingRest = false; restName = ''; error = ''; }} onCancel={freeLeftovers.length ? () => { addingRest = false; restName = ''; error = ''; } : undefined} /></div>
 				{:else}
 					<button class="btn" onclick={() => (addingRest = true)}>Andere restjes toevoegen</button>
 				{/if}

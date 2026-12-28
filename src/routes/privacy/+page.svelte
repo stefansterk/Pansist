@@ -9,7 +9,7 @@
 	<a href={resolve('/meer')} class="back">‹ Terug</a>
 	<Logo height={36} />
 	<h1>Privacyverklaring</h1>
-	<p class="sub">Laatst bijgewerkt: 27 december 2026</p>
+	<p class="sub">Laatst bijgewerkt: 28 december 2026</p>
 
 	<p>Pansist helpt je huishouden met de voorraad, het weekmenu en de boodschappen. We bewaren zo weinig mogelijk over jou, en alleen wat nodig is om de app te laten werken.</p>
 
@@ -53,7 +53,7 @@
 				<li><strong>Producten delen</strong>: van producten die Open Food Facts niet kent, delen jullie dan de naam, het merk, de soort, de verpakking en de barcode met andere Pansist-huishoudens. Zij zien niet van wie het komt. Zet je het uit, dan verdwijnt alles wat jullie deelden.</li>
 				<li><strong>Prijzen delen</strong>: van producten met een barcode zien andere huishoudens die ook delen dan de winkel, de prijs, de datum en of het een aanbieding of biologisch is. Gewone prijzen tot 60 dagen terug, aanbiedingen zolang ze gelden. Zij zien niet van wie een prijs komt, maar als er nog weinig huishoudens meedoen, is dat soms te raden. Alleen de beheerder van het huishouden zet dit aan of uit. Zet je het uit, dan zijn jullie prijzen meteen niet meer te zien.</li>
 				<li><strong>Je agenda-app</strong> haalt met een geheime link op wat jullie eten, wie er kookt en hoeveel gasten er zijn. Wie die link heeft, kan dat zien. Je kunt hem intrekken bij Meer → Avondeten in je agenda. Pansist leest zelf geen agenda's.</li>
-				<li><strong>Je eigen AI</strong> (zoals Claude of ChatGPT) kan met een persoonlijke sleutel jullie voorraad, gerechten, planning, boodschappenlijst, namen en allergieën lezen, er dingen aan toevoegen, en gerechten wijzigen of verwijderen. Wat de AI verandert, bewaren we 90 dagen (wie, wanneer, en hoe het ervoor en erna was), zodat jullie het kunnen nakijken en ongedaan maken. Wat die AI-dienst ermee doet, staat in hun eigen voorwaarden. Je kunt de sleutel intrekken bij Meer → Eigen AI koppelen. Pansist heeft zelf geen AI.</li>
+				<li><strong>Je eigen AI</strong> (zoals Claude of ChatGPT) kan met een persoonlijke sleutel jullie voorraad, gerechten, planning, boodschappenlijst, aanbiedingen, namen en allergieën lezen, er dingen aan toevoegen, en gerechten en aanbiedingen wijzigen of verwijderen. Wat de AI verandert, bewaren we 90 dagen (wie, wanneer, en hoe het ervoor en erna was), zodat jullie het kunnen nakijken en ongedaan maken. Wat die AI-dienst ermee doet, staat in hun eigen voorwaarden. Je kunt de sleutel intrekken bij Meer → Eigen AI koppelen. Pansist heeft zelf geen AI.</li>
 			</ul>
 		</li>
 	</ul>

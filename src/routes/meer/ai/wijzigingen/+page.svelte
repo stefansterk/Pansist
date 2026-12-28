@@ -34,6 +34,7 @@
 		if (one.tool === 'gerecht_toevoegen') return `${name} verdwijnt uit je gerechten. Terugzetten kan onderaan Gerechten.`;
 		if (one.tool === 'gerecht_verwijderen') return `${name} komt terug bij je gerechten.`;
 		if (one.tool === 'week_plannen') return one.before ? 'Wat er eerst stond, komt terug.' : `${name} gaat weer uit de planning.`;
+		if (one.tool === 'prijzen_opslaan') return one.before ? `De prijs van ${name} wordt weer zoals eerst.` : `Deze prijs van ${name} gaat weer weg.`;
 		if (one.tool === 'aanbieding_verwijderen') return `De aanbieding voor ${name} komt terug.`;
 		if (one.tool === 'aanbiedingen_toevoegen') return one.before ? `De aanbieding voor ${name} wordt weer zoals eerst.` : `De aanbieding voor ${name} gaat weer weg.`;
 		if (one.tool === 'boodschap_toevoegen') return `${name} gaat weer van de lijst.`;

@@ -17,7 +17,7 @@ export type AiChange = {
 	id: string;
 	member_id: string | null;
 	app: string;
-	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen' | 'aanbiedingen_toevoegen' | 'aanbieding_verwijderen';
+	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen' | 'aanbiedingen_toevoegen' | 'aanbieding_verwijderen' | 'prijzen_opslaan';
 	title: string;
 	before: unknown;
 	after: unknown;
@@ -28,7 +28,7 @@ export type AiChange = {
 /** Wat je AI achter elkaar deed, bijvoorbeeld een hele week plannen. */
 export type AiSession = { id: string; member_id: string | null; app: string; at: string; items: AiChange[] };
 
-const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet', aanbiedingen_toevoegen: 'Aanbieding toegevoegd', aanbieding_verwijderen: 'Aanbieding verwijderd' };
+const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet', aanbiedingen_toevoegen: 'Aanbieding toegevoegd', aanbieding_verwijderen: 'Aanbieding verwijderd', prijzen_opslaan: 'Prijs opgeslagen' };
 const KIND: Record<string, string> = { restjes: 'Restjes', uit: 'Uit eten', geen: 'Niet koken' };
 const meal = (id: string) => MEAL_TYPES.find((t) => t.id === id)?.name ?? id;
 const ingText = (i: Ing) => [i.naam, fmtIngredientQty(i.hoeveelheid, i.eenheid)].filter(Boolean).join(' ');
@@ -97,6 +97,11 @@ export function describe(c: AiChange): { what: string; title: string; lines: str
 			if (termsOf(a) !== termsOf(b)) lines.push(`Eerst: ${termsOf(a)}`);
 		}
 		return { ...base, what: a && b ? 'Aanbieding gewijzigd' : base.what, lines };
+	}
+	if (c.tool === 'prijzen_opslaan') {
+		const a = c.before as OfferState | null;
+		const b = c.after as OfferState;
+		return { ...base, what: a ? 'Prijs gewijzigd' : base.what, lines: [`${b.winkel ?? 'Zonder winkel'}, ${fmtEuro(Number(b.prijs))}`, ...(a ? [`Eerst ${fmtEuro(Number(a.prijs))}`] : [])] };
 	}
 	return base;
 }

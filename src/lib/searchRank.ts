@@ -84,3 +84,41 @@ export function rankResults<T extends Hit>(list: T[], query: string, ownStore: (
 	}
 	return scored.map((x) => x.o).filter((o) => keep.get(key(o)) === o);
 }
+
+// ---------- snel verfijnen ----------
+/** Voor deze kenmerken is er al een echt filter; en woorden die niets kiezen. */
+const NO_CHOICE = new Set(['bio', 'biologisch', 'organic', 'vegan', 'vegetarisch', 'vega', 'plantaardig', 'glutenvrij', 'lactosevrij', 'met', 'van', 'voor', 'zonder', 'een', 'het', 'the', 'and', 'uit', 'aan', 'per', 'stuks', 'stuk', 'pak', 'pack', 'multipack', 'voordeelpak', 'stijl', 'extra', 'fles', 'gram', 'liter', 'original']);
+/** Volle en vol, magere en mager: hetzelfde woord. */
+const stem = (w: string) => (w.length > 4 && w.endsWith('e') ? w.slice(0, -1).replace(/([bcdfgklmnprst])\1$/, '$1') : w);
+const wordsOf = (o: Pick<Hit, 'name' | 'brand'>) => {
+	const brand = plain(o.brand ?? '').split(' ');
+	return [...new Set(bare(o.name, o.brand).split(' '))].filter((w) => /^[a-z]{3,}$/.test(w) && !brand.includes(w));
+};
+
+/** Woorden uit de resultaten waarmee je in één tik verder kiest, zoals halfvolle, volle en haver bij melk. */
+export function refineWords(list: Pick<Hit, 'name' | 'brand'>[], query: string, max = 6): { id: string; label: string; n: number }[] {
+	if (list.length < 5) return [];
+	const asked = new Set(plain(query).split(' ').map(stem));
+	const found = new Map<string, { n: number; forms: Map<string, number>; first: number }>();
+	list.forEach((o, i) => {
+		const seen = new Set<string>();
+		for (const w of wordsOf(o)) {
+			const id = stem(w);
+			if (seen.has(id) || asked.has(id) || NO_CHOICE.has(w) || NO_CHOICE.has(id)) continue;
+			seen.add(id);
+			const f = found.get(id) ?? { n: 0, forms: new Map(), first: i };
+			f.n++;
+			f.forms.set(w, (f.forms.get(w) ?? 0) + 1);
+			found.set(id, f);
+		}
+	});
+	const words = [...found]
+		// Staat het bij bijna alles, dan valt er niets te kiezen.
+		.filter(([, f]) => f.n >= 2 && f.n <= list.length * 0.7)
+		.sort((a, b) => b[1].n - a[1].n || a[1].first - b[1].first)
+		.slice(0, max)
+		.map(([id, f]) => ({ id, label: [...f.forms].sort((a, b) => b[1] - a[1])[0][0], n: f.n }));
+	return words.length > 1 ? words : [];
+}
+/** Alleen wat alle gekozen woorden in de naam heeft. */
+export const refine = <T extends Pick<Hit, 'name' | 'brand'>>(list: T[], ids: string[]): T[] => (ids.length ? list.filter((o) => { const w = wordsOf(o).map(stem); return ids.every((id) => w.includes(id)); }) : list);

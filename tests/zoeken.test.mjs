@@ -1,7 +1,7 @@
 // Zoekresultaten op volgorde, en allergieën erbij. Draaien: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allergyNote, kindMatch, nameScore, rankResults } from '../src/lib/searchRank.ts';
+import { allergyNote, kindMatch, nameScore, rankResults, refine, refineWords } from '../src/lib/searchRank.ts';
 
 let n = 0;
 const o = (name, x = {}) => ({ code: String(++n), name, brand: null, category: 'overig', unit: 'ml', pack: 1000, packKnown: true, image: 'x', allergens: [], traces: [], marks: [], store: '', ...x });
@@ -73,4 +73,17 @@ test('soort telt alleen als we die kennen', () => {
 test('zoek je precies iets wat niet mag, dan staat het boven wat er niets mee te maken heeft', () => {
 	const l = [o('Halfvolle melk', { store: 'ah', category: 'zuivel' }), o('Amandelmelk', { allergens: ['noten'], category: 'zuivel' }), o('Amandelmelk zonder suiker', { category: 'zuivel' })];
 	assert.deepEqual(names(rank(l, 'amandelmelk', ['noten'])), ['Amandelmelk zonder suiker', 'Amandelmelk', 'Halfvolle melk']);
+});
+test('verfijnen: woorden die iets kiezen, zonder merk en zoekwoord', () => {
+	const l = [o('Halfvolle melk', { brand: 'Campina' }), o('AH Halfvolle melk', { brand: 'Albert Heijn' }), o('Halfvol melk biologisch'), o('Volle melk'), o('Verse volle melk'), o('Campina Volle melk', { brand: 'Campina' }), o('Karnemelk')];
+	const w = refineWords(l, 'melk');
+	assert.deepEqual(w.map((x) => [x.label, x.n]), [['halfvolle', 3], ['volle', 3]]);
+	assert.deepEqual(names(refine(l, [w[0].id])), ['Halfvolle melk', 'AH Halfvolle melk', 'Halfvol melk biologisch']);
+	assert.deepEqual(names(refine(l, [])), names(l));
+	assert.deepEqual(refine(l, w.map((x) => x.id)), []);
+});
+test('verfijnen: niets te kiezen, dan geen knoppen', () => {
+	assert.deepEqual(refineWords([o('Melk'), o('Volle melk'), o('Volle melk')], 'melk'), []);
+	assert.deepEqual(refineWords(Array.from({ length: 8 }, () => o('Volle melk')), 'melk'), []);
+	assert.deepEqual(refineWords([], ''), []);
 });

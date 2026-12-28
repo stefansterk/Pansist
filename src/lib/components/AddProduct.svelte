@@ -12,7 +12,7 @@
 	import { CATEGORIES, type Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
 	import QuickProduct from './QuickProduct.svelte';
-	import { allergyNote, kindMatch, rankResults, type AllergyNote } from '#lib/searchRank.js';
+	import { allergyNote, kindMatch, rankResults, refine, refineWords, type AllergyNote } from '#lib/searchRank.js';
 	import Scanner from './Scanner.svelte';
 	import WeighedScan from './WeighedScan.svelte';
 	import { kitchen } from '#lib/kitchen.svelte.js';
@@ -72,7 +72,16 @@
 	const own = $derived(q.trim().length < 1 ? [] : matching(pantry.products, q, (p) => p.name, (p) => p.brand ?? '').filter((p) => (!storeFilter || p.store_id === storeFilter) && ownFits(p)).slice(0, 8));
 	// Winkelfilter: Open Food Facts kan niet op winkel zoeken, dus ruimer ophalen en hier filteren.
 	const fits = $derived(rankResults(filterStore ? offResults.filter((o) => offSoldAt(o, filterStore.name)) : offResults, searched, (o) => !!matchStore(o, pantry.stores), kitchen.prefs.allergies));
-	const shown = $derived(fits.slice(0, limit));
+	/** In één tik verder kiezen met woorden uit de resultaten, zoals halfvolle of haver. */
+	let picks = $state<string[]>([]);
+	const words = $derived(refineWords(fits, searched));
+	const refined = $derived(refine(fits, picks));
+	/** Past het nieuwe woord niet bij wat al gekozen is (volle en magere), dan vervangt het de keuze. */
+	function pick(id: string) {
+		picks = picks.includes(id) ? picks.filter((x) => x !== id) : refine(refined, [id]).length ? [...picks, id] : [id];
+		limit = 10;
+	}
+	const shown = $derived(refined.slice(0, limit));
 	const note = (o: OffProduct) => allergyNote(o, kitchen.prefs.allergies);
 
 	function onInput() {
@@ -89,6 +98,7 @@
 			try {
 				const text = q.trim();
 				offResults = await searchOffWith(text, marks, ctrl.signal, filterStore?.name ?? null);
+				if (text !== searched) picks = [];
 				searched = text;
 				limit = 10;
 			} catch (e) {
@@ -273,6 +283,11 @@
 		{#if q.trim().length >= 3}
 			<div class="group">Open Food Facts {offBusy ? '· zoeken…' : ''}</div>
 			{#if offError}<div class="error">{offError}</div>{/if}
+			{#if words.length && !offError}
+				<div class="chips fine" role="group" aria-label="Verfijnen">
+					{#each words as w (w.id)}<button class={{ on: picks.includes(w.id) }} aria-pressed={picks.includes(w.id)} onclick={() => pick(w.id)}>{w.label}</button>{/each}
+				</div>
+			{/if}
 			{#each shown as o (o.code)}
 				{const al = $derived(note(o))}
 				<button class="item" onclick={() => fromOff(o)}>
@@ -296,7 +311,7 @@
 					{/if}
 				{/if}
 			{/each}
-			{#if fits.length > shown.length}<button class="btn" onclick={() => (limit += 10)}>Meer tonen ({fits.length - shown.length})</button>{/if}
+			{#if refined.length > shown.length}<button class="btn" onclick={() => (limit += 10)}>Meer tonen ({refined.length - shown.length})</button>{/if}
 		{/if}
 
 		<button class="btn" onclick={manual}>{q.trim() ? `"${q.trim()}" zelf invullen` : 'Zelf invullen'}</button>
@@ -317,6 +332,8 @@
 	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
+	.fine { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; }
+	.fine::-webkit-scrollbar { display: none; }
 	.row { display: grid; grid-template-columns: 1fr 50px; gap: 8px; }
 	.scan { padding: 0; }
 	.group { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }

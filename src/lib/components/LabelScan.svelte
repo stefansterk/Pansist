@@ -9,6 +9,8 @@
 	import { shopping, type Line, type ShoppingItem } from '#lib/shopping.svelte.js';
 	import { packsFor } from '#lib/offers.js';
 	import type { Scan } from '#lib/barcode.js';
+	import { scanShare } from '#lib/scanShare.svelte.js';
+	import ScanHelp from './ScanHelp.svelte';
 	import { addDaysISO, fmtDate, fmtEuro, fmtPack, todayISO } from '#lib/format.js';
 
 	/** Schaplabels scannen bij één winkel: prijs lezen, product op de lijst zoeken, en na een tik afvinken. */
@@ -34,7 +36,7 @@
 	const canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
 
 	// ---------- wat er gelezen is ----------
-	type Hit = { label: Label; photo: string; matches: Match[]; product: string | null; byCode: boolean };
+	type Hit = { label: Label; photo: string; matches: Match[]; product: string | null; byCode: boolean; lines: TextLine[]; found: string | null; manual: boolean };
 	let hit = $state<Hit | null>(null);
 	let previous: Label[] = [];
 	let code = '';
@@ -46,6 +48,8 @@
 	let search = $state('');
 	let choosing = $state(false);
 	let last = $state('');
+	let help = $state(false);
+	let latest: TextLine[] = [];
 
 	// ---------- eerder zelf gekozen producten onthouden, op deze telefoon ----------
 	const KEY = 'pansist-schaplabels';
@@ -62,6 +66,7 @@
 	}
 
 	onMount(() => {
+		scanShare.load();
 		const base = new URL(asset('ocr/det.onnx' as Parameters<typeof asset>[0]), location.href).href.replace(/det\.onnx.*$/, '');
 		reader = new Worker(new URL('../ocr.worker.ts', import.meta.url), { type: 'module' });
 		reader.onmessage = (e) => {
@@ -69,7 +74,7 @@
 			if (m.type === 'progress') part = m.part;
 			else if (m.type === 'ready') { ready = true; waiting(); }
 			else if (m.type === 'error') { console.warn('lezer', m.message); error = navigator.onLine ? 'Het lezen van labels lukt niet op deze telefoon. Vul de prijs zelf in via ⋯ bij het product.' : 'Voor de eerste keer is internet nodig om de lezer op te halen.'; }
-			else if (m.type === 'result') { reading = false; if (!hit) look(m.lines); }
+			else if (m.type === 'result') { reading = false; if (!hit && !help) { latest = m.lines; look(m.lines); } }
 		};
 		reader.onerror = () => (error = 'Het lezen van labels lukt niet op deze telefoon. Vul de prijs zelf in via ⋯ bij het product.');
 		reader.postMessage({ type: 'init', base });
@@ -118,7 +123,7 @@
 
 	function loop() {
 		if (stopped) return;
-		if (camera && !hit && video?.videoWidth && canvas && ((ready && !reading) || (codesReady && !codeBusy))) {
+		if (camera && !hit && !help && video?.videoWidth && canvas && ((ready && !reading) || (codesReady && !codeBusy))) {
 			// Precies het stuk dat je in beeld ziet.
 			const vw = video.videoWidth;
 			const vh = video.videoHeight;
@@ -137,7 +142,7 @@
 			if (ready && !reading) {
 				reading = true;
 				const d = c.getImageData(0, 0, w, h);
-				shot = canvas.toDataURL('image/jpeg', 0.7);
+				shot = canvas.toDataURL('image/jpeg', 0.85);
 				reader?.postMessage({ type: 'frame', pic: { data: d.data, width: w, height: h } }, [d.data.buffer]);
 			}
 		}
@@ -164,7 +169,7 @@
 		// Wijst een barcode in beeld iets anders aan dan de tekst, dan is het misschien het pak ernaast: laat kiezen.
 		const product = byCode && sure && byCode.id !== sure ? null : (byCode?.id ?? sure);
 		if (byCode && !matches.some((m) => m.id === byCode.id)) matches.unshift({ id: byCode.id, score: 1 });
-		hit = { label: full, photo: shot, matches, product, byCode: !!byCode && product === byCode.id };
+		hit = { label: full, photo: shot, matches, product, byCode: !!byCode && product === byCode.id, lines: found, found: product, manual: false };
 		price = full.price!.toFixed(2).replace('.', ',');
 		offer = full.offer;
 		until = full.until ?? addDaysISO(todayISO(), 6);
@@ -175,6 +180,18 @@
 		navigator.vibrate?.(60);
 	}
 
+	/** De app kan er niets van maken: zelf product en prijs invullen, met de foto erbij. */
+	function byHand() {
+		const label = readLabel(latest, todayISO());
+		hit = { label: { ...label, price: null, single: null, minQty: 1, offerText: null }, photo: shot, matches: matchLabel(label, items()), product: null, byCode: false, lines: latest, found: null, manual: true };
+		price = '';
+		offer = false;
+		until = addDaysISO(todayISO(), 6);
+		choosing = true;
+		search = '';
+		saveError = '';
+		clearTimeout(timer);
+	}
 	const again = () => { hit = null; previous = []; code = ''; waiting(); };
 
 	const product = $derived(hit?.product ? pantry.product(hit.product) : undefined);
@@ -213,6 +230,12 @@
 				}
 			}
 			if (!hit.byCode) remember(label, p.id);
+			// Alleen als er iets te leren valt, en alleen als je dat hebt aangezet.
+			const wrong = hit.manual ? 'lezen' : label.price === null || Math.abs(n - label.price) > 0.005 || offer !== label.offer || (offer && !!label.until && until !== label.until) ? 'prijs' : hit.found !== p.id ? 'product' : null;
+			if (wrong && scanShare.on && shopping.online) {
+				const { price: rp, offer: ro, offerText, minQty, until: ru, size, words, checked } = label;
+				scanShare.send(wrong, store.name, hit.photo, hit.lines, { price: rp, offer: ro, offerText, minQty, until: ru, size, words, checked, product: pantry.product(hit.found ?? '')?.name ?? null }, { price: n, offer, until: offer ? until : null, product: p.name, brand: p.brand ?? null, pack: p.pack, unit: p.unit });
+			}
 			last = `${p.name} ${tick && l ? 'afgevinkt' : 'opgeslagen'}, ${shopping.online ? fmtEuro(n) : 'prijs niet bewaard zonder internet'}`;
 			again();
 		} catch (e) {
@@ -233,7 +256,8 @@
 	const text = $derived(hit ? tokens(hit.label.words.join(' ')).join(' ') : '');
 </script>
 
-<div class="stack">
+{#if help}<ScanHelp onDone={() => { help = false; waiting(); }} />{/if}
+<div class="stack" hidden={help}>
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 	{#if !error || hit}
 		<div class={['frame', hit && 'small']}>
@@ -260,6 +284,8 @@
 			{:else if slow}Lukt het niet? Kom iets dichterbij, houd de telefoon recht en voorkom glans.
 			{:else}Houd het label in het kader, met naam en prijs.{/if}
 		</p>
+		{#if slow && ready}<button class="btn" onclick={byHand}>Zelf invullen</button>{/if}
+		<button class="btn link helpbtn" onclick={() => (help = true)}>{scanShare.on ? 'Je deelt labels die misgaan' : 'Help de scanner verbeteren'}</button>
 	{/if}
 
 	{#if hit}
@@ -274,7 +300,7 @@
 							<li><button onclick={() => pick(p.id)}><span>{p.name}</span><span class="sub">{fmtPack(p)}{lines.some((l) => l.product_id === p.id) ? ', op je lijst' : ''}</span></button></li>
 						{/each}
 					</ul>
-				{:else}<p class="sub" style="margin: 0">Geen product gevonden.</p>{/if}
+				{:else if search.trim().length > 1}<p class="sub" style="margin: 0">Geen product gevonden.</p>{/if}
 				<button class="btn" onclick={again}>Ander label scannen</button>
 			</div>
 		{:else if product}
@@ -313,6 +339,8 @@
 	.hint.low { inset: auto 0 14px; }
 	.hint.low { width: max-content; margin: 0 auto; padding: 8px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); font-size: 15px; }
 	.torch { position: absolute; right: 12px; bottom: 12px; width: 46px; height: 46px; border-radius: 50%; border: none; background: rgba(0, 0, 0, 0.55); color: #fff; display: grid; place-items: center; cursor: pointer; }
+	.stack[hidden] { display: none; }
+	.helpbtn { justify-self: center; align-self: center; }
 	.done { padding: 10px 14px; border-radius: 12px; background: var(--green-soft); color: var(--green-ink); font-weight: 600; font-size: 15px; }
 	h3 { font-size: 17px; margin: 0; }
 	.what { display: flex; justify-content: space-between; align-items: center; gap: 10px; }

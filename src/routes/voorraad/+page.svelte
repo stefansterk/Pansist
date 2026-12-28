@@ -14,6 +14,8 @@
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
 	import { stick } from '#lib/stick.js';
+	import Grip from '#lib/components/Grip.svelte';
+	import { sorter } from '#lib/sorter.svelte.js';
 	import MergeCheck, { mergesToCheck } from '#lib/components/MergeCheck.svelte';
 	import KindCheck, { kindsToCheck } from '#lib/components/KindCheck.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
@@ -104,8 +106,8 @@
 	type Unit = (typeof units)[number];
 	/** Het laatst met + toegevoegde product per groep: een tik op − haalt juist dat er weer af. */
 	let justAdded: Record<string, string> = {};
-	/** Bij een groep kiest de app het product; staat het verkeerd, dan zet één tik in de melding het om. */
-	async function plusSet(u: Unit, p: Product = (u.items.some((x) => x.p.group_first) ? undefined : pantry.product(justAdded[u.key] ?? '')) ?? pantry.likely(u.items.map((x) => x.p))) {
+	/** Bij een groep komt het bovenste product erbij; was het een ander, dan zet één tik in de melding het om. */
+	async function plusSet(u: Unit, p: Product = u.items[0].p) {
 		busyId = u.key;
 		error = '';
 		try {
@@ -148,8 +150,9 @@
 
 <svelte:head><title>Voorraad · Pansist</title></svelte:head>
 
-{#snippet item({ p, st, stock, exp, alt }: Item, inSet = false)}
-	<li class={{ sub1: inSet }}>
+{#snippet item({ p, st, stock, exp, alt }: Item, set: Product[] | null = null)}
+	<li class={{ sub1: !!set, lift: sorter.dragging === p.id }} data-sort={set ? p.id : undefined}>
+		{#if set && auth.canEdit}<Grip {set} product={p} onError={(msg) => (error = msg)} />{/if}
 		<button class="main" onclick={() => open(p)}>
 			<span class="name">{p.name}</span>
 			<span class="meta">
@@ -238,7 +241,7 @@
 		{#each groups as g (g.id)}
 			<section aria-labelledby={`g-${g.id}`}>
 				<h2 class="group" id={`g-${g.id}`}>{g.name}</h2>
-				<ul class="card list">
+				<ul class="card list" data-sortlist>
 					{#each g.items as u (u.key)}
 						{#if u.items.length === 1}
 							{@render item(u.items[0])}
@@ -260,7 +263,11 @@
 									<button class="pm" onclick={() => plusSet(u)} disabled={!!busyId} aria-label={`${u.name} erbij`}>+</button>
 								</div>
 							</li>
-							{#if open}{#each u.items as x (x.p.id)}{@render item(x, true)}{/each}{#if auth.canEdit && !q.trim()}<li class="sub1"><button class="edit" onclick={() => openGroup(u.items[0].p)}>Naam of producten wijzigen</button></li>{/if}{/if}
+							{#if open}
+								{const set = $derived(sorter.order(u.items.map((x) => x.p)))}
+								{#each set as m (m.id)}{const x = $derived(u.items.find((y) => y.p.id === m.id))}{#if x}{@render item(x, set)}{/if}{/each}
+								{#if auth.canEdit && !q.trim()}<li class="sub1"><button class="edit" onclick={() => openGroup(u.items[0].p)}>Naam of producten wijzigen</button></li>{/if}
+							{/if}
 						{/if}
 					{/each}
 				</ul>
@@ -270,6 +277,7 @@
 		{/each}
 	{/if}
 	{#if auth.member}<AddButton label="Product toevoegen" onclick={() => (addOpen = true)} />{/if}
+	<span class="sr-only" role="status">{sorter.said}</span>
 </main>
 
 <Sheet bind:open={mergeOpen} title="Samenvoegen?"><MergeCheck onClose={() => (mergeOpen = false)} /></Sheet>
@@ -304,6 +312,7 @@
 	.list li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); min-height: 58px; }
 	.list li:first-child { border-top: none; }
 	.list li.sub1 { margin-left: 14px; padding-left: 12px; border-left: 2px solid var(--line); }
+	.list li.lift { background: var(--green-soft); border-left-color: var(--green); }
 	.sub1 .name { font-weight: 500; white-space: normal; }
 	.fam { display: flex; align-items: center; gap: 8px; white-space: normal; }
 	.edit { min-height: 44px; padding: 0; border: none; background: none; color: var(--green-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }

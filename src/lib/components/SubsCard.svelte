@@ -1,5 +1,6 @@
 <script lang="ts">
-	import Choice from './Choice.svelte';
+	import Grip from './Grip.svelte';
+	import { sorter } from '#lib/sorter.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtQty, fmtStock, piecesIn } from '#lib/format.js';
@@ -58,12 +59,16 @@
 			onLinked?.();
 		});
 
+	/** Producten die echt hetzelfde zijn, staan hier allemaal en in volgorde; bij gewone vervangers alleen de andere. */
+	const sorted = $derived(pantry.setOf(p).length > 1);
+	const rows = $derived(sorted ? sorter.order(pantry.setOf(p)) : members);
+
 	const amount = (x: Product) => (x.unit !== 'st' && piecesIn(x) ? fmtStock(x, pantry.stockOf(x.id)) : fmtQty(x.unit, pantry.stockOf(x.id)));
 	const stockText = (x: Product) => (pantry.stockOf(x.id) > 0 ? `${amount(x)} in huis` : 'niet in huis');
 	const sub = (x: Product) => [x.brand, stockText(x)].filter(Boolean).join(', ');
 	const memberSub = (m: Product) => {
 		const no = pantry.whyNot(p, m);
-		const role = m.bio_of === p.id ? 'bio-variant' : p.bio_of === m.id ? 'gewone variant' : null;
+		const role = m.bio_of && (sorted || m.bio_of === p.id) ? 'bio-variant' : p.bio_of === m.id ? 'gewone variant' : null;
 		return [role, m.brand, stockText(m), no && `telt niet mee: ${no}`].filter(Boolean).join(', ');
 	};
 </script>
@@ -91,15 +96,15 @@
 			{#if !alike.length && !sameKind.length}<p class="lead">Er lijkt niets op {p.name.toLowerCase()}. Zoek hieronder in al je producten.</p>{/if}
 		{/if}
 	{:else}
-		{#if pantry.setOf(p).length > 1}
+		{#if sorted}
 			<label class="naming"><span>Naam van de groep</span><input class="input" maxlength="60" value={p.group_name ?? ''} placeholder={setName([p, ...members].map((x) => x.name))} enterkeyhint="done" onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} onchange={(e) => { const v = e.currentTarget.value; act(() => pantry.renameSet(p, v)); }} /></label>
-			<div class="naming"><label for="grp-first">Met + komt erbij</label><Choice id="grp-first" label="Met + komt erbij" value={pantry.setOf(p).find((x) => x.group_first)?.id ?? ''} onchange={(v) => { act(() => pantry.setFirst(p, v || null)); }} options={[{ id: '', name: 'Wat het laatst in huis kwam' }, ...pantry.setOf(p).map((x) => ({ id: x.id, name: x.name, hint: x.brand ?? '' }))]} /></div>
 		{/if}
-		<p class="lead">{pantry.setOf(p).length > 1 ? 'Samen één regel in je voorraad. Gerechten gebruiken wat er in huis is.' : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
+		<p class="lead">{sorted ? 'Sleep je voorkeur bovenaan: die komt erbij met +.' : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
 		{#if members.length}
-			<div class="rows">
-				{#each members as m (m.id)}
-					<div class="row">
+			<div class="rows" data-sortlist>
+				{#each rows as m (m.id)}
+					<div class={['row', sorter.dragging === m.id && 'lift']} data-sort={sorted ? m.id : undefined}>
+						{#if sorted}<Grip set={rows} product={m} onError={(msg) => (error = msg)} />{/if}
 						<span class="t"><span class="nm">{m.name}{#if pantry.isBio(m)}<span class="bio">bio</span>{/if}</span><span class="ex">{memberSub(m)}</span>
 							{#if asBio(m)}<button class="mark" onclick={() => link(m)} disabled={busy}>Instellen als bio-variant</button>{/if}
 						</span>
@@ -107,6 +112,7 @@
 					</div>
 				{/each}
 			</div>
+			<span class="sr-only" role="status">{sorter.said}</span>
 			{#if members.some((m) => m.bio_of === p.id)}<p class="ex" style="margin: 0">Koop je biologisch, dan komt de bio-variant op de lijst.</p>{/if}
 		{/if}
 		{#if tips.length}{@render list('Suggesties', tips)}{/if}
@@ -125,6 +131,7 @@
 	.rows { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 0 16px; }
 	.row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; padding: 8px 0; }
 	.row + .row { border-top: 1px solid var(--line); }
+	.lift { background: var(--green-soft); margin: 0 -16px; padding-left: 16px; padding-right: 16px; width: auto; border-radius: 14px; }
 	.tap { border-width: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 	.tap + .tap { border-width: 1px 0 0; border-style: solid; }
 	.t { flex: 1; min-width: 0; }

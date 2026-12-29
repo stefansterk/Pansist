@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cap } from '#lib/format.js';
+	import { cap, todayISO } from '#lib/format.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import Ago from './Ago.svelte';
@@ -18,7 +18,7 @@
 	const repeats = $derived(proposals.some((_, i) => kitchen.tooSoon(gap(i))));
 	const total = $derived(proposals.filter((p) => p.keep).length + restKeep.filter(Boolean).length);
 	// svelte-ignore state_referenced_locally
-	const skipped = dates.filter((d) => d >= new Date().toISOString().slice(0, 10) && !kitchen.plan(d)).length - proposals.length - rest.length;
+	const skipped = dates.filter((d) => d >= todayISO() && !kitchen.plan(d)).length - proposals.length - rest.length;
 	let busy = $state(false);
 	let error = $state('');
 

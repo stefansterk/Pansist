@@ -22,7 +22,7 @@
 	import { shopping, type Line, type ShoppingItem, type Trip } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { CATEGORIES } from '#lib/types.js';
-	import { addDaysISO, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
+	import { addDaysISO, dayOf, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
 	import { minPacks, offerTerms, packsFor } from '#lib/offers.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import { matching } from '#lib/matchOrder.js';
@@ -149,7 +149,7 @@
 	/** Kort geleden duurder geworden bij deze winkel: dan was de oude prijs … */
 	const dearer = (l: Line) => {
 		const c = l.product_id && !offerOf(l) ? pantry.changeAt(l.product_id, l.store_id, bioPrice(l)) : null;
-		return c && c.diff > 0 && c.since.slice(0, 10) >= addDaysISO(todayISO(), -21) ? c : null;
+		return c && c.diff > 0 && dayOf(c.since) >= addDaysISO(todayISO(), -21) ? c : null;
 	};
 	const offerOf = (l: Line) => {
 		if (!l.product_id) return null;

@@ -9,14 +9,14 @@ import { optionLabels } from './variants';
 import { sharedWords } from './sets';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
-import { readSnapshot, saveSnapshot } from './snapshot';
+import { SLOW_MS, readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
 import { isLoose } from './packs';
 import { addDaysISO, daysUntil } from './format';
-import { allergyHits, counted } from './allergens';
+import { allergyHits, mentions, counted } from './allergens';
 
 export type Need = { product_id: string; qty: number };
 export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[]; /** Wat er per gerecht (id uit de planning) nog ontbreekt. */ per: Record<string, string[]> };
@@ -69,12 +69,27 @@ class Kitchen {
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
+	/** De laatst bewaarde stand laten zien; false als die er niet is. */
+	private restore(hh: string): boolean {
+		const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[]; settings: HouseholdSettings | null; leftovers?: Leftover[] }>('kitchen', hh);
+		if (!snap) return false;
+		const { recipes, members, settings, ...rest } = snap.data;
+		this.allRecipes = recipes;
+		this.people = members;
+		Object.assign(this, rest);
+		this.applySettings(settings ?? null);
+		this.loaded = true;
+		return true;
+	}
+
 	async load(force = false) {
 		const hh = auth.member?.household_id;
 		if (!supabase || !hh) return;
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+		// Slecht bereik, zoals in de winkel: niet wachten, maar alvast de laatste stand laten zien.
+		const slow = setTimeout(() => { if (!this.loaded && this.household === hh) this.restore(hh); }, SLOW_MS);
 		const [r, i, p, m, st, lo, rt] = await Promise.all([
 			supabase.from('recipes').select('*').order('name'),
 			supabase.from('recipe_ingredients').select('*').order('sort'),
@@ -84,35 +99,33 @@ class Kitchen {
 			supabase.from('leftovers').select('*').order('until'),
 			supabase.from('recipe_ratings').select('id, household_id, recipe_id, member_id, rating')
 		]);
+		clearTimeout(slow);
 		if (this.household !== hh) return; // intussen gewisseld
-		const err = r.error ?? i.error ?? p.error ?? m.error;
+		// Ook zonder instellingen niet verder: dan zouden allergieën stil wegvallen.
+		const err = r.error ?? i.error ?? p.error ?? m.error ?? st.error;
 		if (err) {
-			const snap = readSnapshot<{ recipes: Recipe[]; ingredients: Ingredient[]; plans: MealPlan[]; members: HouseholdMember[]; settings: HouseholdSettings | null; leftovers?: Leftover[] }>('kitchen', hh);
+			if (!this.loaded && !this.restore(hh)) this.error = err.message;
 			this.household = '';
-			if (!snap) {
-				this.error = err.message;
-				return;
-			}
-			const { recipes, members, ...rest } = snap.data;
-			this.allRecipes = recipes;
-			this.people = members;
-			Object.assign(this, rest);
-			this.loaded = true;
 			return;
 		}
 		this.allRecipes = r.data as Recipe[];
 		this.ingredients = (i.data as Ingredient[]).map(toIngredient);
 		this.plans = p.data as MealPlan[];
 		this.people = m.data as HouseholdMember[];
-		this.settings = (st.data as HouseholdSettings | null) ?? null;
-		kitchenPrefs.bio_mode = this.settings?.bio_mode ?? 'niet';
-		kitchenPrefs.allergies = this.settings?.allergies ?? [];
+		this.applySettings((st.data as HouseholdSettings | null) ?? null);
 		this.leftovers = (lo.data as Leftover[] | null) ?? [];
 		this.ratings = (rt.data as Rating[] | null) ?? [];
-		kitchenPrefs.traces = this.settings?.traces_count ?? false;
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
+	}
+
+	/** Instellingen die ook de voorraad en de lijst gebruiken, altijd samen bijwerken. */
+	private applySettings(s: HouseholdSettings | null) {
+		this.settings = s;
+		kitchenPrefs.bio_mode = s?.bio_mode ?? 'niet';
+		kitchenPrefs.allergies = s?.allergies ?? [];
+		kitchenPrefs.traces = s?.traces_count ?? false;
 	}
 
 	private subscribe(hh: string) {
@@ -145,6 +158,7 @@ class Kitchen {
 			})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'meal_plans', filter }, (ev) => (this.plans = apply(this.plans, ev)))
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'leftovers', filter }, (ev) => (this.leftovers = apply(this.leftovers, ev)))
+			.on('postgres_changes', { event: '*', schema: 'public', table: 'household_settings', filter }, (ev) => { if (ev.eventType !== 'DELETE') this.applySettings(ev.new as HouseholdSettings); })
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'recipe_ratings', filter }, (ev) => (this.ratings = apply(this.ratings, ev)))
 			.subscribe();
 	}
@@ -182,9 +196,7 @@ class Kitchen {
 		this.plans = [];
 		this.people = [];
 		this.ratings = [];
-		this.settings = null;
-		kitchenPrefs.allergies = [];
-		kitchenPrefs.traces = false;
+		this.applySettings(null);
 	}
 
 	// ---------- afgeleid ----------
@@ -232,9 +244,9 @@ class Kitchen {
 	}
 	/** Allergieën en dingen die het huishouden niet eet in een naam. */
 	private hits(names: string[], ings: Ingredient[] = []) {
-		const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-		const ns = names.map(norm);
-		const hit = (w: string) => !!w.trim() && ns.some((n) => n.includes(norm(w.trim())));
+		// Ook de naam van het gekoppelde product: "beleg" kan pindakaas zijn.
+		const all = [...names, ...ings.map((i) => (i.product_id ? (pantry.product(i.product_id)?.name ?? '') : ''))];
+		const hit = (w: string) => all.some((n) => mentions(n, w));
 		// Ook wat er bij de gekoppelde producten aan allergenen bekend is.
 		const known = ings.flatMap((i) => allergyHits(this.prefs.allergies, counted(i.product_id ? pantry.product(i.product_id) : undefined, this.prefs.traces_count)));
 		// Alleen door sporen: apart, zodat de melding niet zegt dat het erin zit.
@@ -802,12 +814,10 @@ class Kitchen {
 
 	async saveSettings(s: Partial<HouseholdSettings>) {
 		const household_id = this.hh();
-		const { data, error } = await supabase!.from('household_settings').upsert({ ...this.prefs, ...s, household_id }).select().single();
+		// Alleen wat er verandert: anders zet een telefoon met oude gegevens de rest terug.
+		const { data, error } = await supabase!.from('household_settings').upsert({ ...s, household_id }).select().single();
 		if (error) throw error;
-		this.settings = data as HouseholdSettings;
-		kitchenPrefs.bio_mode = this.settings.bio_mode ?? 'niet';
-		kitchenPrefs.allergies = this.settings.allergies ?? [];
-		kitchenPrefs.traces = this.settings.traces_count ?? false;
+		this.applySettings(data as HouseholdSettings);
 	}
 
 	// ---------- wijzigen ----------

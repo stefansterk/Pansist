@@ -7,7 +7,7 @@ import { convert } from './substitutes';
 import { pantry } from './pantry.svelte';
 import { kitchen } from './kitchen.svelte';
 import { addDaysISO, daysUntil, todayISO } from './format';
-import { readSnapshot, saveSnapshot } from './snapshot';
+import { SLOW_MS, readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { rhythmOf, type Rhythm } from './rhythm';
 
@@ -116,6 +116,15 @@ class Shopping {
 		}
 	}
 
+	/** De laatst bewaarde stand laten zien; false als die er niet is. */
+	private restore(hh: string): boolean {
+		const snap = readSnapshot<ShoppingItem[]>('shopping', hh);
+		if (!snap) return false;
+		this.items = snap.data;
+		this.loaded = true;
+		return true;
+	}
+
 	async load(force = false) {
 		const hh = auth.member?.household_id;
 		if (!supabase || !hh) return;
@@ -126,15 +135,17 @@ class Shopping {
 		this.hiddenUntil = readLocal(`pansist-afgevinkt-${hh}`, '');
 		this.loadHistory(hh);
 		const since = new Date(Date.now() - 36 * 3600000).toISOString();
+		// Slecht bereik, zoals in de winkel: niet wachten, maar alvast de laatste stand laten zien.
+		const slow = setTimeout(() => { if (!this.loaded && this.household === hh) this.restore(hh); }, SLOW_MS);
 		const [{ data, error }, tr] = await Promise.all([
 			supabase.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at'),
 			supabase.from('shopping_trips').select('*').gte('started_at', since).order('started_at')
 		]);
+		clearTimeout(slow);
 		if (this.household !== hh) return; // intussen gewisseld
 		if (tr.data) this.trips = tr.data as Trip[];
 		if (error) {
-			const snap = readSnapshot<ShoppingItem[]>('shopping', hh);
-			this.items = snap?.data ?? [];
+			if (!this.loaded) this.restore(hh);
 			this.loaded = true;
 			this.household = '';
 			return;

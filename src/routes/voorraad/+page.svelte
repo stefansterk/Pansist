@@ -12,7 +12,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { CATEGORIES, type Product } from '#lib/types.js';
-	import { fmtStock, fmtQty, fmtDate, daysUntil, nameNextTo } from '#lib/format.js';
+	import { dayOf, fmtStock, fmtQty, fmtDate, daysUntil, nameNextTo } from '#lib/format.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import AddProduct from '#lib/components/AddProduct.svelte';
@@ -106,7 +106,7 @@
 		CATEGORIES.map((c) => ({ ...c, items: units.filter((u) => u.items[0].p.category === c.id) })).filter((g) => g.items.length)
 	);
 
-	const checkedLast = $derived(pantry.products.map((p) => p.checked_at?.slice(0, 10) ?? '').sort().at(-1) ?? '');
+	const checkedLast = $derived(pantry.products.map((p) => (p.checked_at ? dayOf(p.checked_at) : '')).sort().at(-1) ?? '');
 	function open(p: Product, view: View = 'hoofd') {
 		detailId = p.id;
 		detailView = view;

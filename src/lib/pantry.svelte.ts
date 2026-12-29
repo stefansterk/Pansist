@@ -7,8 +7,8 @@ import { supabase } from './supabase';
 import { auth } from './auth.svelte';
 import type { Batch, Price, Product, Store, Used } from './types';
 import { CATEGORIES, isFood } from './types';
-import { addDaysISO, dayText, daysUntil, fmtEuro, todayISO } from './format';
-import { readSnapshot, saveSnapshot } from './snapshot';
+import { addDaysISO, dayOf, dayText, daysUntil, fmtEuro, todayISO } from './format';
+import { SLOW_MS, readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
@@ -33,32 +33,37 @@ class Pantry {
 	private channel: RealtimeChannel | null = null;
 	private household = '';
 
+	/** De laatst bewaarde stand laten zien; false als die er niet is. */
+	private restore(hh: string): boolean {
+		const snap = readSnapshot<{ stores: Store[]; products: Product[]; batches: Batch[]; prices?: Price[] }>('pantry', hh);
+		if (!snap) return false;
+		this.stores = snap.data.stores;
+		this.products = snap.data.products;
+		this.batches = snap.data.batches;
+		this.prices = snap.data.prices ?? [];
+		this.loaded = true;
+		return true;
+	}
+
 	async load(force = false) {
 		const hh = auth.member?.household_id;
 		if (!supabase || !hh) return;
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		const since = new Date(Date.now() - 365 * 86400000).toISOString();
+		// Slecht bereik, zoals in de winkel: niet wachten, maar alvast de laatste stand laten zien.
+		const slow = setTimeout(() => { if (!this.loaded && this.household === hh) this.restore(hh); }, SLOW_MS);
 		const [s, p, b, pr] = await Promise.all([
 			supabase.from('stores').select('*').order('sort').order('name'),
 			supabase.from('products').select('*').order('name'),
 			supabase.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false }),
 			supabase.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false })
 		]);
+		clearTimeout(slow);
 		if (this.household !== hh) return; // intussen gewisseld
 		const err = s.error ?? p.error ?? b.error;
 		if (err) {
-			const snap = readSnapshot<{ stores: Store[]; products: Product[]; batches: Batch[]; prices?: Price[] }>('pantry', hh);
-			if (!snap) {
-				this.error = err.message;
-				this.household = '';
-				return;
-			}
-			this.stores = snap.data.stores;
-			this.products = snap.data.products;
-			this.batches = snap.data.batches;
-			this.prices = snap.data.prices ?? [];
-			this.loaded = true;
+			if (!this.loaded && !this.restore(hh)) this.error = err.message;
 			this.household = '';
 			return;
 		}
@@ -303,10 +308,11 @@ class Pantry {
 		if (set.length < 2) return p;
 		const near = set.filter((x) => this.store(x.store_id));
 		const list = near.length ? near : set;
+		// Zelf gesorteerd: dan is de bovenste de keuze, ook als een andere goedkoper is.
+		if (list[0].group_order != null) return list[0];
 		const price = (x: Product) => { const pr = this.pick(x.id, undefined, want); const n = convert(x.pack, x, p); return pr && n ? pr.price / n : null; };
 		const costs = list.map((x) => ({ x, c: price(x) }));
-		// Zelf gesorteerd: dan geeft de voorkeur de doorslag zolang we niet elke prijs weten.
-		const own = list[0].group_order != null || !list.includes(p) ? list[0] : p;
+		const own = list.includes(p) ? p : list[0];
 		if (costs.some((k) => k.c === null)) return own;
 		return costs.reduce((a, b) => (b.c! < a.c! - 1e-9 || (b.x === own && b.c! <= a.c! + 1e-9) ? b : a)).x;
 	}
@@ -371,10 +377,10 @@ class Pantry {
 	doubt(p: Product): string | null {
 		const list = this.batchesOf(p.id).filter((b) => b.qty > 1e-9);
 		if (!list.length) return null;
-		const checked = p.checked_at ? p.checked_at.slice(0, 10) : null;
+		const checked = p.checked_at ? dayOf(p.checked_at) : null;
 		if (list.some((b) => b.expires_on && daysUntil(b.expires_on) < 0) && checked !== todayISO()) return 'over datum';
 		// Nog nooit nagekeken: tel vanaf het moment dat het in huis kwam.
-		const since = -daysUntil(checked ?? list.map((b) => b.added_at.slice(0, 10)).sort()[0]);
+		const since = -daysUntil(checked ?? list.map((b) => dayOf(b.added_at)).sort()[0]);
 		const rest = this.stockOf(p.id) % p.pack;
 		if (p.pack > 1 && rest > p.pack * 0.01 && rest < p.pack * 0.99 && since >= 3) return 'aangebroken';
 		if (since >= 14) return 'lang niet nagekeken';
@@ -444,7 +450,7 @@ class Pantry {
 			if (x.is_offer || !p || seen.has(k)) return [];
 			seen.add(k);
 			const c = this.changeAt(p.id, x.store_id, !!x.organic);
-			return c && c.since.slice(0, 10) >= from ? [{ p, store: this.store(x.store_id), organic: !!x.organic, c }] : [];
+			return c && dayOf(c.since) >= from ? [{ p, store: this.store(x.store_id), organic: !!x.organic, c }] : [];
 		}).sort((a, b) => Math.abs(b.c.diff / b.c.from) - Math.abs(a.c.diff / a.c.from));
 	}
 	/** Na het invullen: "€ 0,20 duurder dan op 3 dec", of niets als het gelijk bleef. */

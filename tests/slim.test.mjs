@@ -41,3 +41,10 @@ test('ritme pas vanaf drie keer', () => {
 test('onregelmatig kopen geeft geen voorstel', () => assert.equal(rhythmOf(['2026-10-01', '2026-10-04', '2026-11-20', '2026-11-28'], '2026-12-27'), null));
 test('niet meer gekocht: niet blijven vragen', () => assert.equal(rhythmOf(['2026-10-01', '2026-10-08', '2026-10-15'], '2026-12-27').due, false));
 test('twee dagen achter elkaar is één keer', () => assert.equal(rhythmOf(['2026-12-01', '2026-12-02', '2026-12-13'], '2026-12-27'), null));
+
+test('een tijdstip net na middernacht hoort bij de nieuwe dag', async () => {
+	const { dayOf, localISO } = await import('../src/lib/format.ts');
+	const at = '2026-12-28T23:30:00Z';
+	assert.equal(dayOf(at), localISO(new Date(at)));
+	assert.equal(dayOf('2026-12-28'), '2026-12-28');
+});

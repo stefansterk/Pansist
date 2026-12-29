@@ -44,6 +44,8 @@ export function fmtStock(p: Packed, q: number): string {
 
 /** De datum van een moment, volgens de klok van dit apparaat. */
 export const localISO = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+/** De dag van een tijdstip in de eigen tijdzone: net na middernacht is het hier al morgen, maar in de database nog niet. */
+export const dayOf = (at: string) => (at.length > 10 ? localISO(new Date(at)) : at);
 export const todayISO = () => localISO(new Date());
 
 export function addDaysISO(iso: string, days: number): string {

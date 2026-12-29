@@ -4,7 +4,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { supabase } from '#lib/supabase.js';
-	import { addDaysISO, fmtEuro, todayISO } from '#lib/format.js';
+	import { addDaysISO, dayOf, fmtEuro, todayISO } from '#lib/format.js';
 
 	import { bestOffer, packsFor } from '#lib/offers.js';
 	import { isCourse, type MealPlan } from '#lib/types.js';
@@ -26,9 +26,9 @@
 		bought.reduce((sum, i) => {
 			const p = pantry.product(i.product_id ?? '');
 			if (!p || !i.qty || !i.store_id) return sum;
-			const day = i.checked_at.slice(0, 10);
+			const day = dayOf(i.checked_at);
 			// Zonder begindatum geldt hij vanaf het invoeren.
-			const offer = bestOffer(pantry.prices.filter((x) => x.product_id === p.id && x.store_id === i.store_id && (x.offer_from || x.recorded_at.slice(0, 10) <= day)), day, packsFor(i.qty, p.pack));
+			const offer = bestOffer(pantry.prices.filter((x) => x.product_id === p.id && x.store_id === i.store_id && (x.offer_from || dayOf(x.recorded_at) <= day)), day, packsFor(i.qty, p.pack));
 			const reg = offer ? pantry.regularOf(offer) : null;
 			return reg && offer && reg.price > offer.price ? sum + ((reg.price - offer.price) * i.qty) / p.pack : sum;
 		}, 0)

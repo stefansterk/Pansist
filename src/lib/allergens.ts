@@ -42,6 +42,22 @@ const WORDS: [Allergen, RegExp][] = [
 	['selderij', /selderij/],
 	['mosterd', /mosterd/]
 ];
+/** Woorden waar een kort woord toevallig in zit: prei en aardbei zijn geen ei, slagroom is geen sla. */
+const NOT_SHORT = /^(preien?|prei\w*|\w*bei(en|tjes)?|\w*brei|\w*wei|allerlei|eigen\w*|eiken\w*|uit(?!je)\w*|slag\w*|hamburger\w*)$/;
+/**
+ * Of een naam over dit woord gaat. Bij korte woorden (ei, ui, vis) telt alleen het begin of het eind van een woord,
+ * anders is prei een ei en fruit een ui.
+ */
+export function mentions(name: string, word: string): boolean {
+	const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+	const w = plain(word);
+	if (!w) return false;
+	// "Glutenvrije pasta" en "zonder noten" gaan juist over wat er niet in zit. "Ei, vrije uitloop" niet: dus alleen aan elkaar.
+	const esc = w.replace(/[^a-z0-9]/g, '\\$&');
+	const n = plain(name).replace(new RegExp(`${esc}(en)?-?vrije?(?![a-z])|(zonder|geen) (toegevoegde )?${esc}\\w*`, 'g'), ' ');
+	if (w.length > 3) return n.includes(w);
+	return n.split(/[^a-z0-9]+/).some((t) => t === w || (!NOT_SHORT.test(t) && (t.startsWith(w) || ['', 'en', 'eren', 'tje', 'tjes'].some((e) => t.endsWith(w + e)))));
+}
 /** Welk allergeen hoort bij een ingevulde allergie, zoals "melk" of "glutenvrij"? */
 export function allergenOf(word: string): Allergen | null {
 	const w = word.trim().toLowerCase();

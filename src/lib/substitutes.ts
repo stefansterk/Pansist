@@ -1,6 +1,6 @@
 import type { Diet, Product } from './types';
-import { piecesIn } from './format';
-import { allergyHits, counted } from './allergens';
+import { piecesIn } from './format.ts';
+import { allergyHits, counted, mentions } from './allergens.ts';
 
 /**
  * Rekenregels voor vervangers, zonder app-gegevens zodat ze los te testen zijn.
@@ -10,7 +10,6 @@ import { allergyHits, counted } from './allergens';
 export type Sub = Pick<Product, 'id' | 'name' | 'unit' | 'pack' | 'diet'> & { pieces?: number | null; allergens?: string[] | null; traces?: string[] | null };
 
 const RANK: Record<Diet, number> = { vegan: 0, vega: 1, vis: 2, vlees: 3 };
-const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 /** Hoeveelheid van het ene product uitgedrukt in de eenheid van het andere; null als dat niet om te rekenen is. */
 export function convert(qty: number, from: Sub, to: Sub): number | null {
@@ -28,7 +27,7 @@ export function convert(qty: number, from: Sub, to: Sub): number | null {
 export function whyNot(want: Sub, sub: Sub, allergies: string[], traces = false): string | null {
 	const inWant = allergyHits(allergies, counted(want, traces));
 	const known = allergyHits(allergies, counted(sub, traces)).find((a) => !inWant.includes(a));
-	const w = known ?? allergies.find((a) => a.trim() && plain(sub.name).includes(plain(a.trim())) && !plain(want.name).includes(plain(a.trim())));
+	const w = known ?? allergies.find((a) => mentions(sub.name, a) && !mentions(want.name, a));
 	if (w) return `${known && !allergyHits(allergies, sub.allergens).includes(known) ? 'kan sporen bevatten van' : 'bevat'} ${w} (allergie)`;
 	if (RANK[sub.diet] > Math.max(RANK[want.diet], RANK.vega)) return RANK[want.diet] <= RANK.vega ? 'is niet vegetarisch' : 'is vlees in plaats van vis';
 	if (convert(1, want, sub) === null) return 'vul eerst het aantal stuks per verpakking in';

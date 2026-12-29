@@ -99,7 +99,7 @@
 		{#if sorted}
 			<label class="naming"><span>Naam van de groep</span><input class="input" maxlength="60" value={p.group_name ?? ''} placeholder={setName([p, ...members].map((x) => x.name))} enterkeyhint="done" onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} onchange={(e) => { const v = e.currentTarget.value; act(() => pantry.renameSet(p, v)); }} /></label>
 		{/if}
-		<p class="lead">{sorted ? 'Sleep je voorkeur bovenaan: die komt erbij met +.' : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
+		<p class="lead">{sorted ? 'Sleep je voorkeur bovenaan: die komt erbij met + en op de boodschappenlijst.' : members.length ? 'Ook goed als dit op is.' : 'Wat is ook goed als dit op is? Gerechten gebruiken dan wat er in huis is.'}</p>
 		{#if members.length}
 			<div class="rows" data-sortlist>
 				{#each rows as m (m.id)}

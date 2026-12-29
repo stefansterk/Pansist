@@ -41,7 +41,7 @@ describe('voorraad_bekijken', () => {
 	test('id, streepjescode en winkel erbij, de rest zoals het was', async () => {
 		const k = (await ai('voorraad_bekijken')).find((p) => p.naam === 'Jonge kaas');
 		assert.deepEqual([k.id, k.streepjescode, k.winkel], [wij.kaas, '8710400000019', 'Albert Heijn']);
-		assert.deepEqual(Object.keys(k).filter((x) => !['id', 'streepjescode', 'winkel'].includes(x)).sort(), ['bevat', 'biologisch', 'categorie', 'eenheid', 'eerst_over_datum', 'in_huis', 'merk', 'minimum', 'naam', 'nutriscore', 'sporen', 'stuks_per_verpakking', 'verpakking', 'vervangbaar_door']);
+		assert.deepEqual(Object.keys(k).filter((x) => !['id', 'streepjescode', 'winkel'].includes(x)).sort(), ['bevat', 'biologisch', 'categorie', 'eenheid', 'eerst_over_datum', 'in_huis', 'merk', 'minimum', 'naam', 'nutriscore', 'sporen', 'stuks_per_verpakking', 'verpakking', 'vervangbaar_door', 'volkoren']);
 		assert.equal((await ai('voorraad_bekijken')).find((p) => p.naam === 'Melk').winkel, null);
 	});
 });

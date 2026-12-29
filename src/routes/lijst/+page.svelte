@@ -445,11 +445,25 @@
 
 	let compareOpen = $state(false);
 	const plan = $derived(ready ? shopping.listPlan : null);
-	/** Wat de keuze voor deze keer scheelt, voor zover we de prijzen kennen. */
-	const planDiff = $derived.by(() => {
-		if (!plan) return '';
-		const s = planSum(shopping.preview(plan));
-		return s.diff === null || Math.abs(s.diff) < 0.005 ? '' : `${s.known === s.moved ? '' : '± '}${fmtEuro(Math.abs(s.diff))} ${s.diff < 0 ? 'goedkoper' : 'duurder'}`;
+	/** Wat een winkelkeuze scheelt, voor zover we de prijzen kennen. */
+	const planText = (rows: ReturnType<typeof shopping.preview>) => {
+		const x = planSum(rows);
+		return x.diff === null || Math.abs(x.diff) < 0.005 ? '' : `${x.known === x.moved ? '' : '± '}${fmtEuro(Math.abs(x.diff))} ${x.diff < 0 ? 'goedkoper' : 'duurder'}`;
+	};
+	const planRows = $derived(plan ? shopping.preview(plan) : []);
+	const planDiff = $derived(planText(planRows));
+	/** Huismerken die niet meegaan: hoeveel, en bij welke winkel ze blijven. */
+	const planStays = $derived.by(() => {
+		const own = planRows.filter((x) => x.own);
+		const at = [...new Set(own.map((x) => x.from.store_id))];
+		return own.length ? `${own.length === 1 ? '1 huismerk blijft' : `${own.length} huismerken blijven`} bij ${at.length === 1 && pantry.store(at[0]) ? pantry.store(at[0])!.name : 'de eigen winkel'}` : '';
+	});
+	// In een winkel kijken en de rest daar ook willen halen: één tik.
+	const restHere = $derived.by(() => {
+		if (!ready || plan || !auth.canEdit || activeStore?.kind !== 'winkel') return null;
+		const rows = shopping.preview({ to: activeStore.id });
+		const n = rows.filter((x) => x.moved).length;
+		return n ? { n, diff: planText(rows) } : null;
 	});
 	let priceFor = $state<string>('');
 	let priceText = $state('');
@@ -495,7 +509,7 @@
 		{/if}
 
 		{#if plan}
-			<div class="note trip"><span>{plan.to === CHEAPEST ? 'Zo goedkoop mogelijk' : `Alles bij ${pantry.store(plan.to)?.name}`}{planDiff ? `, ${planDiff}` : ''}</span>{#if auth.canEdit}<span class="planbtns"><button class="btn link" onclick={() => (compareOpen = true)}>Wijzig</button><button class="btn link" onclick={() => run('keuze', () => shopping.setListPlan(null))} disabled={busy === 'keuze'}>Terug</button></span>{/if}</div>
+			<div class="note trip"><span>{plan.to === CHEAPEST ? 'Zo goedkoop mogelijk' : `Alles bij ${pantry.store(plan.to)?.name}`}{planDiff ? `, ${planDiff}` : ''}{#if planStays}<span class="stays">{planStays}</span>{/if}</span>{#if auth.canEdit}<span class="planbtns"><button class="btn link" onclick={() => (compareOpen = true)}>Wijzig</button><button class="btn link" onclick={() => run('keuze', () => shopping.setListPlan(null))} disabled={busy === 'keuze'}>Terug</button></span>{/if}</div>
 		{/if}
 		{#if missed && store !== 'alle' && auth.canEdit}
 			<div class="card stack missed">
@@ -548,6 +562,10 @@
 			</div>
 		{:else if activeStore?.kind === 'winkel' && groups.length}
 			<button class="btn" onclick={() => run('trip', () => shopping.startTrip(activeStore.id))} disabled={busy === 'trip'}>Ik ga winkelen bij {activeStore.name}</button>
+		{/if}
+
+		{#if restHere && activeStore}
+			<button class="btn takeall" onclick={() => run('keuze', () => shopping.setListPlan({ to: activeStore!.id }))} disabled={busy === 'keuze'}><span>Haal de rest ook bij {activeStore.name}</span><span class="sub">{restHere.n} {restHere.n === 1 ? 'product' : 'producten'}{restHere.diff ? `, ${restHere.diff}` : ''}</span></button>
 		{/if}
 
 		{#if activeStore?.kind === 'winkel' && auth.canEdit}
@@ -925,6 +943,9 @@
 	.out .name { color: var(--muted); }
 	.trip { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 	.trip.on { border-color: var(--green); }
+	.stays { display: block; font-size: 13px; }
+	.takeall { flex-direction: column; gap: 0; min-height: 52px; padding: 6px 18px; }
+	.takeall .sub { margin: 0; font-size: 13px; font-weight: 400; }
 	.planbtns { display: flex; gap: 4px; margin-left: auto; }
 	.tripbtns { display: flex; gap: 8px; }
 	.picks { display: grid; gap: 8px; }

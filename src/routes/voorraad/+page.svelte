@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Scanned } from '#lib/haul.js';
 	import { resolve } from '$app/paths';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import Dock from '#lib/components/Dock.svelte';
@@ -56,7 +57,8 @@
 	let addOpen = $state(false);
 	/** Wat voeg je toe: een product, of restjes. */
 	let addKind = $state<'product' | 'restjes'>('product');
-	const openAdd = (k: typeof addKind = 'product') => { addKind = k; addOpen = true; };
+	let scanNow = $state(false);
+	const openAdd = (k: typeof addKind = 'product', camera = false) => { addKind = k; scanNow = camera; addOpen = true; };
 	let restOpen = $state(false);
 	let restId = $state('');
 	const rest = $derived(kitchen.leftovers.find((l) => l.id === restId));
@@ -115,10 +117,10 @@
 	);
 
 	const checkedLast = $derived(pantry.products.map((p) => (p.checked_at ? dayOf(p.checked_at) : '')).sort().at(-1) ?? '');
-	/** Winkel waar je een gescand product haalde dat zelf nog geen vaste winkel heeft. */
-	let haulStore = $state('');
-	function open(p: Product, view: View = 'hoofd', from = '') {
-		haulStore = from;
+	/** Net gescand: dan kun je de winkel en prijs aanvullen, en meteen door naar het volgende product. */
+	let scan = $state<Scanned | null>(null);
+	function open(p: Product, view: View = 'hoofd', from: Scanned | null = null) {
+		scan = from;
 		detailId = p.id;
 		detailView = view;
 		addOpen = false;
@@ -335,7 +337,7 @@
 	{#if addKind === 'restjes'}
 		<LeftoverForm onSaved={(l) => { addOpen = false; toast.show(`${l.name} staat bij Restjes`); }} />
 	{:else}
-		<AddProduct haul onOpen={(p, from) => open(p, 'hoofd', from)} onDone={(p) => open(p)} />
+		<AddProduct haul {scanNow} onOpen={(p, s) => open(p, 'hoofd', s)} onDone={(p, s) => open(p, 'hoofd', s)} />
 	{/if}
 </Sheet>
 
@@ -348,7 +350,7 @@
 </Sheet>
 
 <Sheet bind:open={detailOpen} bare title={pantry.product(detailId)?.name ?? 'Product'} onBack={() => { const to = backOf(detailView); if (to) detailView = to; return !!to; }}>
-	<ProductDetail productId={detailId} {haulStore} bind:view={detailView} onClose={() => (detailOpen = false)} />
+	<ProductDetail productId={detailId} {scan} bind:view={detailView} onClose={() => (detailOpen = false)} onNext={() => { detailOpen = false; openAdd('product', true); }} />
 </Sheet>
 
 <style>

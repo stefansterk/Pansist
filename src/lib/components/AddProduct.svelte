@@ -20,13 +20,14 @@
 	import { readCode, type Weighed } from '#lib/barcode.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
-	import { loadHaul, newStore, saveHaul } from '#lib/haul.js';
+	import { loadHaul, newStore, saveHaul, type Scanned } from '#lib/haul.js';
 
-	/** onOpen: bestaand product openen, met de winkel waar je het haalde als het product zelf nog geen winkel heeft; onDone: nieuw product opgeslagen */
-	let { onOpen, onDone, askStock = true, haul = false, query = '' }: { onOpen: (p: Product, haulStore?: string) => void; onDone: (p: Product) => void; askStock?: boolean; /** Bij het scannen vragen waar je het haalde. */ haul?: boolean; /** Meteen hierop zoeken. */ query?: string } = $props();
+	/** onOpen: bestaand product openen; onDone: nieuw product opgeslagen. scan: alleen met haul, en als het gescand is */
+	let { onOpen, onDone, askStock = true, haul = false, scanNow = false, query = '' }: { onOpen: (p: Product, scan?: Scanned) => void; onDone: (p: Product, scan?: Scanned) => void; askStock?: boolean; /** Bij het scannen vragen waar je het haalde. */ haul?: boolean; /** Meteen de camera openen. */ scanNow?: boolean; /** Meteen hierop zoeken. */ query?: string } = $props();
 
 	let mode = $state<'search' | 'scan' | 'kaart' | 'form' | 'photos' | 'gewogen'>('search');
 	let savedProduct = $state<Product | null>(null);
+	let savedScan: Scanned | undefined;
 	let sharing = $state<Promise<string>>(Promise.resolve('failed'));
 	// svelte-ignore state_referenced_locally
 	let q = $state(query);
@@ -76,8 +77,11 @@
 		from = from === id ? '' : id;
 		saveHaul(from);
 	}
-	/** Een bestaand product houdt zijn winkel; heeft het er geen, dan kan het productvenster ernaar vragen. */
-	const openScanned = (p: Product) => (from && !p.store_id ? onOpen(p, from) : onOpen(p));
+	/** Dit product komt van een scan, niet uit de zoekresultaten. */
+	let viaScan = false;
+	const scanned = (added: boolean, price = true): Scanned | undefined => (haul && viaScan ? { store: from, added, price } : undefined);
+	// svelte-ignore state_referenced_locally
+	if (scanNow) startScan();
 	let ctrl: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -127,7 +131,7 @@
 
 	function fromOff(o: OffProduct, chosen = '') {
 		const existing = pantry.products.find((p) => p.barcode === o.code);
-		if (existing) return onOpen(existing);
+		if (existing) return onOpen(existing, scanned(false));
 		offUnknown = false;
 		const store = chosen
 			? newStore({ brand: matchStore({ stores: [], brands: o.brands }, pantry.stores)?.id, chosen })
@@ -177,8 +181,10 @@
 		const perKilo = kilo;
 		kilo = null;
 		if (perKilo && p.unit === 'g') await pantry.saveKiloPrice(p, perKilo).catch((e) => toast.show(`De prijs is niet opgeslagen: ${friendlyError(e)}`, 'warn'));
+		const scan = scanned(pantry.stockOf(p.id) > 0, !perKilo);
 		if (share && supabase && p.barcode) {
 			savedProduct = p;
+			savedScan = scan;
 			sharing = contributeToOff(supabase, { barcode: p.barcode, name: p.name, brand: p.brand, unit: p.unit, pack: p.pack, category: p.category, store: pantry.store(p.store_id)?.name ?? null }).then((r) => {
 				if (r === 'added') pantry.patchProduct(p.id, { off_code: p.barcode }).catch(() => {});
 				return r;
@@ -186,10 +192,11 @@
 			mode = 'photos';
 			return;
 		}
-		onDone(p);
+		onDone(p, scan);
 	}
 
 	function manual() {
+		viaScan = false;
 		offUnknown = false;
 		draft = { name: q.trim(), store_id: storeFilter || null };
 		notice = '';
@@ -198,18 +205,19 @@
 
 	async function onCode(code: string, discount: number | null = null) {
 		shared = null;
+		viaScan = true;
 		if (from) saveHaul(from); // het uur gaat opnieuw in
 		const existing = pantry.byCode(code);
 		const info = readCode(code);
 		if (info.kind === 'gewogen' && (!existing || existing.unit === 'g')) {
 			// Alleen kiezen, zonder voorraad (bij 'iets anders gekocht'): dan is het product zelf genoeg.
-			if (existing && !askStock) return openScanned(existing);
+			if (existing && !askStock) return onOpen(existing);
 			weighed = { scan: info, discount, product: existing };
 			if (!existing) catalogLookup(code).then((s) => (shared = s)).catch(() => {});
 			mode = 'gewogen';
 			return;
 		}
-		if (existing) return openScanned(existing);
+		if (existing) return onOpen(existing, scanned(false));
 		// Zo'n code kan bij elke winkel iets anders zijn: wel opzoeken, niet delen.
 		const own = info.kind === 'winkel';
 		mode = 'form';
@@ -236,7 +244,7 @@
 </script>
 
 {#if mode === 'photos' && savedProduct}
-	<OffPhotos product={savedProduct} shared={sharing} onDone={() => savedProduct && onDone(savedProduct)} />
+	<OffPhotos product={savedProduct} shared={sharing} onDone={() => savedProduct && onDone(savedProduct, savedScan)} />
 {:else if mode === 'scan'}
 	<Scanner {onCode} onClose={() => (mode = 'search')}>
 		{#if haul && pantry.stores.length}
@@ -249,8 +257,8 @@
 		{/if}
 	</Scanner>
 {:else if mode === 'gewogen' && weighed}
-	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} onOpen={openScanned} onNew={newWeighed} onOther={otherWeighed}
-		onStocked={(p, g) => { toast.show(`${fmtQty('g', g)} ${p.name} in je voorraad`); openScanned(p); }} />
+	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} onOpen={(p) => onOpen(p, scanned(true, false))} onNew={newWeighed} onOther={otherWeighed}
+		onStocked={(p, g) => { toast.show(`${fmtQty('g', g)} ${p.name} in je voorraad`); onOpen(p, scanned(true, false)); }} />
 {:else if mode === 'kaart'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
 	{#key draft}<QuickProduct {draft} packKnown={picked.packKnown} note={picked.note} {askStock} onSaved={saved} onAdjust={adjust} onBack={() => { notice = ''; mode = 'search'; }} />{/key}
@@ -315,7 +323,7 @@
 			{/if}
 			{#each shown as o (o.code)}
 				{const al = $derived(note(o))}
-				<button class="item" onclick={() => fromOff(o)}>
+				<button class="item" onclick={() => { viaScan = false; fromOff(o); }}>
 					{#if o.image}<img src={o.image} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
 					<span class="txt">
 						<span class="name">{o.name}</span>

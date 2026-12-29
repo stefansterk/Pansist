@@ -35,3 +35,16 @@ export function saveHaul(id: string) {
 		/* geen opslag: dan geldt het alleen voor deze scan */
 	}
 }
+
+/** Wat het productvenster moet weten van een scan. store: '' als er geen winkel gekozen is. */
+export type Scanned = { store: string; /** De voorraad is al bijgewerkt. */ added: boolean; /** De prijs is nog niet bekend uit de code zelf. */ price: boolean };
+
+/** Opnieuw naar de prijs vragen? Niet als je hem de afgelopen week nog bewaarde. */
+export const priceDue = (last: string | null, today: string): boolean => !last || Date.parse(today) - Date.parse(last) >= 7 * 86_400_000;
+
+/** '1,29', '€ 1.29' of '2' naar een bedrag, of null als het geen prijs is. */
+export function readPrice(text: string): number | null {
+	const s = text.replace('€', '').trim().replace(',', '.');
+	if (!/^\d{1,3}(\.\d{0,2})?$/.test(s)) return null;
+	return Number(s) > 0 ? Number(s) : null;
+}

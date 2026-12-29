@@ -17,8 +17,12 @@
 	import { controls } from '#lib/controls.svelte.js';
 	import SubsCard from './SubsCard.svelte';
 	import PriceCard from './PriceCard.svelte';
+	import ScanPrice from './ScanPrice.svelte';
+	import { onlyElsewhere } from '#lib/listPlan.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import type { Scanned } from '#lib/haul.js';
 
-	let { productId, view = $bindable('hoofd'), haulStore = '', onClose }: { productId: string; view?: View; /** Net gescand en bij deze winkel gehaald: aanbieden als vaste winkel, als die er nog niet is. */ haulStore?: string; onClose: () => void } = $props();
+	let { productId, view = $bindable('hoofd'), scan = null, onClose, onNext }: { productId: string; view?: View; /** Net gescand: winkel en prijs aanvullen, en door naar het volgende product. */ scan?: Scanned | null; onClose: () => void; onNext?: () => void } = $props();
 
 	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Groep', zoeken: 'Product kiezen', wijzigen: 'Wijzigen' };
 	const FRACTIONS: { label: string; f: number; say: string; text: string }[] = [
@@ -54,11 +58,26 @@
 	let confirmDelete = $state(false);
 	let menu: HTMLDialogElement | undefined = $state();
 
-	// ---------- vaste winkel, net gescand ----------
+	// ---------- net gescand: winkel, prijs en door naar het volgende ----------
 	let noStore = $state(false);
-	const offerStore = $derived(p && !p.store_id && !noStore ? pantry.store(haulStore) : undefined);
+	const from = $derived(scan?.store ? pantry.store(scan.store) : undefined);
+	const offerStore = $derived(p && from && !p.store_id && !noStore && !onlyElsewhere(p, from.name) ? from : undefined);
+	// svelte-ignore state_referenced_locally
+	const before = pantry.stockOf(productId);
+	const added = $derived(!!scan?.added || stock > before + 1e-9);
+	let priceBox: { flush: () => Promise<boolean> } | undefined = $state();
+	/** Een ingevulde prijs gaat mee; klopt die niet, dan blijf je hier. */
+	const next = (pr: Product, more: boolean) =>
+		act(async () => {
+			if (priceBox && !(await priceBox.flush())) return;
+			if (more) {
+				const undo = await pantry.undoable(pr, () => pantry.add(pr.id, pr.pack, pantry.defaultExpiry(pr)));
+				toast.show(`${pr.name}: ${single ? 'één' : 'één pak'} erbij`, 'ok', 5000, { label: 'Ongedaan maken', run: () => { undo().catch((e) => toast.show(friendlyError(e), 'warn')); } });
+			}
+			onNext?.();
+		});
 	async function keepStore(name: string) {
-		await pantry.patchProduct(productId, { store_id: haulStore });
+		await pantry.patchProduct(productId, { store_id: scan!.store });
 		tell({ text: `${name} is nu de vaste winkel`, undo: () => pantry.patchProduct(productId, { store_id: null }) });
 	}
 
@@ -249,7 +268,9 @@
 {:else if view === 'hoofd'}
 	<div class="head">
 		<div class="who">
-			<h2>{p.name}</h2>
+			<!-- Na een scan begint het venster bij de naam: anders springt bij het prijsveld meteen het toetsenbord open. -->
+			<!-- svelte-ignore a11y_autofocus, a11y_no_noninteractive_tabindex -->
+			<h2 tabindex={scan ? -1 : undefined} autofocus={!!scan}>{p.name}</h2>
 			<div class="meta">
 				<span>{p.brand || catName(p.category)}</span>
 				{#if pantry.isBio(p)}<span class="bio">BIO</span>{/if}
@@ -279,6 +300,7 @@
 				<div class="two"><button onclick={() => (noStore = true)}>Nee</button><button class="ok" onclick={() => act(() => keepStore(offerStore.name))}>Ja, {offerStore.name}</button></div>
 			</div>
 		{/if}
+		{#if from && scan?.price}<ScanPrice bind:this={priceBox} product={p} storeId={from.id} />{/if}
 
 		<div class="rows">
 			{#if stock > 0}{@render row('Houdbaar tot', exp ? fmtDate(exp) : 'lang houdbaar', 'datum', tone(exp))}{/if}
@@ -305,7 +327,7 @@
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 	</div>
 
-	<div class="dock">
+	<div class={['dock', scan && 'scan']}>
 		{@render melding()}
 		<button class="fold" onclick={() => { openPack = !openPack; tell(null); }} aria-expanded={openPack}>{openText}{@render chevron('down', openPack)}</button>
 		{#if openPack}
@@ -333,6 +355,12 @@
 			<div class="now" aria-live="polite"><div class={['big', big.length > 6 && 'long']}>{big}</div><div class="small">{packText(p, parts)}</div></div>
 			<button class="round add" onclick={() => plus(p)} aria-label={single ? 'Eén erbij' : 'Eén pak erbij'}>{@render plusIcon(26)}</button>
 		</div>
+		{#if scan && onNext}
+			<div class={['next', added && 'one']}>
+				<button onclick={() => next(p, false)} class={{ go: added }}>Volgende scannen</button>
+				{#if !added}<button class="go" onclick={() => next(p, true)} aria-label={`${single ? 'Eén' : 'Eén pak'} erbij en volgende scannen`}>+1 en volgende</button>{/if}
+			</div>
+		{/if}
 		{#if controls.low}<div class="low"><button onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen">Wijzigen</button><button onclick={onClose}>Sluiten</button></div>{/if}
 	</div>
 {:else}
@@ -424,6 +452,14 @@
 	.withback { display: flex; align-items: center; gap: 6px; }
 	.withback .find { flex: 1; min-width: 0; }
 	:global(.left) .withback { flex-direction: row; }
+	h2:focus { outline: none; }
+	/* Typ je de prijs, dan schuift de onderbalk mee; anders blijft er boven het toetsenbord te weinig over. */
+	:global(.typing) .dock.scan { position: static; }
+	.next { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+	.next.one { grid-template-columns: 1fr; }
+	.next button { min-height: 50px; padding: 0 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 15px; font-weight: 600; }
+	.next .go { border-color: var(--green); background: var(--green); color: #fff; }
+	:global(.left) .next .go { order: -1; }
 	.low { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 	.low button { min-height: 46px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 15px; font-weight: 600; }
 	:global(.left) .low button:last-child { order: -1; }
@@ -516,7 +552,7 @@
 	@media (min-width: 640px) { .menu { margin: auto; } }
 	@media (prefers-color-scheme: dark) {
 		.soon { color: var(--yellow) !important; }
-		.round.add, .done { color: #0d1f16; }
+		.round.add, .done, .next .go { color: #0d1f16; }
 		.two .toss { color: #3a0d09; }
 		.note-bar { background: #eef2ee; color: #13251d; }
 		.note-bar .undo { color: #075c2e; }

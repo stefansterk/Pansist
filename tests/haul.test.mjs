@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HAUL_MS, newStore, readHaul } from '../src/lib/haul.ts';
+import { HAUL_MS, newStore, priceDue, readHaul, readPrice } from '../src/lib/haul.ts';
 
 const ids = ['ah', 'lidl'];
 const at = 1_000_000_000;
@@ -20,4 +20,12 @@ test('waar gehaald: huismerk gaat voor je keuze, je keuze voor een gok', () => {
 	assert.equal(newStore({ brand: null, chosen: 'lidl', guess: 'ah' }), 'lidl');
 	assert.equal(newStore({ chosen: '', guess: 'ah' }), 'ah');
 	assert.equal(newStore({ chosen: '' }), null);
+});
+
+test('prijs na het scannen: alleen een echt bedrag, en niet elke week opnieuw', () => {
+	for (const [t, n] of [['1,29', 1.29], ['€ 1.29', 1.29], [' 2 ', 2], ['0,5', 0.5], ['12,', 12]]) assert.equal(readPrice(t), n, t);
+	for (const t of ['', '0', '0,00', '-1', 'abc', '1,2,3', '1,299', '1290']) assert.equal(readPrice(t), null, t);
+	assert.equal(priceDue(null, '2026-12-29'), true);
+	assert.equal(priceDue('2026-12-23', '2026-12-29'), false);
+	assert.equal(priceDue('2026-12-22', '2026-12-29'), true);
 });

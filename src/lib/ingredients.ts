@@ -108,8 +108,19 @@ export function matchProduct(name: string, products: Product[]): Product | null 
 	return score >= 40 ? best : null;
 }
 
-/** Hoeveelheid van een ingrediënt in de eenheid van het product, of null als dat niet om te rekenen is. */
-export function inProductUnit(qty: number | null, unit: string | null, product: Pick<Product, 'unit' | 'pack'> & { pieces?: number | null }): number | null {
+/** Milliliter in een eetlepel en een theelepel. */
+const SPOON_ML = new Map([['el', 15], ['tl', 5]]);
+export const isSpoon = (unit: string | null): boolean => {
+	const word = (unit ?? '').trim().toLowerCase();
+	return SPOON_ML.has(UNIT_ALIASES.find(([re]) => re.test(word))?.[1] ?? '');
+};
+
+/**
+ * Hoeveelheid van een ingrediënt in de eenheid van het product, of null als dat niet om te rekenen is.
+ * Tussen g en ml gaat het via het gewicht van een eetlepel (15 ml): spoon_g, leeg = 15 g.
+ * Dezelfde regels staan in de database in private.unit_fits.
+ */
+export function inProductUnit(qty: number | null, unit: string | null, product: Pick<Product, 'unit' | 'pack' | 'pieces' | 'spoon_g'>): number | null {
 	if (qty === null) return null;
 	// Ook zoals mensen en AI het schrijven: kg, zakje, tenen.
 	const word = (unit ?? '').trim().toLowerCase();
@@ -117,6 +128,11 @@ export function inProductUnit(qty: number | null, unit: string | null, product: 
 	const u = alias?.[1] ?? (word || 'st');
 	qty *= alias?.[2] ?? 1;
 	if (u === product.unit) return qty;
+	if (product.unit !== 'st' && (u === 'g' || u === 'ml' || SPOON_ML.has(u))) {
+		const perSpoon = Number(product.spoon_g) || 15;
+		const ml = u === 'g' ? (qty * 15) / perSpoon : qty * (SPOON_ML.get(u) ?? 1);
+		return product.unit === 'ml' ? ml : (ml * perSpoon) / 15;
+	}
 	if (u === 'pak' || u === 'blik' || u === 'zak') return qty * product.pack;
 	if ((u === 'st' || u === 'plak') && product.unit !== 'st' && product.pieces) return (qty * product.pack) / product.pieces;
 	if (product.unit === 'st' && u === 'teen') return qty / 10; // ongeveer 10 tenen per bol knoflook

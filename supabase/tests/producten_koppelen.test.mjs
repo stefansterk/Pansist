@@ -247,8 +247,17 @@ describe('gerecht_bijwerken en koppelingen', () => {
 
 test('controlecijfer en omrekenen: de database zegt hetzelfde als de app', async () => {
 	for (const c of ['8710400000082', '8710400000083', '96385074', '96385075', '036000291452', '18710400000089', '12', '', 'abcdefgh', '1234567890']) assert.equal((await rij('select private.valid_barcode($1) x', [c])).x, validChecksum(c), c);
-	for (const p of [{ unit: 'g', pack: 500, pieces: null }, { unit: 'g', pack: 500, pieces: 4 }, { unit: 'st', pack: 1, pieces: null }, { unit: 'ml', pack: 1000, pieces: null }])
-		for (const u of [null, 'st', 'stuks', 'g', 'gram', 'kg', 'ml', 'l', 'dl', 'el', 'tl', 'pak', 'zakje', 'blikjes', 'tenen', 'teen', 'plakjes', 'bosje', 'bakje'])
-			assert.equal((await rij(`select private.unit_fits(2, $1, jsonb_populate_record(null::products, $2)) x`, [u, JSON.stringify(p)])).x, inProductUnit(2, u, p) !== null, `${u} / ${p.unit} ${p.pieces}`);
+	for (const p of [{ unit: 'g', pack: 500, pieces: null }, { unit: 'g', pack: 500, pieces: 4 }, { unit: 'st', pack: 1, pieces: null }, { unit: 'ml', pack: 1000, pieces: null }, { unit: 'g', pack: 500, pieces: null, spoon_g: 7.5 }, { unit: 'ml', pack: 125, pieces: null, spoon_g: 9 }, { unit: 'st', pack: 6, pieces: null, spoon_g: 9 }])
+		for (const u of [null, 'st', 'stuks', 'g', 'gram', 'kg', 'ml', 'l', 'dl', 'el', 'EL', 'eetl', 'eetlepel', 'eetlepels', 'tl', 'theel', 'theelepel', 'theelepels', 'lepel', 'pak', 'zakje', 'blikjes', 'tenen', 'teen', 'plakjes', 'bosje', 'bakje'])
+			assert.equal((await rij(`select private.unit_fits(2, $1, jsonb_populate_record(null::products, $2)) x`, [u, JSON.stringify(p)])).x, inProductUnit(2, u, p) !== null, `${u} / ${p.unit} ${p.pieces} ${p.spoon_g}`);
 	assert.deepEqual([inProductUnit(1.5, 'kg', { unit: 'g', pack: 500 }), inProductUnit(1, 'zakje', { unit: 'g', pack: 35 }), inProductUnit(2, 'tenen', { unit: 'st', pack: 1 })], [1500, 35, 0.2]);
+});
+
+test('gram per eetlepel: mag leeg, anders meer dan 0 en hooguit 50; unit_fits blijft afgeschermd', async () => {
+	const p = (await rij(`insert into products(household_id, name, unit, pack, category) select id, 'Bloem voor lepels', 'g', 1000, 'kruiden' from households limit 1 returning id, spoon_g`));
+	assert.equal(p.spoon_g, null);
+	for (const n of [0.1, 7.5, 50]) assert.equal(Number((await rij('update products set spoon_g = $2 where id = $1 returning spoon_g', [p.id, n])).spoon_g), n);
+	for (const n of [0, -1, 50.1]) await assert.rejects(rij('update products set spoon_g = $2 where id = $1 returning 1', [p.id, n]), /products_spoon_g_check/);
+	assert.equal((await rij(`select proacl::text a from pg_proc where proname = 'unit_fits'`)).a, '{postgres=X/postgres}');
+	await rij('delete from products where id = $1 returning 1', [p.id]);
 });

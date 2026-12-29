@@ -68,10 +68,12 @@
 		if (!(Number(f.pack) > 0)) return (error = 'Vul een verpakkingsgrootte in.');
 		const pieces = f.unit !== 'st' && f.pieces ? Number(f.pieces) : null;
 		if (pieces !== null && (!Number.isInteger(pieces) || pieces < 2 || pieces > 500)) return (error = 'Vul bij aantal stuks een heel getal van 2 tot 500 in, of laat het leeg.');
+		const spoon_g = f.unit === 'g' && f.spoon_g ? Number(f.spoon_g) : null;
+		if (spoon_g !== null && !(spoon_g > 0 && spoon_g <= 50)) return (error = 'Vul bij gram per eetlepel een getal tot en met 50 in, of laat het leeg.');
 		if ([fiber, salt].some((x) => x.trim() && per100(x) === undefined)) return (error = 'Vul bij vezels en zout een getal van 0 tot 100 in, of laat het leeg.');
 		busy = true;
 		try {
-			const p = await pantry.saveProduct({ ...f, nutrition: nutrition(), pieces, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
+			const p = await pantry.saveProduct({ ...f, nutrition: nutrition(), pieces, spoon_g, pack: Number(f.pack), min_qty: Number(f.min_qty) || 0, shelf_days: f.shelf_days ? Number(f.shelf_days) : null });
 			if (isNew && startStock > 0) await pantry.add(p.id, startStock * p.pack, pantry.defaultExpiry(p));
 			onSaved(p, offUnknown && shareOff && canContribute(p));
 		} catch (err) {
@@ -113,6 +115,13 @@
 			<label for="pf-pieces">Aantal stuks in de verpakking (mag leeg)</label>
 			<input id="pf-pieces" class="input" type="number" inputmode="numeric" min="2" max="500" step="1" bind:value={f.pieces} placeholder="Bijv. 8 wraps" />
 			<span class="hint">Dan rekent de app "4 wraps" in een gerecht zelf om.</span>
+		</div>
+	{/if}
+	{#if more && f.unit === 'g'}
+		<div class="field">
+			<label for="pf-spoon">Gram per eetlepel (mag leeg)</label>
+			<input id="pf-spoon" class="input" type="number" inputmode="decimal" min="0.1" max="50" step="any" bind:value={f.spoon_g} placeholder="15" />
+			<span class="hint">Leeg = 15 g. Bloem en gedroogde kruiden wegen minder.</span>
 		</div>
 	{/if}
 

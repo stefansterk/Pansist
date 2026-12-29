@@ -3,9 +3,9 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { flushSync } from 'svelte';
-	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, splitIngredients } from '#lib/ingredients.js';
+	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, inProductUnit, isSpoon, splitIngredients } from '#lib/ingredients.js';
 	import { UNITS, findProducts, readQty, showQty, stepQty, usualAmount } from '#lib/amounts.js';
-	import { fmtStock } from '#lib/format.js';
+	import { fmtQty, fmtStock } from '#lib/format.js';
 	import { toTop } from '#lib/stick.js';
 	import { DISH_GROUPS, groupName, groupsFromName, groupsOf, type DishGroup } from '#lib/dishGroups.js';
 	import { DIETS, type Diet, type Product, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
@@ -128,6 +128,13 @@
 	let allUnits = $state(false);
 	const units = $derived(UNITS.filter((u, i) => i < 5 || allUnits || u.id === panel?.unit));
 	const badQty = $derived(!!panel?.qty.trim() && readQty(panel.qty) === null);
+
+	/** Eetlepels en theelepels: wat dat is in de eenheid van het gekoppelde product, zoals 60 ml. */
+	function inSpoons(p: Panel): string {
+		const prod = isSpoon(p.unit) ? pantry.product(p.product_id ?? '') : undefined;
+		const n = prod ? inProductUnit(readQty(p.qty), p.unit, prod) : null;
+		return prod && n ? fmtQty(prod.unit, n) : '';
+	}
 
 	/** Lijst plakken: null = dicht. */
 	let paste = $state<string | null>(null);
@@ -311,6 +318,7 @@
 			<input class={{ bad: badQty }} inputmode="decimal" bind:value={p.qty} placeholder="–" maxlength="8" aria-label="Hoeveelheid" aria-invalid={badQty} onfocus={(e) => e.currentTarget.select()} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!badQty) finish(); } }} />
 			<button class="pm" type="button" onclick={() => (p.qty = showQty(stepQty(readQty(p.qty), p.unit, 1)))} aria-label="Hoeveelheid meer">+</button>
 		</div>
+		{#if inSpoons(p)}<p class="hint conv" aria-live="polite">= {inSpoons(p)}</p>{/if}
 		<div class="units" role="group" aria-label="Eenheid">
 			{#each units as u (u.id)}<button type="button" class={{ on: p.unit === u.id }} aria-pressed={p.unit === u.id} onclick={() => (p.unit = u.id)}>{u.name}</button>{/each}
 			{#if !allUnits}<button type="button" class="moreu" onclick={() => (allUnits = true)} aria-label="Andere eenheden">Meer</button>{/if}
@@ -474,6 +482,7 @@
 	.amount { margin: 8px 0; padding: 14px; display: flex; flex-direction: column; gap: 12px; border: 2px solid var(--green); border-radius: 14px; }
 	.head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 	.head strong { font-size: 17px; overflow-wrap: anywhere; }
+	.conv { text-align: center; }
 	.head .hint { flex-shrink: 0; max-width: 50%; text-align: right; }
 	.qty { display: flex; justify-content: center; align-items: center; gap: 14px; }
 	.qty .pm { width: 48px; height: 48px; font-size: 22px; }

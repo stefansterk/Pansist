@@ -1,7 +1,7 @@
 // Getypte en geplakte ingrediëntenlijsten. Draaien: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitIngredients } from '../src/lib/ingredients.ts';
+import { fmtIngredientQty, inProductUnit, isSpoon, splitIngredients } from '../src/lib/ingredients.ts';
 
 const kort = (t) => splitIngredients(t).map((x) => (x.alt ? 'OF ' : '') + x.text);
 
@@ -18,3 +18,46 @@ test('andere zinnen met "of" blijven heel', () => {
 	assert.deepEqual(kort('200 g koffie'), ['200 g koffie']);
 });
 test('leeg geeft niets', () => assert.deepEqual(kort(' \n\n'), []));
+
+const ml = { unit: 'ml', pack: 125 };
+const g = (spoon_g = null) => ({ unit: 'g', pack: 500, spoon_g });
+const st = { unit: 'st', pack: 6 };
+test('eetlepels en theelepels in de eenheid van het product', () => {
+	assert.equal(inProductUnit(4, 'el', ml), 60);
+	assert.equal(inProductUnit(1, 'tl', ml), 5);
+	assert.equal(inProductUnit(1, 'l', ml), 1000);
+	assert.equal(inProductUnit(1, 'el', g()), 15);
+	assert.equal(inProductUnit(1, 'tl', g(7.5)), 2.5);
+	assert.equal(inProductUnit(2, 'eetlepels', g(9)), 18);
+	assert.equal(inProductUnit(2, 'Theelepel', ml), 10);
+	assert.equal(inProductUnit(null, 'el', ml), null);
+});
+test('gram en milliliter onderling, beide kanten op', () => {
+	assert.equal(inProductUnit(100, 'ml', g(9)), 60);
+	assert.equal(inProductUnit(100, 'ml', g()), 100);
+	assert.equal(inProductUnit(1, 'dl', g(9)), 60);
+	assert.equal(inProductUnit(60, 'g', { ...ml, spoon_g: 9 }), 100);
+	assert.equal(inProductUnit(0.5, 'kg', ml), 500);
+	// Zelfde eenheid: spoon_g doet er dan niet toe.
+	assert.equal(inProductUnit(200, 'g', g(9)), 200);
+	assert.equal(inProductUnit(200, 'ml', { ...ml, spoon_g: 9 }), 200);
+	// De database kan het getal als tekst sturen.
+	assert.equal(inProductUnit(100, 'ml', g('9')), 60);
+});
+test('een product in stuks: el, tl, g en ml zijn niet om te rekenen; de rest werkt zoals het was', () => {
+	for (const u of ['el', 'tl', 'g', 'ml', 'kg', 'l']) assert.equal(inProductUnit(2, u, { ...st, spoon_g: 9 }), null, u);
+	assert.equal(inProductUnit(2, 'pak', g(9)), 1000);
+	assert.equal(inProductUnit(1, 'blik', ml), 125);
+	assert.equal(inProductUnit(1, 'zakje', st), 6);
+	assert.equal(inProductUnit(2, 'st', { ...g(9), pieces: 5 }), 200);
+	assert.equal(inProductUnit(2, 'plakjes', { ...g(), pieces: 10 }), 100);
+	assert.equal(inProductUnit(2, 'stuks', g()), null);
+	assert.equal(inProductUnit(2, 'tenen', st), 0.2);
+	for (const u of ['bos', 'snuf', 'bakje', 'constructor']) assert.equal(inProductUnit(1, u, ml), null, u);
+	assert.deepEqual([isSpoon('el'), isSpoon('theelepels'), isSpoon('ml'), isSpoon(null)], [true, true, false, false]);
+});
+test('gerecht voor 4 met 4 el, gekookt voor 2: toont 2 el en rekent met 30 ml', () => {
+	const factor = 2 / 4;
+	assert.equal(fmtIngredientQty(4 * factor, 'el'), '2 el');
+	assert.equal(inProductUnit(4 * factor, 'el', ml), 30);
+});

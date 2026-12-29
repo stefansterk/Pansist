@@ -19,6 +19,8 @@
 			</button>
 		</div>{/if}
 		{#if open}{@render children()}{/if}
+		<!-- Knoppen onderin: sluiten kan dan zonder naar boven te reiken. Heeft het venster zelf al zulke knoppen, dan blijft deze weg. -->
+		{#if !bare}<div class="foot"><button type="button" class="btn" onclick={() => (open = false)}>Sluiten</button></div>{/if}
 	</div>
 </dialog>
 
@@ -30,5 +32,17 @@
 	.inner.bare { padding: 0; }
 	.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 	.bar h2 { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.foot { display: none; }
+	:global(.left) .bar { flex-direction: row-reverse; }
+	:global(.left) .bar h2 { flex: 1; }
+	:global(.low) dialog { max-height: min(84dvh, calc(var(--seen, 100dvh) - 12px)); }
+	:global(.low) .inner:not(.bare):not(:has(:global(.savebar), :global(.closes))) { padding-bottom: 0; }
+	:global(.low) .inner:not(:has(:global(.savebar), :global(.closes))) > .foot { position: sticky; bottom: 0; z-index: 4; display: block; margin: 14px -16px 0; padding: 8px 16px calc(env(safe-area-inset-bottom) + 10px); background: var(--bg); border-top: 1px solid var(--line); }
+	:global(.low) .inner:not(:has(:global(.savebar), :global(.closes))) .close { display: none; }
+	/* Een eigen sluitknop in het venster (klasse closes) vervangt het kruisje bovenin. */
+	:global(.low) .inner:has(:global(.closes)) .close { display: none; }
+	:global(.low) .inner :global(.stack > .closes) { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 10px); z-index: 4; box-shadow: 0 0 0 8px var(--bg); }
+	:global(.low.typing) .inner > .foot { position: static !important; }
+	.foot .btn { width: 100%; }
 	.close { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; border: none; background: var(--card); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 </style>

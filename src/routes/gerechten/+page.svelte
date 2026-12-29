@@ -1,5 +1,8 @@
 <script lang="ts">
 	import AddButton from '#lib/components/AddButton.svelte';
+	import Dock from '#lib/components/Dock.svelte';
+	import SearchDock from '#lib/components/SearchDock.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -43,6 +46,10 @@
 	/** Alleen soorten waar je gerechten van hebt. */
 	const types = $derived(MEAL_TYPES.filter((t) => nOf(t.id) || type === t.id));
 	const typeName = $derived(MEAL_TYPES.find((t) => t.id === type)?.name.toLowerCase() ?? '');
+	let filterOpen = $state(false);
+	let listTop: HTMLElement | undefined = $state();
+	/** Wat er nu gefilterd is, voor op de knop. */
+	const filterNames = $derived([type === 'alle' ? '' : (MEAL_TYPES.find((t) => t.id === type)?.name ?? ''), groups.find((g) => g.id === inGroup)?.name ?? '', { alle: '', vegan: 'Plantaardig', vega: 'Vegetarisch', vis: 'Vis', vlees: 'Vlees' }[diet]].filter(Boolean));
 	/** Nieuw gerecht; staat er een soort aan, dan is die alvast ingevuld. */
 	const blank = () => ({ name: '', ...(type === 'alle' ? {} : { meal_type: type }) });
 	let wiping = $state<Recipe | null>(null);
@@ -107,6 +114,23 @@
 	}
 </script>
 
+{#snippet filters()}
+	{#if types.length > 1}<div class="chips" role="group" aria-label="Voor welke maaltijd">
+		<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alle soorten</button>
+		{#each types as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name} ({nOf(t.id)})</button>{/each}
+	</div>{/if}
+	{#if groups.length}
+		<div class="chips" role="group" aria-label="Groep">
+			{#each groups as g (g.id)}<button class={{ on: inGroup === g.id }} aria-pressed={inGroup === g.id} onclick={() => (group = inGroup === g.id ? null : g.id)}>{g.name} ({g.n})</button>{/each}
+		</div>
+	{/if}
+	<div class="chips" role="group" aria-label="Dieet">
+		{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
+			<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{#if id === 'alle'}{label}{:else}<DietMark diet={id as Diet} plain />{/if}</button>
+		{/each}
+	</div>
+{/snippet}
+
 <svelte:head><title>Gerechten · Pansist</title></svelte:head>
 
 <main class="page stack">
@@ -128,21 +152,8 @@
 			<button class="btn primary" onclick={openAdd}>Gerecht toevoegen</button>
 		</div>
 	{:else}
-		<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" /></div>
-		{#if types.length > 1}<div class="chips" role="group" aria-label="Voor welke maaltijd">
-			<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alle soorten</button>
-			{#each types as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name} ({nOf(t.id)})</button>{/each}
-		</div>{/if}
-		{#if groups.length}
-			<div class="chips" role="group" aria-label="Groep">
-				{#each groups as g (g.id)}<button class={{ on: inGroup === g.id }} aria-pressed={inGroup === g.id} onclick={() => (group = inGroup === g.id ? null : g.id)}>{g.name} ({g.n})</button>{/each}
-			</div>
-		{/if}
-		<div class="chips" role="group" aria-label="Dieet">
-			{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
-				<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{#if id === 'alle'}{label}{:else}<DietMark diet={id as Diet} plain />{/if}</button>
-			{/each}
-		</div>
+		{#if controls.low}<div bind:this={listTop}></div>{:else}<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek een gerecht" bind:value={q} aria-label="Zoek een gerecht" /></div>
+		{@render filters()}{/if}
 		<ul class="card list">
 			{#each list as { r, ds, av, gaps, cost, ns, last } (r.id)}
 				<li class="dish">
@@ -180,8 +191,26 @@
 			</ul>
 		</details>
 	{/if}
-	{#if auth.member}<AddButton label="Gerecht toevoegen" onclick={openAdd} />{/if}
+	{#if auth.member && controls.low && kitchen.loaded}
+		{#if kitchen.recipes.length}
+			<SearchDock bind:q placeholder="Zoek een gerecht" top={listTop} active={filterNames.length > 1 ? `${filterNames.length} filters` : (filterNames[0] ?? '')} bind:open={filterOpen}>
+				<AddButton label="Gerecht toevoegen" onclick={openAdd} />
+			</SearchDock>
+		{:else}
+			<Dock label="Knoppen van dit scherm"><AddButton label="Gerecht toevoegen" onclick={openAdd} /></Dock>
+		{/if}
+	{:else if auth.member && !controls.low}<AddButton label="Gerecht toevoegen" onclick={openAdd} />{/if}
 </main>
+
+<Sheet bind:open={filterOpen} title="Laat zien">
+	<div class="stack wrap">
+		{@render filters()}
+		<div class="two">
+			<button class="btn" onclick={() => { type = 'alle'; group = null; diet = 'alle'; }} disabled={!filterNames.length}>Alles tonen</button>
+			<button class="closes btn primary" onclick={() => (filterOpen = false)}>{list.length} {list.length === 1 ? 'gerecht' : 'gerechten'}</button>
+		</div>
+	</div>
+</Sheet>
 
 <Confirm bind:open={wipeOpen} title={`${wiping?.name ?? ''} definitief wissen?`} text="Dit kan niet ongedaan worden. Dagen waarop jullie dit aten, raken de naam van het gerecht kwijt." confirmLabel="Definitief wissen" danger onConfirm={async () => { if (wiping) await kitchen.deleteRecipe(wiping.id); }} />
 
@@ -225,6 +254,10 @@
 	.chips button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
+	/* In het venster is er plek om alles te laten zien, zonder opzij te schuiven. */
+	.wrap .chips { flex-wrap: wrap; overflow: visible; }
+	.wrap .chips button { min-height: 44px; }
+	.wrap .two { position: sticky; bottom: 0; padding: 8px 0 0; background: var(--bg); }
 	.list { list-style: none; margin: 0; padding: 0 14px; }
 	.list li { border-top: 1px solid var(--line); }
 	.list li:first-child { border-top: none; }

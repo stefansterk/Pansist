@@ -2,6 +2,7 @@
 	import DietMark from './DietMark.svelte';
 	import GapMark from './GapMark.svelte';
 	import Heart from './Heart.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import Nutri from './Nutri.svelte';
 	import { allergyText, kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -79,8 +80,9 @@
 		<div class="sub" style="margin: 0">
 			{[r.yield_label ? `levert ${r.yield_label}` : `${r.servings} ${baking ? (r.servings === 1 ? 'portie' : 'porties') : r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null].filter(Boolean).join(' · ')}{#each kitchen.dietsOf(r) as d, i (d)}{i ? ' of ' : ' · '}<DietMark diet={d} />{/each}{[cost ? `${cost.complete ? '' : '± '}${baking ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}` : null, kitchen.isWholegrain(r.id) ? 'volkoren' : kitchen.canWholegrain(r.id) ? 'kan volkoren' : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).map((t) => ` · ${t}`).join('')}
 		</div>
-		<div class="row3">
-			{#if onPlan}<button class="btn primary" onclick={() => onPlan(r.id)}>Inplannen{r.meal_type && r.meal_type !== 'diner' ? ` bij ${MEAL_TYPES.find((t) => t.id === r.meal_type)!.name.toLowerCase()}` : ''}</button>{/if}
+		{#snippet planBtn()}<button class="btn primary" onclick={() => onPlan?.(r.id)}>Inplannen{r.meal_type && r.meal_type !== 'diner' ? ` bij ${MEAL_TYPES.find((t) => t.id === r.meal_type)!.name.toLowerCase()}` : ''}</button>{/snippet}
+		<div class={{ row3: onPlan && !controls.low }}>
+			{#if onPlan && !controls.low}{@render planBtn()}{/if}
 			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}><span class={{ liked: r.favorite }}><Heart on={r.favorite} /></span>Favoriet</button>
 		</div>
 		{#if bad && (bad.allergy.length || bad.avoid.length)}
@@ -157,6 +159,7 @@
 			<button class="btn" onclick={() => (editing = true)}>Wijzigen</button>
 			<button class="btn del" onclick={() => (confirmDelete = true)}>Verwijderen</button>
 		</div>
+		{#if onPlan && controls.low}<div class="savebar"><button class="closes btn" onclick={onClose}>Sluiten</button>{@render planBtn()}</div>{/if}
 	</div>
 	<Confirm bind:open={confirmDelete} title={`${r.name} verwijderen?`} text={deleteText} confirmLabel="Verwijderen" danger onConfirm={async () => { await kitchen.archiveRecipe(r.id); onClose(); }} />
 {/if}

@@ -55,7 +55,7 @@
 	{/if}
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 	{#if empty.length && kitchen.members.length > 1 && kitchen.helpers.length}<button class="btn" onclick={fair} disabled={busy}>{busy ? 'Bezig…' : 'Lege dagen eerlijk verdelen'}</button>{/if}
-	<button class="btn primary" onclick={onClose}>Klaar</button>
+	<button class="closes btn primary" onclick={onClose}>Klaar</button>
 </div>
 
 <style>

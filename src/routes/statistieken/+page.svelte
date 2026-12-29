@@ -1,4 +1,6 @@
 <script lang="ts">
+	import BackLink from '#lib/components/BackLink.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -86,12 +88,14 @@
 <svelte:head><title>Statistieken · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<a class="back" href={resolve('/meer')}>‹ Meer</a>
+	{#snippet period()}
+		<div class="chips" role="group" aria-label="Periode">
+			{#each [7, 30, 90, 365] as d (d)}<button class={{ on: days === d }} onclick={() => (days = d)}>{d === 365 ? 'Jaar' : `${d} dagen`}</button>{/each}
+		</div>
+	{/snippet}
+	<BackLink href={resolve('/meer')} label="Meer" children={controls.low ? period : undefined} />
 	<h1>Statistieken</h1>
-	<div class="chips" role="group" aria-label="Periode">
-		{#each [7, 30, 90, 365] as d (d)}<button class={{ on: days === d }} onclick={() => (days = d)}>{d === 365 ? 'Jaar' : `${d} dagen`}</button>{/each}
-	</div>
-
+	{#if !controls.low}{@render period()}{/if}
 	<div class="tiles">
 		<div class="tile"><span class="big">{home.length}</span><span class="lbl">keer thuis gegeten</span></div>
 		<div class="tile"><span class="big">{veg}</span><span class="lbl">vega-dagen</span></div>
@@ -169,7 +173,6 @@
 </main>
 
 <style>
-	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.chips { display: flex; gap: 8px; overflow-x: auto; }
 	.chips button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }

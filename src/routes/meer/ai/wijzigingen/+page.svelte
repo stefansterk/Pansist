@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackLink from '#lib/components/BackLink.svelte';
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/auth.svelte.js';
 	import { aiChanges, describe, type AiChange, type AiSession } from '#lib/aiChanges.svelte.js';
@@ -57,7 +58,7 @@
 <svelte:document onvisibilitychange={back} />
 
 <main class="page stack">
-	<a class="back" href={resolve('/meer/ai')}>‹ Eigen AI</a>
+	<BackLink href={resolve('/meer/ai')} label="Eigen AI" />
 	<h1>Veranderd door je AI</h1>
 	<p class="sub" style="margin: 0">Blijft 90 dagen staan.</p>
 
@@ -99,7 +100,6 @@
 <Confirm bind:open={askOpen} title={one ? 'Ongedaan maken?' : `${asked.length} wijzigingen ongedaan maken?`} text={question} confirmLabel="Ongedaan maken" onConfirm={undo} />
 
 <style>
-	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; }
 	.small { min-height: 44px; padding: 0 12px; font-size: 14px; flex-shrink: 0; }
 	ul { list-style: none; margin: 0; padding: 0; }

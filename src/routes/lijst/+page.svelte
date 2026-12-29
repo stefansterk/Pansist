@@ -9,6 +9,8 @@
 	import AskPrice from '#lib/components/AskPrice.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import AddButton from '#lib/components/AddButton.svelte';
+	import Dock from '#lib/components/Dock.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import BoughtOther from '#lib/components/BoughtOther.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import SwapPrice from '#lib/components/SwapPrice.svelte';
@@ -70,6 +72,23 @@
 	const isDue = (l: Line, w: 'vandaag' | 'morgen') => (w === 'vandaag' ? !!l.due && l.due <= todayISO() : l.due === addDaysISO(todayISO(), 1));
 	const dueN = $derived({ vandaag: now.filter((l) => isDue(l, 'vandaag')).length, morgen: now.filter((l) => isDue(l, 'morgen')).length });
 	const whenOn = $derived(when && dueN[when] ? when : '');
+
+	// ---------- knoppen onderin ----------
+	let whereOpen = $state(false);
+	const whereName = $derived(store === 'alle' ? 'Alle winkels' : (storeTabs.find((t) => t.id === store)?.name ?? 'Alle winkels'));
+	const whereN = $derived(now.filter((l) => inStore(l) && (!whenOn || isDue(l, whenOn))).length);
+	const whereCount = $derived(`${whereN} ${whenOn ? `voor ${whenOn}` : whereN === 1 ? 'product' : 'producten'}`);
+	/** Een andere winkel of dag: begin weer bovenaan de lijst. */
+	function goStore(id: string) {
+		store = id;
+		whereOpen = false;
+		window.scrollTo(0, 0);
+	}
+	function goWhen(w: typeof when) {
+		when = w;
+		whereOpen = false;
+		window.scrollTo(0, 0);
+	}
 
 	const inStore = (l: Line) => store === 'alle' || (store === 'geen' ? !l.store_id || !pantry.store(l.store_id) : l.store_id === store);
 	const activeStore = $derived(store !== 'alle' && store !== 'geen' ? pantry.store(store) : undefined);
@@ -509,7 +528,7 @@
 	{:else if !ready}
 		<p class="sub">Laden…</p>
 	{:else}
-		{#if pantry.stores.length}
+		{#if pantry.stores.length && !controls.low}
 			<div class="chips" role="tablist" aria-label="Winkel">
 				<button role="tab" aria-selected={store === 'alle'} class={{ on: store === 'alle' }} onclick={() => (store = 'alle')}>Alle ({now.length})</button>
 				{#each storeTabs as t (t.id)}
@@ -569,10 +588,10 @@
 				<div><strong>{who(trip)} {trip.shoppers.length > 1 ? 'zijn' : iShop ? 'bent' : 'is'} aan het winkelen</strong><div class="sub" style="margin: 0">De lijst blijft staan zoals hij is. Wat erbij komt, krijgt het label nieuw.</div></div>
 				<div class="tripbtns">
 					{#if !iShop}<button class="btn small" onclick={() => run('trip', () => shopping.startTrip(trip.store_id))} disabled={busy === 'trip'}>Doe mee</button>{/if}
-					<button class="btn primary small" onclick={() => finish(trip)} disabled={busy === 'trip'}>Afronden</button>
+					{#if !controls.low}<button class="btn primary small" onclick={() => finish(trip)} disabled={busy === 'trip'}>Afronden</button>{/if}
 				</div>
 			</div>
-		{:else if activeStore?.kind === 'winkel' && groups.length}
+		{:else if activeStore?.kind === 'winkel' && groups.length && !controls.low}
 			<button class="btn" onclick={() => run('trip', () => shopping.startTrip(activeStore.id))} disabled={busy === 'trip'}>Ik ga winkelen bij {activeStore.name}</button>
 		{/if}
 
@@ -580,7 +599,7 @@
 			<button class="btn takeall" onclick={() => run('keuze', () => shopping.setListPlan({ to: activeStore!.id }))} disabled={busy === 'keuze'}><span>Haal de rest ook bij {activeStore.name}</span><span class="sub">{restHere.n} {restHere.n === 1 ? 'product' : 'producten'}{restHere.diff ? `, ${restHere.diff}` : ''}</span></button>
 		{/if}
 
-		{#if activeStore?.kind === 'winkel' && auth.canEdit}
+		{#if activeStore?.kind === 'winkel' && auth.canEdit && !controls.low}
 			<button class="btn scan" onclick={() => (labelOpen = true)}>
 				<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 10h8M8 14h5" /></svg>
 				Schaplabel scannen
@@ -595,7 +614,7 @@
 			</div>
 		{/if}
 
-		{#if dueN.vandaag || dueN.morgen}
+		{#if (dueN.vandaag || dueN.morgen) && !controls.low}
 			<div class="chips" role="group" aria-label="Wanneer nodig">
 				<button class={{ on: !whenOn }} onclick={() => (when = '')}>Alles</button>
 				{#if dueN.vandaag}<button class={{ on: whenOn === 'vandaag' }} onclick={() => (when = 'vandaag')}>Voor vandaag ({dueN.vandaag})</button>{/if}
@@ -781,7 +800,25 @@
 			{/if}
 		{/if}
 	{/if}
-	{#if ready}<AddButton label="Iets toevoegen" onclick={openAdd} />{/if}
+	{#if ready && controls.low}
+		<Dock label="Knoppen van dit scherm">
+			{#if pantry.stores.length || dueN.vandaag || dueN.morgen}
+				<button class={['dk', 'grow', 'where', whenOn && 'on']} onclick={() => (whereOpen = true)} aria-haspopup="dialog" aria-label={`Winkel kiezen, nu ${whereName}, ${whereCount}`}>
+					<span class="wt"><span class="wx">{whereName}</span><span class="ws">{whereCount}</span></span>
+					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7" /></svg>
+				</button>
+			{:else}<span class="wt"></span>{/if}
+			{#if activeStore?.kind === 'winkel' && auth.canEdit}
+				<button class="dk" onclick={() => (labelOpen = true)} aria-label="Schaplabel scannen"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 10h8M8 14h5" /></svg></button>
+			{/if}
+			{#if trip}
+				<button class="dk on" onclick={() => finish(trip)} disabled={busy === 'trip'}>Afronden</button>
+			{:else if activeStore?.kind === 'winkel' && groups.length}
+				<button class="dk" onclick={() => run('trip', () => shopping.startTrip(activeStore.id))} disabled={busy === 'trip'} aria-label={`Ik ga winkelen bij ${activeStore.name}`}>Winkelen</button>
+			{/if}
+			<AddButton label="Iets toevoegen" onclick={openAdd} />
+		</Dock>
+	{:else if ready}<AddButton label="Iets toevoegen" onclick={openAdd} />{/if}
 </main>
 
 <Sheet bind:open={deliverOpen} title="Bestelling bezorgd?">
@@ -878,6 +915,26 @@
 
 <Confirm bind:open={rmOpen} title="Van de lijst halen?" text={`Er wordt nu gewinkeld bij ${pantry.store(rmLine?.store_id ?? '')?.name ?? 'deze winkel'}. Misschien ligt ${rmLine?.name ?? 'dit'} al in de kar.`} confirmLabel="Toch weghalen" danger onConfirm={() => run('rm', () => removeNow(rmLine!))} />
 
+<Sheet bind:open={whereOpen} title="Laat zien">
+	<div class="stack">
+		{#if pantry.stores.length}
+			<div class="pickrows" role="radiogroup" aria-label="Winkel">
+				<button role="radio" aria-checked={store === 'alle'} class={{ on: store === 'alle' }} onclick={() => goStore('alle')}><span>Alle winkels</span><span class="n">{now.length}</span></button>
+				{#each storeTabs as t (t.id)}
+					<button role="radio" aria-checked={store === t.id} class={{ on: store === t.id }} onclick={() => goStore(t.id)}>{#if t.color}<StoreDot color={t.color} color2={t.color2} />{/if}<span>{t.name}</span>{#each pantry.store(t.id)?.shoppers ?? [] as id (id)}{#if kitchen.member(id)}<Avatar {id} size={22} />{/if}{/each}<span class="n">{t.n}</span></button>
+				{/each}
+			</div>
+		{/if}
+		{#if dueN.vandaag || dueN.morgen}
+			<div class="chips" role="group" aria-label="Wanneer nodig">
+				<button class={{ on: !whenOn }} onclick={() => goWhen('')}>Alles</button>
+				{#if dueN.vandaag}<button class={{ on: whenOn === 'vandaag' }} onclick={() => goWhen('vandaag')}>Voor vandaag ({dueN.vandaag})</button>{/if}
+				{#if dueN.morgen}<button class={{ on: whenOn === 'morgen' }} onclick={() => goWhen('morgen')}>Voor morgen ({dueN.morgen})</button>{/if}
+			</div>
+		{/if}
+	</div>
+</Sheet>
+
 <Sheet bind:open={outOpen} title="Niet op voorraad">
 	{#if outLine}
 		<div class="stack">
@@ -921,6 +978,10 @@
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 	@media (prefers-color-scheme: dark) { .chips button.on { color: #0d1f16; } }
 	.group { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 6px 0 8px; }
+	.where { justify-content: space-between; }
+	.wt { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
+	.wx { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.ws { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--muted); }
 	.emptylist { text-align: center; }
 	.list { list-style: none; margin: 0; padding: 0 6px 0 4px; }
 	.list li { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); min-height: 58px; }

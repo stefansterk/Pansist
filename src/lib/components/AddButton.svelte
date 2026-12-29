@@ -1,5 +1,6 @@
 <script lang="ts">
-	/** Zwevende knop rechtsonder, boven de tabbalk: binnen bereik van de duim en altijd in beeld. */
+	import { controls } from '#lib/controls.svelte.js';
+	/** De plusknop: in de balk onderin, of zwevend boven de tabbalk. Links of rechts, wat iemand zelf kiest. */
 	let { label, onclick, icon = 'plus', away = false }: { label: string; onclick: () => void; icon?: 'plus' | 'ai'; /** Even weg, bijvoorbeeld tijdens het slepen. Bij scrollen gebeurt dat vanzelf. */ away?: boolean } = $props();
 
 	// Tijdens het scrollen gaat de knop even weg, zodat hij nooit over de lijst hangt.
@@ -16,8 +17,8 @@
 <svelte:window {onscroll} />
 
 <!-- Houdt onderaan ruimte vrij, zodat de knop nooit over de laatste regel blijft staan. -->
-<div class="room" aria-hidden="true"></div>
-<button {onclick} aria-label={label} class={{ away: away || scrolling }}>
+{#if !controls.low}<div class="room" aria-hidden="true"></div>{/if}
+<button {onclick} aria-label={label} class={{ inbar: controls.low, left: controls.left, away: !controls.low && (away || scrolling) }}>
 	{#if icon === 'ai'}
 		<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-10.8 6.7L4.5 19.5l1.3-4.4A7.5 7.5 0 0 1 12.5 4" /><path d="M18 2.5l.9 2.6 2.6.9-2.6.9L18 9.5l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" stroke-width="1" /></svg>
 	{:else}
@@ -36,6 +37,8 @@
 		background: var(--green); color: #fff;
 		box-shadow: 0 4px 14px rgb(0 0 0 / 0.28);
 	}
+	button.left { right: auto; left: max(calc(env(safe-area-inset-left) + 16px), calc(50vw - 264px)); }
+	button.inbar { position: static; flex-shrink: 0; width: 54px; height: 50px; border-radius: 15px; box-shadow: none; }
 	.away { opacity: 0; pointer-events: none; }
 	button:active { transform: scale(0.95); }
 	@media (prefers-color-scheme: dark) { button { color: #0d1f16; } }

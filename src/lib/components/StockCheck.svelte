@@ -37,7 +37,7 @@
 {#if i >= ids.length}
 	<div class="stack">
 		<p style="margin: 0"><strong>Klaar.</strong> {ids.length ? `${ids.length === 1 ? 'Eén product' : `${ids.length} producten`} nagelopen. De boodschappenlijst is meteen bijgewerkt.` : 'Er is niets om na te lopen.'}</p>
-		<button class="btn primary" onclick={onClose}>Sluiten</button>
+		<button class="closes btn primary" onclick={onClose}>Sluiten</button>
 		{#if quick}<button class="btn" onclick={() => { quick = false; i = 0; }}>Ook de rest nalopen ({all.length} producten)</button>{/if}
 	</div>
 {:else}

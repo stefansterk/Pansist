@@ -65,7 +65,7 @@
 <div class="stack">
 	{#if proposals.length + rest.length === 0}
 		<p style="margin: 0">{kitchen.recipes.length < 2 ? 'Voeg eerst een paar gerechten toe, dan kan Pansist voorstellen doen.' : 'Alle dagen zijn al gepland.'}</p>
-		<button class="btn" onclick={onDone}>Sluiten</button>
+		<button class="closes btn" onclick={onDone}>Sluiten</button>
 	{:else}
 		{#if skipped > 0}<div class="note">Voor {skipped === 1 ? 'één dag' : `${skipped} dagen`} zijn er te weinig verschillende gerechten. Voeg er een paar toe of plan die zelf.</div>{/if}
 		{#if repeats}<div class="note">Er zijn te weinig gerechten om {kitchen.prefs.no_repeat_days} dagen niets te herhalen. Bij het klokje zie je hoeveel dagen ertussen zitten.</div>{/if}

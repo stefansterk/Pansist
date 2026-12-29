@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackLink from '#lib/components/BackLink.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError, type Member } from '#lib/auth.svelte.js';
@@ -258,7 +259,7 @@
 <svelte:head><title>Huishouden en account · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<a class="back" href={resolve('/meer')}>‹ Meer</a>
+	<BackLink href={resolve('/meer')} label="Meer" />
 	<div>
 		<h1>Huishouden en account</h1>
 		<div class="sub">{auth.household?.name ?? 'Voorbeeldhuishouden'} · {isConfigured ? members.length : 0} leden</div>
@@ -435,7 +436,6 @@
 	.share > span { display: grid; gap: 2px; }
 	.share input { flex-shrink: 0; }
 	.pick input { width: 24px; height: 24px; accent-color: var(--green); }
-	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.head { display: flex; justify-content: space-between; align-items: center; }
 	.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 	.list li { display: flex; align-items: center; gap: 10px; }

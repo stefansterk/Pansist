@@ -15,6 +15,8 @@
 	import Sheet from '#lib/components/Sheet.svelte';
 	import DaySheet from '#lib/components/DaySheet.svelte';
 	import AddButton from '#lib/components/AddButton.svelte';
+	import Dock from '#lib/components/Dock.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
 	import CooksWeek from '#lib/components/CooksWeek.svelte';
@@ -262,11 +264,22 @@
 			<h1>{title}</h1>
 			<div class="sub">{range}{auth.households.length > 1 ? ` · ${auth.household?.name}` : ''}</div>
 		</div>
-		<div class="nav">
+		{#if !controls.low}<div class="nav">
 			<button onclick={() => offset--} aria-label="Vorige week">‹</button>
 			<button onclick={() => offset++} aria-label="Volgende week">›</button>
-		</div>
+		</div>{/if}
 	</div>
+	{#if controls.low && ready}
+		<Dock label="Knoppen van dit scherm" away={!!drag}>
+			<!-- Vorige staat altijd links van volgende, ook als de rest van de balk omgekeerd is. -->
+			<div class="weeks">
+				<button class="dk" onclick={() => offset--} aria-label="Vorige week"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
+				<button class="dk grow" onclick={() => (offset = 0)} disabled={offset === 0}>{offset === 0 ? title : 'Naar vandaag'}</button>
+				<button class="dk" onclick={() => offset++} aria-label="Volgende week"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg></button>
+			</div>
+			{#if ai.button && !planRecipe}<AddButton icon="ai" label="Vraag je AI" onclick={() => (aiOpen = true)} />{/if}
+		</Dock>
+	{/if}
 
 	{#if planRecipe && kitchen.recipe(planRecipe)}
 		<div class="note banner">
@@ -351,7 +364,7 @@
 				<a class="btn primary" href={resolve('/gerechten')}>Naar Gerechten</a>
 			</div>
 		{/if}
-		{#if ai.button && !planRecipe}<AddButton icon="ai" label="Vraag je AI" away={!!drag} onclick={() => (aiOpen = true)} />{/if}
+		{#if !controls.low && ai.button && !planRecipe}<AddButton icon="ai" label="Vraag je AI" away={!!drag} onclick={() => (aiOpen = true)} />{/if}
 	{/if}
 </main>
 
@@ -531,6 +544,9 @@
 	.grow { flex: 1; min-width: 0; }
 	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 	.nav { display: flex; gap: 8px; }
+	:global(.left) .head { flex-direction: row-reverse; }
+	:global(.left) .head > div:first-child { flex: 1; }
+	.weeks { flex: 1; min-width: 0; display: flex; gap: 8px; }
 	.nav button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 22px; cursor: pointer; }
 	.banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 

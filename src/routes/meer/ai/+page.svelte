@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackLink from '#lib/components/BackLink.svelte';
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { supabase, functionsUrl } from '#lib/supabase.js';
@@ -86,7 +87,7 @@
 <svelte:head><title>Eigen AI · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<a class="back" href={resolve('/meer')}>‹ Meer</a>
+	<BackLink href={resolve('/meer')} label="Meer" />
 	<h1>Eigen AI koppelen</h1>
 	<p class="sub" style="margin: 0">Koppel je eigen AI-app, zoals Claude of ChatGPT. Die kan dan je week, gerechten, voorraad en boodschappenlijst zien, gerechten opslaan, wijzigen en verwijderen, dagen plannen, en producten, boodschappen, restjes, prijzen en aanbiedingen toevoegen. Alleen voor jouw huishouden.</p>
 	<a class="card changes" href={resolve('/meer/ai/wijzigingen')}><span><span class="lbl">Veranderd door je AI</span><br /><span class="sub">Bekijken of ongedaan maken</span></span><span aria-hidden="true">›</span></a>
@@ -175,7 +176,6 @@
 <Confirm bind:open={revokeOpen} title="Sleutel intrekken?" text={revoke ? `"${revoke.label}" werkt daarna niet meer. Je AI-app kan dan niet meer bij Pansist.` : ''} confirmLabel="Intrekken" danger onConfirm={doRevoke} />
 
 <style>
-	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.changes { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
 	.fresh { border: 2px solid var(--green); }
 	.field { display: grid; gap: 6px; }

@@ -13,6 +13,7 @@
 	--danger-soft: #fbe9e7;
 	--radius: 16px;
 	--tabbar: 64px;
+	--dock: 0px;
 	color-scheme: light dark;
 	font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
 	color: var(--ink);
@@ -34,6 +35,8 @@
 		--danger-soft: #3a1f1c;
 	}
 }
+/* Er staat een balk met knoppen boven de tabbalk (Dock.svelte). */
+:root.docked { --dock: 65px; scroll-padding-bottom: calc(var(--tabbar) + var(--dock) + env(safe-area-inset-bottom)); }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body { min-height: 100dvh; }
@@ -44,7 +47,7 @@ a { color: var(--green); }
 button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--green) 55%, transparent); outline-offset: 2px; }
 
-.page { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 20px) 16px calc(var(--tabbar) + env(safe-area-inset-bottom) + 24px); }
+.page { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 20px) 16px calc(var(--tabbar) + var(--dock) + env(safe-area-inset-bottom) + 24px); }
 .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
@@ -62,6 +65,9 @@ button, input { font: inherit; color: inherit; }
 .typing .savebar { position: static; }
 /* Zoekvenster: vaste hoogte, zodat het veld niet verspringt als er minder resultaten zijn. */
 .steady { min-height: min(70dvh, calc(var(--seen, 100dvh) - 110px)); align-content: start; }
+.left .savebar { grid-template-columns: 1.6fr 1fr; }
+.left .savebar > .primary { order: -1; }
+.left .savebar > .error { order: -2; }
 .savebar .error { grid-column: 1 / -1; }
 .getline { font-size: 14px; line-height: 1.4; margin: 0; }
 .getline b { color: var(--amber); }
@@ -78,3 +84,8 @@ button, input { font: inherit; color: inherit; }
 .page > .stick { top: env(safe-area-inset-top); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 textarea { font-family: inherit; }
+/* Eén keuze uit een rij grote knoppen in een venster, bijvoorbeeld een filter of winkel. */
+.pickrows { display: grid; gap: 8px; }
+.pickrows button { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border-radius: 13px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
+.pickrows button.on { border-color: var(--green); background: var(--green-soft); color: var(--green-ink); }
+.pickrows .n { margin-left: auto; font-size: 14px; font-weight: 500; color: var(--muted); }

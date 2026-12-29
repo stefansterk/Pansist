@@ -72,6 +72,7 @@
 <style>
 	dialog { border: none; border-radius: 20px; padding: 22px; width: min(92vw, 420px); background: var(--card); color: var(--ink); }
 	dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+	:global(.low) dialog { margin: auto auto calc(max(env(safe-area-inset-bottom), var(--kb, 0px)) + 16px); }
 	.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 </style>

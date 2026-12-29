@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { controls } from '#lib/controls.svelte.js';
 	import { kitchen, AWAY, awayName, EXTRAS, MEAL_NAMES } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
 	import RecipeForm from './RecipeForm.svelte';
@@ -540,8 +541,9 @@
 				</div>
 			</fieldset>
 		{/if}
-		<div class="savebar">
+		<div class={['savebar', controls.low && existing && 'three']}>
 			{#if error}<div class="error" role="alert">{error}</div>{/if}
+			{#if controls.low && existing}<button class="closes btn shut" onclick={(e) => e.currentTarget.closest('dialog')?.close()} aria-label="Venster sluiten"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></button>{/if}
 			<button class="btn" onclick={clear} disabled={busy}>{existing ? 'Leegmaken' : 'Annuleren'}</button>
 			<button class="btn primary" onclick={save} disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
 		</div>
@@ -549,6 +551,10 @@
 {/if}
 
 <style>
+	.three { grid-template-columns: 50px 1fr 1.4fr; }
+	:global(.left) .three { grid-template-columns: 1.4fr 1fr 50px; }
+	:global(.left) .three .shut { order: 1; }
+	.shut { padding: 0; }
 	.target { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 40px; border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; padding: 0; }
 	.biorow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 	.biorow input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; }

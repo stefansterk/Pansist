@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import AddButton from '#lib/components/AddButton.svelte';
+	import Dock from '#lib/components/Dock.svelte';
+	import SearchDock from '#lib/components/SearchDock.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import { gradeOf } from '#lib/nutri.js';
 	import DietMark from '#lib/components/DietMark.svelte';
 	import GrainMark from '#lib/components/GrainMark.svelte';
@@ -44,7 +47,12 @@
 	}
 
 	let q = $state('');
-	let filter = $state<'alles' | 'standaard' | 'bijna' | 'datum' | 'inhuis'>('alles');
+	type Filter = 'alles' | 'standaard' | 'bijna' | 'datum' | 'inhuis';
+	const FILTERS: { id: Filter; name: string }[] = [{ id: 'alles', name: 'Alles' }, { id: 'standaard', name: 'Standaard in huis' }, { id: 'inhuis', name: 'In huis' }, { id: 'bijna', name: 'Bijna op' }, { id: 'datum', name: 'Datum' }];
+	let filter = $state<Filter>('alles');
+	let filterOpen = $state(false);
+	let listTop: HTMLElement | undefined = $state();
+	const filterN = (id: Filter) => { const n = id === 'standaard' ? counts.standaard : id === 'bijna' ? counts.bijna : id === 'datum' ? counts.datum : 0; return n ? ` (${n})` : ''; };
 	let addOpen = $state(false);
 	/** Wat voeg je toe: een product, of restjes. */
 	let addKind = $state<'product' | 'restjes'>('product');
@@ -242,14 +250,14 @@
 		{#if counts.inhuis > 0}<button class="card check" onclick={() => (checkOpen = true)}><span>{pantry.doubts.length ? `Snelle voorraadcheck, ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'product' : 'producten'}` : 'Voorraad nalopen'}{#if checkedLast}<span class="last">{' · '}laatst {fmtDate(checkedLast)}</span>{/if}</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		{#if kinds}<button class="card check" onclick={() => (kindOpen = true)}><span>{kinds} {kinds === 1 ? 'product' : 'producten'} beter indelen</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		{#if merges.length}<button class="card check" onclick={() => (mergeOpen = true)}><span>{merges.length === 1 ? `${merges[0].length} producten lijken` : `${merges.length} keer lijken producten`} hetzelfde</span><span class="last" aria-hidden="true">›</span></button>{/if}
-		<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" /></div>
-		<div class="chips" role="group" aria-label="Filter">
-			<button class={{ on: filter === 'alles' }} onclick={() => (filter = 'alles')}>Alles</button>
-			<button class={{ on: filter === 'standaard' }} onclick={() => (filter = 'standaard')}>Standaard in huis{counts.standaard ? ` (${counts.standaard})` : ''}</button>
-			<button class={{ on: filter === 'inhuis' }} onclick={() => (filter = 'inhuis')}>In huis</button>
-			<button class={{ on: filter === 'bijna' }} onclick={() => (filter = 'bijna')}>Bijna op{counts.bijna ? ` (${counts.bijna})` : ''}</button>
-			<button class={{ on: filter === 'datum' }} onclick={() => (filter = 'datum')}>Datum{counts.datum ? ` (${counts.datum})` : ''}</button>
-		</div>
+		{#if controls.low}
+			<div bind:this={listTop}></div>
+		{:else}
+			<div class="stick" {@attach stick}><input class="input" type="search" placeholder="Zoek in je voorraad" bind:value={q} aria-label="Zoek in je voorraad" /></div>
+			<div class="chips" role="group" aria-label="Filter">
+				{#each FILTERS as f (f.id)}<button class={{ on: filter === f.id }} onclick={() => (filter = f.id)}>{f.name}{filterN(f.id)}</button>{/each}
+			</div>
+		{/if}
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 
 		{#each groups as g (g.id)}
@@ -293,9 +301,23 @@
 			<p class="sub" style="text-align: center">{filter === 'standaard' && !counts.standaard ? 'Nog geen vaste producten. Open een product, tik op "Altijd in huis" en kies hoeveel je minimaal wilt hebben.' : 'Niets gevonden.'}</p>
 		{/each}
 	{/if}
-	{#if auth.member}<AddButton label="Product toevoegen, of restjes" onclick={() => openAdd()} />{/if}
+	{#if auth.member && controls.low && pantry.loaded}
+		{#if pantry.products.length}
+			<SearchDock bind:q placeholder="Zoek in je voorraad" top={listTop} active={filter === 'alles' ? '' : FILTERS.find((f) => f.id === filter)!.name} bind:open={filterOpen}>
+				<AddButton label="Product toevoegen, of restjes" onclick={() => openAdd()} />
+			</SearchDock>
+		{:else}
+			<Dock label="Knoppen van dit scherm"><AddButton label="Product toevoegen, of restjes" onclick={() => openAdd()} /></Dock>
+		{/if}
+	{:else if auth.member && !controls.low}<AddButton label="Product toevoegen, of restjes" onclick={() => openAdd()} />{/if}
 	<span class="sr-only" role="status">{sorter.said}</span>
 </main>
+
+<Sheet bind:open={filterOpen} title="Laat zien">
+	<div class="pickrows" role="radiogroup" aria-label="Filter">
+		{#each FILTERS as f (f.id)}<button role="radio" aria-checked={filter === f.id} class={{ on: filter === f.id }} onclick={() => { filter = f.id; filterOpen = false; }}><span>{f.name}</span><span class="n">{filterN(f.id).replace(/[ ()]/g, '')}</span></button>{/each}
+	</div>
+</Sheet>
 
 <Sheet bind:open={mergeOpen} title="Samenvoegen?"><MergeCheck onClose={() => (mergeOpen = false)} /></Sheet>
 

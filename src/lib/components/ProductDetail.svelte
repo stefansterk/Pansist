@@ -14,6 +14,7 @@
 	import { catName, type Product } from '#lib/types.js';
 	import ProductForm from './ProductForm.svelte';
 	import Confirm from './Confirm.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import SubsCard from './SubsCard.svelte';
 	import PriceCard from './PriceCard.svelte';
 
@@ -247,8 +248,8 @@
 				{#if gradeOf(p)}<button class="ns" onclick={() => (why = !why)} aria-expanded={why}>Nutri-Score {gradeOf(p)!.toUpperCase()}</button>{/if}
 			</div>
 		</div>
-		<button class="more" onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg></button>
-		{@render closeBtn()}
+		{#if !controls.low}<button class="more" onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg></button>
+		{@render closeBtn()}{/if}
 	</div>
 
 	<div class="body">
@@ -317,10 +318,11 @@
 			<div class="now" aria-live="polite"><div class={['big', big.length > 6 && 'long']}>{big}</div><div class="small">{packText(p, parts)}</div></div>
 			<button class="round add" onclick={() => plus(p)} aria-label={single ? 'Eén erbij' : 'Eén pak erbij'}>{@render plusIcon(26)}</button>
 		</div>
+		{#if controls.low}<div class="low"><button onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen">Wijzigen</button><button onclick={onClose}>Sluiten</button></div>{/if}
 	</div>
 {:else}
 	<div class="head sub-head">
-		<button class="back" onclick={() => go(backOf(view) ?? 'hoofd')} aria-label="Terug"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
+		<button class={['back', controls.low && view !== 'wijzigen' && 'hide']} onclick={() => go(backOf(view) ?? 'hoofd')} aria-label="Terug"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
 		<div class="who"><h2>{TITLES[view]}</h2><div class="meta">{p.name}{view === 'prijs' ? `, ${fmtPack(p)}` : ''}</div></div>
 	</div>
 	<div class="body">
@@ -357,7 +359,8 @@
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 	</div>
 	{#if view === 'zoeken'}
-		<div class="dock plain">
+		<div class={['dock', 'plain', controls.low && 'withback']}>
+			{#if controls.low}<button class="back" onclick={() => go('vervanger')} aria-label="Terug"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>{/if}
 			<label class="find"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-4-4" /></svg><input type="search" bind:value={q} placeholder="Zoek in al je producten" aria-label="Zoek in al je producten" enterkeyhint="search" /></label>
 		</div>
 	{:else if view !== 'wijzigen'}
@@ -402,6 +405,13 @@
 	.more { color: var(--muted); }
 	.close { background: var(--card); }
 	.back { margin-left: -10px; }
+	.hide { display: none; }
+	.withback { display: flex; align-items: center; gap: 6px; }
+	.withback .find { flex: 1; min-width: 0; }
+	:global(.left) .withback { flex-direction: row; }
+	.low { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+	.low button { min-height: 46px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 15px; font-weight: 600; }
+	:global(.left) .low button:last-child { order: -1; }
 	.body { display: flex; flex-direction: column; gap: 18px; padding: 6px 20px 18px; }
 	.why { margin: 0; font-size: 14px; color: var(--muted); }
 	.nowrap { white-space: nowrap; }

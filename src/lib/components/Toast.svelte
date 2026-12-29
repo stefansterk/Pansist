@@ -35,7 +35,7 @@
 </div>
 
 <style>
-	.wrap { position: fixed; inset: auto 0 calc(max(var(--tabbar), var(--kb, 0px)) + env(safe-area-inset-bottom) + 12px) 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); border: none; padding: 0; background: transparent; overflow: visible; pointer-events: none; }
+	.wrap { position: fixed; inset: auto 0 calc(max(var(--tabbar) + var(--dock), var(--kb, 0px)) + env(safe-area-inset-bottom) + 12px) 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); border: none; padding: 0; background: transparent; overflow: visible; pointer-events: none; }
 	.toast button { pointer-events: auto; border: none; background: none; color: inherit; font-weight: 700; text-decoration: underline; min-height: 32px; padding: 0 2px; cursor: pointer; flex-shrink: 0; }
 	.toast { display: flex; align-items: center; gap: 14px; max-width: 520px; background: var(--ink); color: var(--bg); padding: 12px 16px; border-radius: 14px; font-size: 14px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2); }
 	.toast.warn { background: #8a5300; color: #fff; }

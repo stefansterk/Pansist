@@ -14,6 +14,7 @@
 	import { resetStores } from '#lib/stores.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
+	import { controls } from '#lib/controls.svelte.js';
 	import { watchKeyboard } from '#lib/keyboard.js';
 
 	let { children } = $props();
@@ -53,11 +54,19 @@
 		};
 	});
 
+	// Voor de vormgeving: waar staan de knoppen, en staat er nu een balk onderin?
+	$effect(() => {
+		const c = document.documentElement.classList;
+		c.toggle('low', controls.low);
+		c.toggle('left', controls.left);
+		c.toggle('docked', controls.docks > 0);
+	});
+
 	$effect(() => {
 		if (!auth.ready || !isConfigured || isOpen) return;
 		if (!auth.session) goto(resolve('/login'), { replaceState: true });
 		// Alleen lijst: de rest van de app is er voor deze persoon niet.
-		else if (!auth.canEdit && !['/lijst', '/meer/huishouden'].some((p) => page.url.pathname.startsWith(resolve(p as '/lijst'))) && page.url.pathname !== resolve('/meer')) goto(resolve('/lijst'), { replaceState: true });
+		else if (!auth.canEdit && !['/lijst', '/meer/huishouden', '/meer/bediening'].some((p) => page.url.pathname.startsWith(resolve(p as '/lijst'))) && page.url.pathname !== resolve('/meer')) goto(resolve('/lijst'), { replaceState: true });
 	});
 </script>
 

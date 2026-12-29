@@ -45,7 +45,7 @@
 		{/each}
 	</ul>
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
-	<button class="btn primary" onclick={onClose}>Klaar</button>
+	<button class="closes btn primary" onclick={onClose}>Klaar</button>
 </div>
 
 <style>

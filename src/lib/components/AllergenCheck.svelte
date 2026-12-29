@@ -84,7 +84,7 @@
 			<p style="margin: 0">{skipped.length ? `Klaar. ${skipped.length} overgeslagen; die blijven op niet ingevuld staan.` : 'Van alle producten zijn de allergenen ingevuld.'}</p>
 		{/each}
 	{/if}
-	<button class="btn" onclick={onClose}>Sluiten</button>
+	<button class="closes btn" onclick={onClose}>Sluiten</button>
 </div>
 
 {#snippet card(p: Product, f: OffAllergens | undefined, sel: Allergen[])}

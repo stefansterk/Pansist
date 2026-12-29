@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackLink from '#lib/components/BackLink.svelte';
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/auth.svelte.js';
 	import StoresCard from '#lib/components/StoresCard.svelte';
@@ -7,11 +8,8 @@
 <svelte:head><title>Winkels en bezorging · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<a class="back" href={resolve('/meer')}>‹ Meer</a>
+	<BackLink href={resolve('/meer')} label="Meer" />
 	<h1>Winkels en bezorging</h1>
 	{#if auth.member}<StoresCard showTitle={false} />{/if}
 </main>
 
-<style>
-	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
-</style>

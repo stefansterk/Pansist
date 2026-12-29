@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackLink from '#lib/components/BackLink.svelte';
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { supabase } from '#lib/supabase.js';
@@ -92,7 +93,7 @@
 <svelte:head><title>App-beheer · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<a class="back" href={resolve('/meer')}>‹ Meer</a>
+	<BackLink href={resolve('/meer')} label="Meer" />
 	<h1>App-beheer</h1>
 
 	{#if !isAppAdmin(auth.email)}
@@ -192,7 +193,6 @@
 </main>
 
 <style>
-	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.inline { min-height: auto; padding: 0; font-size: 14px; }
 	.meter { display: flex; flex-direction: column; gap: 6px; }
 	.mh { display: flex; justify-content: space-between; font-size: 14px; }

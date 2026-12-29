@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackLink from '#lib/components/BackLink.svelte';
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -49,7 +50,7 @@
 <svelte:head><title>Aanbiedingen · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<a class="back" href={resolve('/meer')}>‹ Meer</a>
+	<BackLink href={resolve('/meer')} label="Meer" />
 	<h1>Aanbiedingen</h1>
 	{#if auth.member && pantry.loaded}
 		{#if pantry.offers.length}
@@ -88,7 +89,6 @@
 </main>
 
 <style>
-	.back { text-decoration: none; font-weight: 600; min-height: 40px; display: inline-flex; align-items: center; }
 	.list { list-style: none; margin: 0; padding: 2px 14px; }
 	li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 	li:first-child { border-top: none; }

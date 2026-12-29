@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { asset } from '$app/paths';
 	import { parseScan, type Scan } from '#lib/barcode.js';
 
-	let { onCode, onClose }: { onCode: (code: string, discount: number | null) => void; onClose: () => void } = $props();
+	let { onCode, onClose, children }: { onCode: (code: string, discount: number | null) => void; onClose: () => void; /** Iets om vooraf te kiezen, onder het camerabeeld. */ children?: Snippet } = $props();
 
 	let video: HTMLVideoElement | undefined = $state();
 	let error = $state('');
@@ -134,6 +134,7 @@
 		</div>
 		<p class="sub" style="margin: 0; text-align: center">Houd de barcode in het kader, op zo'n 10 tot 20 cm afstand.</p>
 	{/if}
+	{@render children?.()}
 	<form class="row" onsubmit={(e) => { e.preventDefault(); const c = manual.replace(/\D/g, ''); if (c.length >= 8) found(parseScan(c) ?? { code: c, discount: null }); }}>
 		<input class="input" inputmode="numeric" placeholder="Of typ de barcode" bind:value={manual} aria-label="Barcode" />
 		<button class="btn" disabled={manual.replace(/\D/g, '').length < 8}>Zoek</button>

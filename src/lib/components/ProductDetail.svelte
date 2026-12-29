@@ -18,7 +18,7 @@
 	import SubsCard from './SubsCard.svelte';
 	import PriceCard from './PriceCard.svelte';
 
-	let { productId, view = $bindable('hoofd'), onClose }: { productId: string; view?: View; onClose: () => void } = $props();
+	let { productId, view = $bindable('hoofd'), haulStore = '', onClose }: { productId: string; view?: View; /** Net gescand en bij deze winkel gehaald: aanbieden als vaste winkel, als die er nog niet is. */ haulStore?: string; onClose: () => void } = $props();
 
 	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Groep', zoeken: 'Product kiezen', wijzigen: 'Wijzigen' };
 	const FRACTIONS: { label: string; f: number; say: string; text: string }[] = [
@@ -53,6 +53,14 @@
 	let error = $state('');
 	let confirmDelete = $state(false);
 	let menu: HTMLDialogElement | undefined = $state();
+
+	// ---------- vaste winkel, net gescand ----------
+	let noStore = $state(false);
+	const offerStore = $derived(p && !p.store_id && !noStore ? pantry.store(haulStore) : undefined);
+	async function keepStore(name: string) {
+		await pantry.patchProduct(productId, { store_id: haulStore });
+		tell({ text: `${name} is nu de vaste winkel`, undo: () => pantry.patchProduct(productId, { store_id: null }) });
+	}
 
 	// ---------- meldingen met ongedaan maken ----------
 	let note = $state<{ text: string; date?: string; undo: () => Promise<void> } | null>(null);
@@ -265,6 +273,13 @@
 			</div>
 		{/if}
 
+		{#if offerStore}
+			<div class="offer">
+				<div>Dit product heeft nog geen vaste winkel. Zet je het op {offerStore.name}?</div>
+				<div class="two"><button onclick={() => (noStore = true)}>Nee</button><button class="ok" onclick={() => act(() => keepStore(offerStore.name))}>Ja, {offerStore.name}</button></div>
+			</div>
+		{/if}
+
 		<div class="rows">
 			{#if stock > 0}{@render row('Houdbaar tot', exp ? fmtDate(exp) : 'lang houdbaar', 'datum', tone(exp))}{/if}
 			<div class="minrow">
@@ -416,6 +431,8 @@
 	.why { margin: 0; font-size: 14px; color: var(--muted); }
 	.nowrap { white-space: nowrap; }
 
+	.offer { display: grid; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; font-size: 15px; line-height: 1.45; }
+	.offer .ok { border-color: var(--green); color: var(--green-ink); background: var(--green-soft); }
 	.overdue { display: grid; gap: 12px; background: var(--danger-soft); border-radius: 18px; padding: 14px 16px; font-size: 15px; line-height: 1.45; }
 	.overdue strong { color: var(--danger); }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

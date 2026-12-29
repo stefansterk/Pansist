@@ -20,9 +20,10 @@
 	import { readCode, type Weighed } from '#lib/barcode.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
+	import { loadHaul, newStore, saveHaul } from '#lib/haul.js';
 
-	/** onOpen: bestaand product openen; onDone: nieuw product opgeslagen */
-	let { onOpen, onDone, askStock = true, query = '' }: { onOpen: (p: Product) => void; onDone: (p: Product) => void; askStock?: boolean; /** Meteen hierop zoeken. */ query?: string } = $props();
+	/** onOpen: bestaand product openen, met de winkel waar je het haalde als het product zelf nog geen winkel heeft; onDone: nieuw product opgeslagen */
+	let { onOpen, onDone, askStock = true, haul = false, query = '' }: { onOpen: (p: Product, haulStore?: string) => void; onDone: (p: Product) => void; askStock?: boolean; /** Bij het scannen vragen waar je het haalde. */ haul?: boolean; /** Meteen hierop zoeken. */ query?: string } = $props();
 
 	let mode = $state<'search' | 'scan' | 'kaart' | 'form' | 'photos' | 'gewogen'>('search');
 	let savedProduct = $state<Product | null>(null);
@@ -65,6 +66,18 @@
 	/** Eigen producten: wat er zelf bij is ingevuld. */
 	const ownFits = (p: Product) => marks.every((m) => (m === 'bio' ? pantry.isBio(p) : m === 'vegan' ? p.diet === 'vegan' : m === 'vega' ? p.diet === 'vegan' || p.diet === 'vega' : m === 'nutri' ? p.nutriscore === 'a' || p.nutriscore === 'b' : norm(p.name).includes(m) || (!!p.allergens && !p.allergens.includes(m === 'glutenvrij' ? 'gluten' : 'lactose'))));
 	const filterStore = $derived(pantry.stores.find((s) => s.id === storeFilter));
+	/** Waar de tas vandaan komt die je scant; '' = niet gekozen. */
+	let from = $state('');
+	function startScan() {
+		from = haul ? loadHaul(pantry.stores.map((s) => s.id)) : '';
+		mode = 'scan';
+	}
+	function pickFrom(id: string) {
+		from = from === id ? '' : id;
+		saveHaul(from);
+	}
+	/** Een bestaand product houdt zijn winkel; heeft het er geen, dan kan het productvenster ernaar vragen. */
+	const openScanned = (p: Product) => (from && !p.store_id ? onOpen(p, from) : onOpen(p));
 	let ctrl: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -112,12 +125,14 @@
 	// svelte-ignore state_referenced_locally
 	if (query) onInput();
 
-	function fromOff(o: OffProduct) {
+	function fromOff(o: OffProduct, chosen = '') {
 		const existing = pantry.products.find((p) => p.barcode === o.code);
 		if (existing) return onOpen(existing);
 		offUnknown = false;
-		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
-		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic, ...(o.whole ? { whole_grain: true } : {}), allergens: o.allergens, traces: o.traces, nutrition: o.nutrition };
+		const store = chosen
+			? newStore({ brand: matchStore({ stores: [], brands: o.brands }, pantry.stores)?.id, chosen })
+			: ((filterStore ?? matchStore(o, pantry.stores))?.id ?? null);
+		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store, nutriscore: o.nutriscore, organic: o.organic, ...(o.whole ? { whole_grain: true } : {}), allergens: o.allergens, traces: o.traces, nutrition: o.nutrition };
 		notice = '';
 		picked = { packKnown: o.packKnown, note: note(o) };
 		start = 0;
@@ -138,18 +153,18 @@
 	let start = $state(0);
 	// Wat een ander Pansist-huishouden bij deze code invulde
 	let shared = $state<Shared | null>(null);
-	const fromShared = (s: Shared) => ({ name: s.name, brand: s.brand, category: s.category, organic: s.organic, ...(s.shop ? { store_id: pantry.stores.find((x) => shopKey(x.name) === s.shop)?.id ?? (storeFilter || null) } : {}) });
+	const fromShared = (s: Shared) => ({ name: s.name, brand: s.brand, category: s.category, organic: s.organic, ...(s.shop ? { store_id: from || (pantry.stores.find((x) => shopKey(x.name) === s.shop)?.id ?? (storeFilter || null)) } : {}) });
 	function newWeighed(grams: number, perKilo: number | null) {
 		kilo = perKilo;
 		start = askStock ? 1 : 0;
 		const w = weighed!;
-		draft = { name: '', barcode: w.scan.key, unit: 'g', pack: grams, store_id: storeFilter || null, ...(shared ? fromShared(shared) : {}) };
+		draft = { name: '', barcode: w.scan.key, unit: 'g', pack: grams, store_id: from || storeFilter || null, ...(shared ? fromShared(shared) : {}) };
 		notice = shared ? 'De naam komt van een ander Pansist-huishouden. Controleer of dit klopt.' : 'Geef het product een naam en kies de winkel. De volgende keer herkent de app het, ook bij een ander gewicht.';
 		mode = 'form';
 	}
 	/** Hetzelfde winkelnummer kan bij een andere winkel iets anders zijn. */
 	function otherWeighed() {
-		draft = { name: '', unit: 'g', store_id: storeFilter || null };
+		draft = { name: '', unit: 'g', store_id: from || storeFilter || null };
 		notice = 'Deze code hoort bij jullie al bij een ander product. Vul dit product zelf in; het krijgt geen barcode.';
 		mode = 'form';
 	}
@@ -183,34 +198,35 @@
 
 	async function onCode(code: string, discount: number | null = null) {
 		shared = null;
+		if (from) saveHaul(from); // het uur gaat opnieuw in
 		const existing = pantry.byCode(code);
 		const info = readCode(code);
 		if (info.kind === 'gewogen' && (!existing || existing.unit === 'g')) {
 			// Alleen kiezen, zonder voorraad (bij 'iets anders gekocht'): dan is het product zelf genoeg.
-			if (existing && !askStock) return onOpen(existing);
+			if (existing && !askStock) return openScanned(existing);
 			weighed = { scan: info, discount, product: existing };
 			if (!existing) catalogLookup(code).then((s) => (shared = s)).catch(() => {});
 			mode = 'gewogen';
 			return;
 		}
-		if (existing) return onOpen(existing);
+		if (existing) return openScanned(existing);
 		// Zo'n code kan bij elke winkel iets anders zijn: wel opzoeken, niet delen.
 		const own = info.kind === 'winkel';
 		mode = 'form';
 		offUnknown = false;
-		draft = { name: '', barcode: code };
+		draft = { name: '', barcode: code, store_id: from || storeFilter || null };
 		notice = 'Zoeken bij Open Food Facts…';
 		try {
 			const o = await lookupBarcode(code);
 			if (o) {
-				fromOff(o);
+				fromOff(o, from);
 				notice = own ? 'Let op: dit is een eigen code van een winkel. Bij een andere winkel kan het een ander product zijn. Controleer dus goed of dit klopt.' : 'Gevonden bij Open Food Facts. Controleer de gegevens.';
 			} else {
 				const s = await catalogLookup(code).catch(() => null);
 				shared = s;
 				unknown = true;
 				offUnknown = !own;
-				draft = { name: '', barcode: code, store_id: storeFilter || null, ...(s ? { ...fromShared(s), unit: s.unit, pack: s.pack } : {}) };
+				draft = { name: '', barcode: code, store_id: from || storeFilter || null, ...(s ? { ...fromShared(s), unit: s.unit, pack: s.pack } : {}) };
 				notice = s ? 'Open Food Facts kent dit niet, maar een ander Pansist-huishouden wel. Controleer de gegevens.' : own ? 'Dit is een eigen code van de winkel. Vul het product zelf in, dan herken je het voortaan.' : 'Dit product is nog onbekend bij Open Food Facts. Vul het zelf in, en deel het als je wilt, dan herkent iedereen het voortaan.';
 			}
 		} catch {
@@ -222,10 +238,19 @@
 {#if mode === 'photos' && savedProduct}
 	<OffPhotos product={savedProduct} shared={sharing} onDone={() => savedProduct && onDone(savedProduct)} />
 {:else if mode === 'scan'}
-	<Scanner {onCode} onClose={() => (mode = 'search')} />
+	<Scanner {onCode} onClose={() => (mode = 'search')}>
+		{#if haul && pantry.stores.length}
+			<div class="from">
+				<span id="waar-gehaald">Waar gehaald?</span>
+				<div class="chips" role="group" aria-labelledby="waar-gehaald">
+					{#each pantry.stores as s (s.id)}<button class={{ on: from === s.id }} aria-pressed={from === s.id} onclick={() => pickFrom(s.id)}>{#if s.color}<StoreDot color={s.color} color2={s.color2} />{/if}{s.name}</button>{/each}
+				</div>
+			</div>
+		{/if}
+	</Scanner>
 {:else if mode === 'gewogen' && weighed}
-	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} {onOpen} onNew={newWeighed} onOther={otherWeighed}
-		onStocked={(p, g) => { toast.show(`${fmtQty('g', g)} ${p.name} in je voorraad`); onOpen(p); }} />
+	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} onOpen={openScanned} onNew={newWeighed} onOther={otherWeighed}
+		onStocked={(p, g) => { toast.show(`${fmtQty('g', g)} ${p.name} in je voorraad`); openScanned(p); }} />
 {:else if mode === 'kaart'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}
 	{#key draft}<QuickProduct {draft} packKnown={picked.packKnown} note={picked.note} {askStock} onSaved={saved} onAdjust={adjust} onBack={() => { notice = ''; mode = 'search'; }} />{/key}
@@ -238,7 +263,7 @@
 	<div class="stack steady">
 		<div class="row stick" {@attach stick}>
 			<input class="input" type="search" placeholder="Zoek een product" bind:value={q} oninput={onInput} aria-label="Zoek een product" />
-			<button class="btn scan" onclick={() => (mode = 'scan')} aria-label="Barcode scannen">
+			<button class="btn scan" onclick={startScan} aria-label="Barcode scannen">
 				<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M14 8v8M17 8v8" /></svg>
 			</button>
 		</div>
@@ -320,6 +345,8 @@
 {/if}
 
 <style>
+	.from { display: grid; gap: 6px; }
+	.from > span { font-size: 14px; font-weight: 600; }
 	.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 	.filters .btn { display: inline-flex; align-items: center; gap: 8px; }
 	.filters .on { border-color: var(--green); color: var(--green-ink); }

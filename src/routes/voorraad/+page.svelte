@@ -115,7 +115,10 @@
 	);
 
 	const checkedLast = $derived(pantry.products.map((p) => (p.checked_at ? dayOf(p.checked_at) : '')).sort().at(-1) ?? '');
-	function open(p: Product, view: View = 'hoofd') {
+	/** Winkel waar je een gescand product haalde dat zelf nog geen vaste winkel heeft. */
+	let haulStore = $state('');
+	function open(p: Product, view: View = 'hoofd', from = '') {
+		haulStore = from;
 		detailId = p.id;
 		detailView = view;
 		addOpen = false;
@@ -332,7 +335,7 @@
 	{#if addKind === 'restjes'}
 		<LeftoverForm onSaved={(l) => { addOpen = false; toast.show(`${l.name} staat bij Restjes`); }} />
 	{:else}
-		<AddProduct onOpen={(p) => open(p)} onDone={(p) => open(p)} />
+		<AddProduct haul onOpen={(p, from) => open(p, 'hoofd', from)} onDone={(p) => open(p)} />
 	{/if}
 </Sheet>
 
@@ -345,7 +348,7 @@
 </Sheet>
 
 <Sheet bind:open={detailOpen} bare title={pantry.product(detailId)?.name ?? 'Product'} onBack={() => { const to = backOf(detailView); if (to) detailView = to; return !!to; }}>
-	<ProductDetail productId={detailId} bind:view={detailView} onClose={() => (detailOpen = false)} />
+	<ProductDetail productId={detailId} {haulStore} bind:view={detailView} onClose={() => (detailOpen = false)} />
 </Sheet>
 
 <style>

@@ -10,6 +10,7 @@ import { addDaysISO, daysUntil, todayISO } from './format';
 import { SLOW_MS, readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { rhythmOf, type Rhythm } from './rhythm';
+import { CHEAPEST, isActive, onlyElsewhere, type ListPlan } from './listPlan';
 
 export type ShoppingItem = {
 	id: string;
@@ -64,6 +65,8 @@ export type Line = {
 	/** Tijdens een ronde blijft de lijst staan: niet meer nodig, of minder dan bij het begin. */
 	state?: 'weg' | 'minder';
 	less?: number; // zoveel is er nog nodig bij 'minder'
+	/** Door de winkelkeuze voor deze keer verplaatst. of = het product of eigen item waar het om gaat. */
+	moved?: { of: string; from: string | null; /** Een ander product uit dezelfde groep. */ insteadOf?: string; /** Huismerk van de andere winkel: daar iets soortgelijks nemen. */ similar?: boolean };
 };
 
 /** Een bezorging waar producten van andere winkels mee mogen. */
@@ -92,7 +95,7 @@ const writeLocal = (key: string, v: unknown) => {
 	}
 };
 
-type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; at: string };
+type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; /** Eerst nog bij de regel aan te passen: winkel en product van deze keer. */ set?: Partial<ShoppingItem>; at: string };
 
 class Shopping {
 	loaded = $state(false);
@@ -210,7 +213,100 @@ class Shopping {
 		return this.freeze(this.compute());
 	}
 
-	private compute(extra?: Route): Line[] {
+	// ---------- winkelkeuze voor deze keer ----------
+
+	/** De keuze die nu geldt, of null. Een winkel die niet meer bestaat telt niet. */
+	get listPlan(): ListPlan | null {
+		const p = kitchen.settings?.list_plan;
+		return isActive(p, todayISO()) && (p.to === CHEAPEST || pantry.store(p.to)) ? { to: p.to, since: p.since, stay: p.stay ?? [], also: p.also ?? [] } : null;
+	}
+	async setListPlan(p: Pick<ListPlan, 'to'> & Partial<ListPlan> | null) {
+		if (!this.online) throw new Error('Hiervoor is internet nodig.');
+		await kitchen.saveSettings({ list_plan: p ? { to: p.to, since: p.since ?? new Date().toISOString(), stay: p.stay ?? [], also: p.also ?? [] } : null });
+		// Wie al aan het winkelen is, ziet de nieuwe verdeling zonder "niet meer nodig" bij alles wat verhuist.
+		const lines = this.compute().filter((l) => !l.later);
+		for (const t of this.openTrips) {
+			const snapshot: Trip['snapshot'] = {};
+			for (const l of lines.filter((x) => x.store_id === t.store_id)) {
+				const id = lineId(l);
+				snapshot[id] = { q: l.qty === null ? null : l.qty + (snapshot[id]?.q ?? (l.product_id ? this.boughtQty(t, l.product_id) : 0)), n: l.name };
+			}
+			await this.patchTrip(t, { snapshot });
+		}
+	}
+	/** Eén product toch bij de eigen winkel houden, of juist weer mee laten gaan. */
+	async planLine(of: string, go: boolean) {
+		const p = this.listPlan;
+		if (!p) return;
+		const without = (list: string[]) => list.filter((x) => x !== of);
+		await this.setListPlan({ ...p, stay: go ? without(p.stay) : [...without(p.stay), of], also: go ? [...without(p.also), of] : without(p.also) });
+	}
+
+	/** Dezelfde regel bij een andere winkel: het product zelf, of wat er uit de groep daar vandaan komt. */
+	private at(l: Line, st: Store, swap = true): { line: Line; cost: number | null } {
+		const p = l.product_id ? pantry.product(l.product_id) : undefined;
+		const moved = { of: lineId(l), from: l.store_id };
+		if (!p) return { line: { ...l, store_id: st.id, moved }, cost: null };
+		const cost = (x: Product, q: number) => pantry.costIn(x.id, q, st.id, l.bio);
+		const need = l.qty ?? p.pack;
+		const own = cost(p, need);
+		if (own !== null) return { line: { ...l, store_id: st.id, moved }, cost: own };
+		if (swap) {
+			const here = pantry.setOf(p).filter((x) => x.id !== p.id && (x.store_id === st.id || pantry.priceAt(x.id, st.id)) && !onlyElsewhere(x, st.name));
+			const x = (l.bio || pantry.isBio(p) ? here.find((y) => pantry.isBio(y)) : undefined) ?? here[0];
+			const q = x && convert(need, p, x);
+			if (x && q) {
+				const qty = Math.max(1, Math.ceil(q / x.pack - 1e-9)) * x.pack;
+				return { line: { ...l, product_id: x.id, name: x.name, unit: x.unit, category: x.category, qty, over: undefined, store_id: st.id, moved: { ...moved, insteadOf: p.name } }, cost: cost(x, qty) };
+			}
+		}
+		return { line: { ...l, store_id: st.id, moved: { ...moved, similar: onlyElsewhere(p, st.name) || undefined } }, cost: null };
+	}
+	/** Waar deze regel heen gaat bij een keuze; null = blijft staan. own = blijft omdat het een huismerk is. */
+	private place(l: Line, plan: Pick<ListPlan, 'to' | 'stay' | 'also'>): { line: Line | null; own?: boolean } {
+		const from = pantry.store(l.store_id);
+		const id = lineId(l);
+		// Met een bezorging meegenomen, of al bewust ergens anders neergezet: dat blijft zo.
+		if (l.plan || l.manual?.alt_for_store || plan.stay.includes(id)) return { line: null };
+		if (plan.to !== CHEAPEST) {
+			const st = pantry.store(plan.to);
+			if (!st || l.store_id === st.id) return { line: null };
+			if (from?.kind === 'bezorg' && (this.planOf(from) || this.items.some((i) => i.store_id === from.id && i.ordered_at && !i.checked_at))) return { line: null };
+			const { line } = this.at(l, st);
+			return line.moved!.similar && !plan.also.includes(id) ? { line: null, own: true } : { line };
+		}
+		if (from?.kind === 'bezorg' || !l.product_id || !l.qty) return { line: null };
+		const p = pantry.product(l.product_id);
+		const here = from ? pantry.costIn(l.product_id, l.qty, from.id, l.bio) : Infinity;
+		if (here === null || !p) return { line: null };
+		// Zelf een volgorde gekozen in een groep: dan wel een andere winkel, maar geen ander product.
+		const best = pantry.stores.filter((s) => s.kind === 'winkel' && s.id !== l.store_id).map((s) => this.at(l, s, p.group_order == null)).filter((x) => x.cost !== null).sort((a, b) => a.cost! - b.cost!)[0];
+		return { line: best && here - best.cost! >= 0.045 ? best.line : null };
+	}
+	/** De lijst volgens een keuze. Komt hetzelfde product er twee keer bij één winkel uit, dan wordt het één regel. */
+	private placed(lines: Line[], plan: ListPlan): Line[] {
+		const out: Line[] = [];
+		for (const l of lines.map((x) => this.place(x, plan).line ?? x)) {
+			const i = l.manual || !l.product_id ? -1 : out.findIndex((x) => !x.manual && x.product_id === l.product_id && x.store_id === l.store_id && !x.later === !l.later && !x.plan && !l.plan);
+			if (i < 0) { out.push(l); continue; }
+			const a = out[i];
+			out[i] = { ...a, qty: (a.qty ?? 0) + (l.qty ?? 0), reasons: [...new Set([...a.reasons, ...l.reasons])], needBy: a.needBy < l.needBy ? a.needBy : l.needBy, due: a.due && l.due ? (a.due < l.due ? a.due : l.due) : (a.due ?? l.due), later: a.later && l.later && l.later < a.later ? l.later : a.later, bio: a.bio || l.bio, over: undefined, moved: a.moved ?? l.moved };
+		}
+		return out;
+	}
+	/** Wat er zou veranderen: per regel van nu waar hij heen gaat en wat dat scheelt. Er wordt niets bewaard. */
+	preview(plan: Pick<ListPlan, 'to'> & Partial<ListPlan>) {
+		const full = { to: plan.to, stay: plan.stay ?? [], also: plan.also ?? [] };
+		const cost = (l: Line) => (l.product_id && l.qty && l.store_id ? pantry.costIn(l.product_id, l.qty, l.store_id, l.bio) : null);
+		return this.base().filter((l) => !l.later).map((l) => { const { line, own } = this.place(l, full); return { from: l, to: line, own: !!own, moved: !!line, now: cost(l), then: line ? cost(line) : null }; });
+	}
+
+	private compute(): Line[] {
+		const plan = this.listPlan;
+		return plan ? this.placed(this.base(), plan) : this.base();
+	}
+	/** De lijst met iedere regel bij zijn eigen winkel. */
+	private base(extra?: Route): Line[] {
 		const today = todayISO();
 		const end = addDaysISO(today, kitchen.prefs.horizon_days);
 		const pendingBuys = new Map<string, number>();
@@ -344,7 +440,7 @@ class Shopping {
 			const key = p?.id ?? nameKey(i.name);
 			groups.set(key, [...(groups.get(key) ?? []), i]);
 		}
-		const onList = new Set([...lines.flatMap((l) => [l.product_id ?? '', nameKey(l.name)]), ...this.items.filter((i) => i.ordered_at && !i.checked_at).flatMap((i) => [i.product_id ?? '', nameKey(i.name)])]);
+		const onList = new Set([...lines.flatMap((l) => [l.product_id ?? '', l.moved?.of ?? '', nameKey(l.name)]), ...this.items.filter((i) => i.ordered_at && !i.checked_at).flatMap((i) => [i.product_id ?? '', nameKey(i.name)])]);
 		const out: Usual[] = [];
 		for (const [key, list] of groups) {
 			const p = pantry.product(key);
@@ -377,15 +473,15 @@ class Shopping {
 				if (rest <= 1e-9 || sum >= rest - 1e-9) continue;
 				const auto = cur.find((l) => !l.manual);
 				if (auto) out = out.map((l) => (l === auto ? { ...l, qty: l.qty! + rest - sum, state: 'minder', less: l.qty! } : l));
-				else if (!cur.length) out = [...out, { key: `auto-${id}`, product_id: id, name: p.name, qty: rest, unit: p.unit, store_id: t.store_id, category: p.category, reasons: [], later: null, needBy: todayISO(), due: null, manual: null, state: 'weg' }];
+				else if (!cur.length) out = [...out, { key: `auto-${id}@${t.store_id}`, product_id: id, name: p.name, qty: rest, unit: p.unit, store_id: t.store_id, category: p.category, reasons: [], later: null, needBy: todayISO(), due: null, manual: null, state: 'weg' }];
 			}
 		}
 		return out;
 	}
 	/** Al gekocht in deze ronde, ook wat nog op internet wacht. */
 	private boughtQty(t: Trip, pid: string): number {
-		const waiting = new Set(this.pending.filter((p) => p.kind === 'check').map((p) => p.itemId));
-		const got = [...this.boughtIn(t), ...this.items.filter((i) => !i.checked_at && i.store_id === t.store_id && waiting.has(i.id))].filter((i) => i.product_id === pid);
+		const waiting = new Map(this.pending.filter((p) => p.kind === 'check').map((p) => [p.itemId, p.set]));
+		const got = [...this.boughtIn(t), ...this.items.filter((i) => !i.checked_at && waiting.has(i.id)).map((i) => ({ ...i, ...waiting.get(i.id) })).filter((i) => i.store_id === t.store_id)].filter((i) => i.product_id === pid);
 		return got.reduce((s, i) => s + (i.qty ?? pantry.product(pid)?.pack ?? 0), 0) + this.pending.reduce((s, p) => s + (p.kind === 'buy' && p.line?.product_id === pid && p.line.store_id === t.store_id ? p.line.qty : 0), 0);
 	}
 	/** Na een eigen keuze tijdens een ronde: de lijst volgt voor dit product weer wat er nu nodig is. */
@@ -419,7 +515,7 @@ class Shopping {
 	/** Producten van andere winkels die met deze bezorging mee kunnen. Er verandert nog niets. */
 	candidates(st: Store, date: string): Line[] {
 		const taken = new Set(this.activePlans.filter((x) => x.st.id !== st.id).flatMap((x) => x.plan.picks));
-		return this.compute({ store: st.id, date, has: (p) => !taken.has(p.id) && this.canBring(st, p) })
+		return this.base({ store: st.id, date, has: (p) => !taken.has(p.id) && this.canBring(st, p) })
 			.filter((l) => l.plan && l.store_id === st.id)
 			.sort((a, b) => a.name.localeCompare(b.name, 'nl'));
 	}
@@ -430,7 +526,7 @@ class Shopping {
 	}
 	/** Wat al bij deze winkel hoort en op tijd komt. */
 	fixedFor(st: Store, date: string): Line[] {
-		return this.compute().filter((l) => l.store_id === st.id && !l.plan && !l.later && !(l.due && l.due < date));
+		return this.base().filter((l) => l.store_id === st.id && !l.plan && !l.later && !(l.due && l.due < date));
 	}
 	basketOf(storeId: string, date: string) {
 		return this.items.filter((i) => i.store_id === storeId && i.ordered_at && !i.checked_at && i.delivery_date === date);
@@ -479,7 +575,7 @@ class Shopping {
 		const plan = st.kind === 'bezorg' ? st.delivery_plan : null;
 		// Al besteld: wat er daarna nog bij kwam, haal je gewoon zelf.
 		if (!plan || plan.placed || plan.date < addDaysISO(todayISO(), -2) || this.deliveryOptions(st).some((o) => o.date === plan.date)) return null;
-		const lines = this.compute({ store: st.id, date: plan.date, has: (p) => plan.picks.includes(p.id) && this.canBring(st, p) }).filter((l) => l.store_id === st.id && !l.later && !(l.due && l.due < plan.date));
+		const lines = this.base({ store: st.id, date: plan.date, has: (p) => plan.picks.includes(p.id) && this.canBring(st, p) }).filter((l) => l.store_id === st.id && !l.later && !(l.due && l.due < plan.date));
 		return lines.length ? { store: st, date: plan.date, lines } : null;
 	}
 	/** Antwoord op 'toch besteld?': wat besteld is komt eraan, de rest blijft bij de gewone winkel. */
@@ -601,7 +697,7 @@ class Shopping {
 			if (p.kind === 'buy' && p.line) list.push({ item: { id: p.id, household_id: '', product_id: p.line.product_id, name: p.line.name, qty: p.line.qty, unit: null, store_id: p.line.store_id, source: 'auto', checked_at: p.at, checked_by: null, created_at: p.at }, pending: true });
 			if (p.kind === 'check') {
 				const it = this.items.find((x) => x.id === p.itemId);
-				if (it && !it.checked_at) list.push({ item: { ...it, checked_at: p.at }, pending: true });
+				if (it && !it.checked_at) list.push({ item: { ...it, ...p.set, checked_at: p.at }, pending: true });
 			}
 		}
 		return list.sort((a, b) => (b.item.checked_at ?? '').localeCompare(a.item.checked_at ?? ''));
@@ -644,20 +740,28 @@ class Shopping {
 
 	/** Afvinken: het gekochte gaat meteen in de voorraad. Zonder internet wordt het bewaard en later verwerkt. */
 	async check(line: Line, amount?: number) {
+		const set = this.movedFields(line);
+		if (set && this.online) await this.setItem(line.manual!.id, set);
 		if (amount && line.product_id && amount !== line.qty) return this.checkPart(line, amount);
 		const at = new Date().toISOString();
 		if (line.manual && !line.product_id) {
-			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, at });
+			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, set, at });
 			return this.doCheckManual(line.manual.id, null, null);
 		}
 		const qty = line.qty ?? pantry.product(line.product_id!)?.pack ?? 1;
 		if (line.manual) {
-			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, at });
+			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, set, at });
 			return this.doCheckManual(line.manual.id, line.product_id, qty);
 		}
 		const l = { product_id: line.product_id!, qty, name: line.name, store_id: line.store_id };
 		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at });
 		return this.doBuy(l);
+	}
+
+	/** Een eigen item dat deze keer ergens anders gehaald wordt: bij het afvinken klopt de winkel, en het product als dat een ander is. */
+	private movedFields(l: Line): Partial<ShoppingItem> | undefined {
+		if (!l.manual || !l.moved) return undefined;
+		return { store_id: l.store_id, ...(l.moved.insteadOf ? { product_id: l.product_id, name: l.name, unit: l.unit, qty: l.qty } : {}) };
 	}
 
 	/** Een ander aantal gekocht dan er op de lijst staat. Is het minder, dan blijft de rest staan. */
@@ -672,7 +776,7 @@ class Shopping {
 	}
 	/** Ander aantal op de lijst. Een berekende regel wordt dan een vaste regel. */
 	async setQty(line: Line, qty: number) {
-		if (line.manual) return this.setItem(line.manual.id, { qty });
+		if (line.manual) return this.setItem(line.manual.id, { ...(line.moved?.insteadOf ? this.movedFields(line) : {}), qty });
 		await this.addManual(line.name, line.product_id, qty, line.store_id);
 	}
 	private async setItem(id: string, fields: Partial<ShoppingItem>) {
@@ -766,6 +870,8 @@ class Shopping {
 		await this.patchTrip(t, { finished_at: new Date().toISOString(), items: got.length, total: Math.round(total * 100) / 100 });
 		const st = pantry.store(t.store_id);
 		if (st?.shoppers?.length && auth.canEdit) await this.setShoppers(st, []);
+		// Klaar bij de winkel waar alles deze keer vandaan kwam: daarna geldt weer de gewone verdeling.
+		if (this.listPlan?.to === t.store_id && auth.canEdit) await this.setListPlan(null);
 		return got.length;
 	}
 	/** Wie de volgende boodschappen bij deze winkel haalt. */
@@ -950,6 +1056,7 @@ class Shopping {
 				const p = this.pending[0];
 				if (p.kind === 'buy' && p.line) await this.doBuy(p.line);
 				if (p.kind === 'check' && p.itemId) {
+					if (p.set && this.items.some((x) => x.id === p.itemId && !x.checked_at)) await this.setItem(p.itemId, p.set);
 					const it = this.items.find((x) => x.id === p.itemId);
 					if (it && !it.checked_at) {
 						const prod = it.product_id ? pantry.product(it.product_id) : undefined;

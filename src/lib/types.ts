@@ -217,6 +217,8 @@ export type HouseholdSettings = {
 	/** Na het afvinken naar de prijs vragen. */
 	price_on_check: boolean;
 	/** Week vullen kiest ook eerlijk een kok. */
+	/** Tijdelijke winkelkeuze voor de lijst; leeg = zoals altijd. */
+	list_plan?: import('./listPlan').ListPlan | null;
 	auto_cook: boolean;
 	/** Sporen tellen mee als allergie. */
 	traces_count: boolean;

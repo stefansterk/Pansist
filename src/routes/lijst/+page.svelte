@@ -23,6 +23,7 @@
 	import { isConfigured } from '#lib/supabase.js';
 	import { CATEGORIES } from '#lib/types.js';
 	import { addDaysISO, dayOf, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
+	import { CHEAPEST, planSum } from '#lib/listPlan.js';
 	import { minPacks, offerTerms, packsFor } from '#lib/offers.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
 	import { matching } from '#lib/matchOrder.js';
@@ -377,6 +378,7 @@
 	};
 	// ---------- één regel onder de naam; alles voluit staat onder ⋯ ----------
 	const overText = (l: Line) => { const p = l.product_id ? pantry.product(l.product_id) : undefined; return p && l.over && l.over > 1e-6 ? `${fmtQty(p.unit, l.over)} blijft over` : ''; };
+	const storeOf = (id: string | null) => pantry.store(id)?.name ?? 'een andere winkel';
 	const storeName = (l: Line) => pantry.store(l.store_id)?.name ?? '';
 	/** Korte labels, het belangrijkste eerst: wat niet past, valt weg. */
 	function tagsOf(l: Line): { kind: string; text: string }[] {
@@ -389,6 +391,7 @@
 		add('late', deliveryOf(l) && tooLate(l) && 'zelf halen');
 		add('new', change && (change === 'nieuw' ? 'nieuw' : `${change} nodig`));
 		add('bio', isBio(l) && 'BIO');
+		add('via', l.moved?.similar && 'soortgelijk');
 		add('offer', offer && (offer.offer_text && offer.offer_text.length <= 16 ? offer.offer_text : 'actie'));
 		add('offer', more && `vanaf ${minPacks(more)}: ${fmtEuro(more.price)}`);
 		add('late', dearer(l) && 'duurder');
@@ -404,6 +407,8 @@
 		const late = deliveryOf(l) && tooLate(l);
 		return [
 			l.name.length > 22 ? l.name : '',
+			l.moved?.insteadOf ? `In plaats van ${l.moved.insteadOf}` : '',
+			l.moved?.similar ? `Huismerk van ${storeOf(l.moved.from)}. Neem hier iets soortgelijks.` : l.moved?.from ? `Normaal bij ${storeOf(l.moved.from)}` : '',
 			l.reasons.length ? `Waarom op de lijst: ${l.reasons.join(' · ')}` : '',
 			overText(l),
 			late ? 'Nodig vóór de bezorging. Afvinken is zelf halen.' : deliveryOf(l) ? `Via ${storeName(l)}, bezorgt ${fmtDate(deliveryOf(l)!.date)}` : '',
@@ -439,6 +444,13 @@
 	}
 
 	let compareOpen = $state(false);
+	const plan = $derived(ready ? shopping.listPlan : null);
+	/** Wat de keuze voor deze keer scheelt, voor zover we de prijzen kennen. */
+	const planDiff = $derived.by(() => {
+		if (!plan) return '';
+		const s = planSum(shopping.preview(plan));
+		return s.diff === null || Math.abs(s.diff) < 0.005 ? '' : `${s.known === s.moved ? '' : '± '}${fmtEuro(Math.abs(s.diff))} ${s.diff < 0 ? 'goedkoper' : 'duurder'}`;
+	});
 	let priceFor = $state<string>('');
 	let priceText = $state('');
 	async function savePaid(item: ShoppingItem) {
@@ -482,6 +494,9 @@
 			</div>
 		{/if}
 
+		{#if plan}
+			<div class="note trip"><span>{plan.to === CHEAPEST ? 'Zo goedkoop mogelijk' : `Alles bij ${pantry.store(plan.to)?.name}`}{planDiff ? `, ${planDiff}` : ''}</span>{#if auth.canEdit}<span class="planbtns"><button class="btn link" onclick={() => (compareOpen = true)}>Wijzig</button><button class="btn link" onclick={() => run('keuze', () => shopping.setListPlan(null))} disabled={busy === 'keuze'}>Terug</button></span>{/if}</div>
+		{/if}
 		{#if missed && store !== 'alle' && auth.canEdit}
 			<div class="card stack missed">
 				<div><strong>De deadline van {missed.store.name} is voorbij.</strong> Heb je de bestelling voor {fmtDate(missed.date)} toch geplaatst?</div>
@@ -622,6 +637,10 @@
 								{/if}
 								{#if !auth.canEdit && !l.manual}
 									<!-- alleen lijst: de vaste winkel van een product blijft zoals hij is -->
+								{:else if l.moved}
+									<button onclick={() => { menuFor = ''; run(l.key, () => shopping.planLine(l.moved!.of, false)); }}>Toch bij {pantry.store(l.moved.from)?.name ?? 'geen winkel'}</button>
+								{:else if plan && plan.stay.includes(l.product_id ?? l.manual?.id ?? '')}
+									<button onclick={() => { menuFor = ''; run(l.key, () => shopping.planLine(l.product_id ?? l.manual!.id, true)); }}>{plan.to === CHEAPEST ? 'Weer bij de goedkoopste' : `Ook bij ${pantry.store(plan.to)?.name}`}</button>
 								{:else if l.plan}
 									<button onclick={() => { menuFor = ''; run(l.key, () => shopping.skipPick(l)); }}>Toch zelf halen{pantry.store(pantry.product(l.product_id!)?.store_id ?? null) ? ` bij ${pantry.store(pantry.product(l.product_id!)!.store_id)!.name}` : ''}</button>
 								{:else}
@@ -663,8 +682,8 @@
 
 		{#if priced > 0}
 			<div class="total"><span>Geschat{priced < visibleLines.length ? ` (${priced} van ${visibleLines.length} met prijs)` : ''}</span><strong>{fmtEuro(total)}</strong></div>
-			{#if store === 'alle' && !whenOn && pantry.stores.length > 1}<button class="compare card" onclick={() => (compareOpen = true)}><span>Vergelijk winkels</span><span aria-hidden="true">›</span></button>{/if}
 		{/if}
+		{#if store === 'alle' && !whenOn && now.length && pantry.stores.length > 1}<button class="compare card" onclick={() => (compareOpen = true)}><span>Vergelijk winkels</span><span aria-hidden="true">›</span></button>{/if}
 
 		{#each shopping.orders as o (`${o.store_id}|${o.date}`)}
 			<section class="card order">
@@ -906,6 +925,7 @@
 	.out .name { color: var(--muted); }
 	.trip { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 	.trip.on { border-color: var(--green); }
+	.planbtns { display: flex; gap: 4px; margin-left: auto; }
 	.tripbtns { display: flex; gap: 8px; }
 	.picks { display: grid; gap: 8px; }
 	.picks button { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }

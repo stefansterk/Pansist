@@ -3,6 +3,7 @@ import { narrowQueries, noLang, tagsOf, type Naming } from './offQuery';
 import { isFood, type Category, type Diet, type Unit, type Nutrition } from './types';
 import { guessCategory, guessDiet, organicFromLabels, organicFromName } from './categorize';
 import { isGrade, type Grade } from './nutri';
+import { wholeFromTags } from './variety';
 import { allergensFromOff, splitOffTags, type Allergen } from './allergens';
 
 /** Een product zoals Open Food Facts het kent, omgezet naar onze velden. */
@@ -24,6 +25,8 @@ export type OffProduct = {
 	brands: string[];
 	nutriscore: Grade | 'onbekend';
 	organic: boolean;
+	/** Volkoren volgens Open Food Facts. */
+	whole: boolean;
 	allergens: Allergen[] | null;
 	traces: Allergen[] | null;
 	nutrition: Nutrition;
@@ -115,7 +118,7 @@ function normalize(r: Raw): OffProduct | null {
 	const category = guessCategory(tags, name);
 	const image = String(r.image_front_small_url || r.image_small_url || '') || null;
 	const organic = organicFromLabels(labels) || organicFromName(name);
-	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic, allergens: allergensFromOff(tagsOf(r, 'allergens')), traces: allergensFromOff(tagsOf(r, 'traces')), nutrition: nutritionOf(r), marks: marksOf(r, category, name, organic) };
+	return { code: String(r.code), name: name.slice(0, 80), brand: brand?.slice(0, 60) ?? null, ...packOf(r), image: image?.startsWith('https://') ? image : null, category, diet: guessDiet(tags, category, name), stores, brands, nutriscore: isGrade(r.nutriscore_grade) ? r.nutriscore_grade : 'onbekend', organic, whole: wholeFromTags(tags), allergens: allergensFromOff(tagsOf(r, 'allergens')), traces: allergensFromOff(tagsOf(r, 'traces')), nutrition: nutritionOf(r), marks: marksOf(r, category, name, organic) };
 }
 
 function packOf(r: Raw) {

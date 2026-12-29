@@ -48,7 +48,7 @@
 		<div class="t">
 			<strong>{draft.name}</strong>
 			<span class="sub">{[draft.brand, packKnown ? fmtQty(unit, pack) : ''].filter(Boolean).join(' · ')}</span>
-			{#if (draft.nutriscore && draft.nutriscore !== 'onbekend') || draft.organic}<span class="marks">{#if draft.nutriscore && draft.nutriscore !== 'onbekend'}<Nutri grade={draft.nutriscore} />{/if}{#if draft.organic}<span class="bio">bio</span>{/if}</span>{/if}
+			{#if (draft.nutriscore && draft.nutriscore !== 'onbekend') || draft.organic}<span class="marks">{#if draft.nutriscore && draft.nutriscore !== 'onbekend'}<Nutri grade={draft.nutriscore} />{/if}{#if draft.organic}<span class="bio">BIO</span>{/if}</span>{/if}
 		</div>
 	</div>
 	{#if note}<p class={['al', note.level]} role="note">{note.level === 'onbekend' ? 'Allergenen zijn bij dit product niet ingevuld.' : `Let op: ${note.text}.`} Kijk altijd op het etiket.</p>{/if}

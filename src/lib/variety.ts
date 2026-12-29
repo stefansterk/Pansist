@@ -44,11 +44,26 @@ const PROT_RE: [Protein, RegExp][] = [
 ];
 
 const GRAIN = /pasta(?!saus)|spaghetti|penne|macaroni|lasagne|tagliatelle|fusilli|rijst(?!azijn|papier|olie)|brood(?!kruim)|wrap|tortilla|\bpita|\bnaan|couscous|noedel|\bmie\b|bulgur|quinoa|pizza(bodem|deeg)/;
-const WHOLE = /volkoren|zilvervlies|meergranen|bulgur|quinoa|haver|rogge/;
-/** Of alle graanproducten volkoren zijn; null als er geen graan in zit. */
-export function wholegrain(ingredients: string[]): boolean | null {
-	const g = ingredients.map((s) => s.toLowerCase().normalize('NFC')).filter((s) => GRAIN.test(s));
-	return g.length ? g.every((s) => WHOLE.test(s)) : null;
+/** Meergranen staat er bewust niet bij: dat kan gewoon wit meel met zaden zijn. */
+const WHOLE_WORD = /volkoren|zilvervlies|whole[ -]?(grain|wheat)|wholemeal/;
+const WHOLE = /volkoren|zilvervlies|whole[ -]?(grain|wheat)|wholemeal|bulgur|quinoa|havermout|havervlok|haverrijst|roggebrood/;
+const plainName = (s: string) => s.toLowerCase().normalize('NFC');
+/** Soorten waarbij volkoren iets zegt; daar staat het vinkje in het formulier. */
+export const GRAIN_KINDS = ['brood', 'droog', 'kruiden', 'diepvries', 'snoep'];
+
+/** Of een naam zelf al zegt dat het volkoren is. Quinoa en havermout tellen alleen als los product, niet in chips of een maaltijd. */
+export const wholeFromName = (name: string, category: string) => (['brood', 'droog', 'kruiden'].includes(category) ? WHOLE : WHOLE_WORD).test(plainName(name));
+/** Vastgelegd bij het product gaat voor; anders telt de naam. */
+export const isWhole = (p: { name: string; category: string; whole_grain?: boolean | null }) => p.whole_grain ?? wholeFromName(p.name, p.category);
+/** Volkoren volgens de soorten en keurmerken van Open Food Facts. */
+export const wholeFromTags = (tags: string[]) => tags.some((t) => /^en:(whole-?grain|whole-?wheat|wholemeal|brown-rice)/.test(t));
+
+type GrainPart = { /** Naam van het ingrediënt in het gerecht. */ name: string; /** De producten die er echt in gaan; leeg als er niets gekoppeld is. */ products: { name: string; category: string; whole_grain?: boolean | null }[] };
+/** Of alle graanproducten van een gerecht volkoren zijn; null als er geen graan in zit. */
+export function wholegrain(parts: GrainPart[]): boolean | null {
+	const g = parts.filter((x) => GRAIN.test(plainName(`${x.name} ${x.products.map((p) => p.name).join(' ')}`)) || x.products.some((p) => p.whole_grain));
+	if (!g.length) return null;
+	return g.every((x) => (x.products.length ? x.products.every((p) => isWhole(p) || (p.whole_grain == null && WHOLE.test(plainName(x.name)))) : WHOLE.test(plainName(x.name))));
 }
 
 const norm = (s: string) => s.toLowerCase().normalize('NFC');

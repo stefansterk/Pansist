@@ -3,6 +3,8 @@
 	import AddButton from '#lib/components/AddButton.svelte';
 	import { gradeOf } from '#lib/nutri.js';
 	import DietMark from '#lib/components/DietMark.svelte';
+	import GrainMark from '#lib/components/GrainMark.svelte';
+	import { isWhole } from '#lib/variety.js';
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -170,6 +172,7 @@
 				{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
 				{#if pantry.isBio(p)}<span class="badge bio">BIO</span>{/if}
 				{#if dietMark(p)}<DietMark diet={dietMark(p)!} icon />{/if}
+				{#if isWhole(p)}<GrainMark />{/if}
 				{#if filter === 'standaard'}<span>minimaal {fmtQty(p.unit, p.min_qty)}</span>{/if}
 				{#if alt}<span>wel {alt}</span>{/if}
 				{#if p.use_up && stock > 0}<span class="badge bijna">moet op</span>{/if}
@@ -266,6 +269,7 @@
 										<span>{u.items.length} soorten</span>
 										{#if u.items.every((x) => pantry.isBio(x.p))}<span class="badge bio">BIO</span>{/if}
 										{#if dietMark(u.items[0].p) && u.items.every((x) => dietMark(x.p) === dietMark(u.items[0].p))}<DietMark diet={dietMark(u.items[0].p)!} icon />{/if}
+										{#if u.items.every((x) => isWhole(x.p))}<GrainMark />{/if}
 										{#if u.items.some((x) => x.p.use_up && x.stock > 0)}<span class="badge bijna">moet op</span>{/if}
 										{#if u.st}<span class={['badge', u.st]}>{u.st === 'op' ? 'op' : 'bijna op'}</span>{/if}
 										{#if u.exp && daysUntil(u.exp) <= 2}<span class={['badge', daysUntil(u.exp) < 0 ? 'op' : 'bijna']}>{daysUntil(u.exp) < 0 ? 'over datum' : `tot ${fmtDate(u.exp)}`}</span>{/if}

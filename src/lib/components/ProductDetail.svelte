@@ -371,7 +371,7 @@
 {#if p}
 	<dialog bind:this={menu} class="menu" aria-label={`${p.name}: wijzigen of verwijderen`} onclick={(e) => e.target === menu && menu?.close()}>
 		<div class="acts">
-			<button onclick={() => { menu?.close(); go('wijzigen'); }}>Wijzigen<span>Naam, merk, soort, winkel, bio en barcode</span></button>
+			<button onclick={() => { menu?.close(); go('wijzigen'); }}>Wijzigen<span>Naam, merk, soort, winkel, bio, volkoren en barcode</span></button>
 			<button class="red" onclick={() => { menu?.close(); confirmDelete = true; }}>Verwijderen</button>
 		</div>
 		<button class="cancel" onclick={() => menu?.close()}>Annuleren</button>

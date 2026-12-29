@@ -11,7 +11,7 @@ import { todayISO } from './format';
 import { onDeleted, without } from './live';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
-import { BASES, PROTEINS, baseOf, proteinOf, wholegrain, type Base, type Protein } from './variety';
+import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
 import { isLoose } from './packs';
@@ -294,6 +294,8 @@ class Kitchen {
 				if (p && q !== null && pantry.covered(p.id, q)) n += 3;
 				const d = p?.diet;
 				if (vegWanted && (d === 'vegan' || d === 'vega')) n += 4;
+				// Net sterker dan afwisselen, zwakker dan wat er in huis is of op moet.
+				if (this.prefs.prefer_wholegrain && wholegrain([{ name: `${o.label} ${o.name ?? ''}`, products: p ? [p] : [] }])) n += 2.5;
 				if (lastPick[s.id] === o.label) n -= 2;
 				return { o, n };
 			});
@@ -543,7 +545,11 @@ class Kitchen {
 	}
 	/** Of dit gerecht volkoren is; null als er geen graanproduct in zit. */
 	isWholegrain(rid: string, choices?: Choices | null) {
-		return wholegrain(this.ingredientsFor(rid, choices).map((i) => `${i.name} ${i.product_id ? (pantry.product(i.product_id)?.name ?? '') : ''}`));
+		return wholegrain(this.ingredientsFor(rid, choices).map((i) => {
+			const p = i.product_id ? pantry.product(i.product_id) : undefined;
+			const used = p ? pantry.actual(p, inProductUnit(i.qty, i.unit, p) ?? 0) : [];
+			return { name: i.name, products: used.length ? used : p ? [p] : [] };
+		}));
 	}
 	/** Niet volkoren, maar met een andere variant of een gekoppelde vervanger wel. */
 	canWholegrain(rid: string): boolean {
@@ -552,7 +558,8 @@ class Kitchen {
 		for (const s of this.slotsOf(rid)) combos = combos.flatMap((c) => s.options.map((o) => ({ ...c, [s.id]: o.label }))).slice(0, 36);
 		return combos.some((c) => wholegrain(this.ingredientsFor(rid, c).map((i) => {
 			const p = i.product_id ? pantry.product(i.product_id) : undefined;
-			return (p && pantry.subsFor(p).find((x) => wholegrain([x.name]))?.name) ?? `${i.name} ${p?.name ?? ''}`;
+			const best = p && ([p, ...pantry.subsFor(p)].find((x) => isWhole(x)) ?? p);
+			return { name: i.name, products: best ? [best] : [] };
 		})) === true);
 	}
 	/** Indicatie van de Nutri-Score van een gerecht: gemiddelde van de gekoppelde producten, gewogen naar hoeveelheid. */

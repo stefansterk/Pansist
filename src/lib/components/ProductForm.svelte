@@ -3,6 +3,7 @@
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { CATEGORIES, DIETS, isFood, UNITS, type Product } from '#lib/types.js';
 	import { fmtQty } from '#lib/format.js';
+	import { GRAIN_KINDS, wholeFromName } from '#lib/variety.js';
 	import { categoryFromName, guessDiet, organicFromName } from '#lib/categorize.js';
 	import { canContribute } from '#lib/off.js';
 	import Choice from './Choice.svelte';
@@ -50,6 +51,8 @@
 	$effect(() => {
 		if (!bioTouched) f.organic = organicFromName(f.name ?? '');
 	});
+	// Volkoren volgt de naam, totdat iemand het zelf kiest.
+	const saysWhole = $derived(wholeFromName(f.name ?? '', f.category ?? 'overig'));
 	$effect(() => {
 		if (!dietTouched) f.diet = guessDiet([], f.category ?? 'overig', f.name ?? '');
 	});
@@ -132,6 +135,7 @@
 	{#if askStore}{@render storeField()}{/if}
 
 	<label class="bio"><input type="checkbox" checked={!!f.organic} onchange={(e) => { bioTouched = true; f.organic = e.currentTarget.checked; }} /> Biologisch</label>
+	{#if GRAIN_KINDS.includes(f.category ?? '') || f.whole_grain}<label class="bio"><input type="checkbox" checked={f.whole_grain ?? saysWhole} onchange={(e) => (f.whole_grain = e.currentTarget.checked === saysWhole ? null : e.currentTarget.checked)} /> Volkoren</label>{/if}
 
 	{#if !more}
 		<button type="button" class="btn link" onclick={() => (more = true)}>Meer instellingen</button>

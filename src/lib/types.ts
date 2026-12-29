@@ -40,6 +40,8 @@ export type Product = {
 	bio_of?: string | null;
 	/** Dit product is zelf biologisch, ook zonder gewone variant ernaast. */
 	organic?: boolean;
+	/** Volkoren; null = afleiden uit de naam. */
+	whole_grain?: boolean | null;
 	/** Wanneer iemand de voorraad voor het laatst heeft nagekeken. */
 	checked_at?: string | null;
 	/** Moet op: voorstellen zetten gerechten hiermee bovenaan. */

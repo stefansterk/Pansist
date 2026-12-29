@@ -117,7 +117,7 @@
 		if (existing) return onOpen(existing);
 		offUnknown = false;
 		const store = (filterStore ?? matchStore(o, pantry.stores)) ?? null;
-		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic, allergens: o.allergens, traces: o.traces, nutrition: o.nutrition };
+		draft = { name: o.name, brand: o.brand, barcode: o.code, off_code: o.code, unit: o.unit, pack: o.pack, pieces: o.pieces, category: o.category, diet: o.diet, image_url: o.image, store_id: store?.id ?? null, nutriscore: o.nutriscore, organic: o.organic, ...(o.whole ? { whole_grain: true } : {}), allergens: o.allergens, traces: o.traces, nutrition: o.nutrition };
 		notice = '';
 		picked = { packKnown: o.packKnown, note: note(o) };
 		start = 0;
@@ -294,7 +294,7 @@
 					{#if o.image}<img src={o.image} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
 					<span class="txt">
 						<span class="name">{o.name}</span>
-						<span class="meta">{#if o.nutriscore !== 'onbekend'}<span class="ns"><Nutri grade={o.nutriscore} /></span>{/if}{#if o.organic}<span class="bio">bio</span>{' '}{/if}{[o.brand, o.packKnown ? fmtQty(o.unit, o.pack) : 'inhoud onbekend', !filterStore && matchStore(o, pantry.stores)?.name !== o.brand && matchStore(o, pantry.stores)?.name, kindMatch(searched, o) === 'ver' && CATEGORIES.find((c) => c.id === o.category)?.name.toLowerCase()].filter(Boolean).join(' · ')}</span>
+						<span class="meta">{#if o.nutriscore !== 'onbekend'}<span class="ns"><Nutri grade={o.nutriscore} /></span>{/if}{#if o.organic}<span class="bio">BIO</span>{' '}{/if}{[o.brand, o.packKnown ? fmtQty(o.unit, o.pack) : 'inhoud onbekend', !filterStore && matchStore(o, pantry.stores)?.name !== o.brand && matchStore(o, pantry.stores)?.name, kindMatch(searched, o) === 'ver' && CATEGORIES.find((c) => c.id === o.category)?.name.toLowerCase()].filter(Boolean).join(' · ')}</span>
 						{#if al}<span class={['al', al.level]}>{al.text}</span>{/if}
 					</span>
 				</button>

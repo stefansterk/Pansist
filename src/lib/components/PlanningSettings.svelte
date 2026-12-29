@@ -69,7 +69,7 @@
 		<input type="checkbox" class="toggle" checked={p.quick_weekdays} onchange={(e) => set({ quick_weekdays: e.currentTarget.checked })} disabled={busy} />
 	</label>
 	<label class="row">
-		<div><div class="lbl">Liever volkoren</div></div>
+		<div><div class="lbl">Liever volkoren</div><div class="sub" style="margin: 0">Telt mee bij voorstellen voor het avondeten</div></div>
 		<input type="checkbox" class="toggle" checked={p.prefer_wholegrain} onchange={(e) => set({ prefer_wholegrain: e.currentTarget.checked })} disabled={busy} />
 	</label>
 	<label class="row">

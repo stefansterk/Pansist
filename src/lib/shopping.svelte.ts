@@ -788,6 +788,19 @@ class Shopping {
 
 	// ---------- niet op voorraad ----------
 
+	/**
+	 * Wat je nodig hebt en betaalt als je dit product neemt in plaats van wat er op de lijst staat.
+	 * Is er bij storeId geen prijs bekend, dan de prijs van een andere winkel (zie price.store_id).
+	 */
+	swap(line: Line, p: Product, storeId?: string | null): { packs: number; price: Price | null } {
+		const want = line.product_id ? pantry.product(line.product_id) : undefined;
+		const need = line.qty ?? want?.pack ?? p.pack;
+		const packs = Math.max(1, packsFor(want && want.id !== p.id ? (convert(need, want, p) ?? p.pack) : need, p.pack));
+		const price = pantry.pick(p.id, storeId || undefined, line.bio, packs);
+		// Een aanbieding van een andere winkel zegt hier niets: dan de gewone prijs daar.
+		return { packs, price: price?.is_offer && storeId && price.store_id !== storeId ? (pantry.regularOf(price) ?? price) : price };
+	}
+
 	/** Niet op voorraad: halen bij een andere winkel. Eén regel, die bij beide winkels te zien is. */
 	async elsewhere(line: Line, storeId: string, productId: string | null) {
 		const household_id = this.hh();
@@ -796,7 +809,7 @@ class Shopping {
 		const p = productId ? pantry.product(productId) : want;
 		const swapped = !!want && !!p && p.id !== want.id;
 		const need = line.qty ?? want?.pack ?? null;
-		const qty = swapped ? Math.max(1, Math.ceil((convert(need ?? want.pack, want, p) ?? p.pack) / p.pack - 1e-9)) * p.pack : need;
+		const qty = swapped ? this.swap(line, p).packs * p.pack : need;
 		const fields = { store_id: storeId, alt_for_store: line.store_id, qty, ...(p ? { product_id: p.id, name: p.name, unit: p.unit } : {}) };
 		if (line.manual) {
 			await this.setItem(line.manual.id, { ...fields, alt_for_store: line.manual.alt_for_store ?? line.store_id });

@@ -11,9 +11,10 @@
 	import AddButton from '#lib/components/AddButton.svelte';
 	import BoughtOther from '#lib/components/BoughtOther.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
+	import SwapPrice from '#lib/components/SwapPrice.svelte';
 	import StoreDot from '#lib/components/StoreDot.svelte';
 	import { routes } from '#lib/route.svelte.js';
-	import type { Category } from '#lib/types.js';
+	import type { Category, Product } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
@@ -322,6 +323,17 @@
 		outStore = '';
 		outProduct = l.product_id ?? '';
 		outOpen = true;
+	}
+	/** Wat het gekozen product bij deze winkel kost, als die prijs bekend is. */
+	function outCost(storeId: string) {
+		const p = pantry.product(outProduct);
+		const s = outLine && p ? shopping.swap(outLine, p, storeId) : null;
+		return s?.price && s.price.store_id === storeId ? `${s.price.seen ? '± ' : ''}${fmtEuro(s.price.price * s.packs)}` : '';
+	}
+	/** Een ander product: is er nog geen winkel gekozen, dan alvast de winkel van dat product. */
+	function pickOut(p: Product) {
+		outProduct = p.id;
+		if (!outStore && p.id !== outLine?.product_id && outStores.some((x) => x.s.id === p.store_id)) outStore = p.store_id!;
 	}
 	async function saveOut() {
 		if (!outLine || !outStore) return;
@@ -872,13 +884,13 @@
 			<p style="margin: 0"><strong>{outLine.name}</strong> is op bij {pantry.store(outLine.store_id)?.name}. Waar haal je het?</p>
 			<div class="picks" role="radiogroup" aria-label="Winkel">
 				{#each outStores as { s, n } (s.id)}
-					<button role="radio" aria-checked={outStore === s.id} class={{ on: outStore === s.id }} onclick={() => (outStore = s.id)}><span>{s.name}</span><span class="sub" style="margin: 0">{n ? `al ${n} op de lijst` : ''}</span></button>
+					<button role="radio" aria-checked={outStore === s.id} class={{ on: outStore === s.id }} onclick={() => (outStore = s.id)}><span>{s.name}</span><span class="sub" style="margin: 0">{[outCost(s.id), n ? `al ${n} op de lijst` : ''].filter(Boolean).join(' · ')}</span></button>
 				{/each}
 			</div>
 			{#if outSubs.length}
 				<div class="picks" role="radiogroup" aria-label="Product">
 					{#each [pantry.product(outLine.product_id!)!, ...outSubs] as p (p.id)}
-						<button role="radio" aria-checked={outProduct === p.id} class={{ on: outProduct === p.id }} onclick={() => (outProduct = p.id)}><span>{p.name}{p.brand ? ` · ${p.brand}` : ''}</span></button>
+						<button role="radio" aria-checked={outProduct === p.id} class={{ on: outProduct === p.id }} onclick={() => pickOut(p)}><SwapPrice line={outLine} product={p} storeId={outStore} /></button>
 					{/each}
 				</div>
 			{/if}

@@ -7,6 +7,7 @@
 	import { fmtQty, nameNextTo } from '#lib/format.js';
 	import type { Product } from '#lib/types.js';
 	import AddProduct from './AddProduct.svelte';
+	import SwapPrice from './SwapPrice.svelte';
 
 	/** In de winkel iets anders gepakt dan op de lijst stond. */
 	let { line, onDone }: { line: Line; onDone: (message: string, warn: boolean) => void } = $props();
@@ -75,7 +76,7 @@
 		{#if known.length}
 			<div class="lbl">Bekende vervangers</div>
 			{#each known as k (k.id)}
-				<button class="btn pick" onclick={() => choose(k)}>{k.name}{k.brand ? ` · ${k.brand}` : ''}</button>
+				<button class="btn pick" onclick={() => choose(k)}><SwapPrice {line} product={k} storeId={line.store_id} /></button>
 			{/each}
 			<div class="lbl">Of iets anders</div>
 		{/if}

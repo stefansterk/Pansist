@@ -1,7 +1,7 @@
 // Getypte en geplakte ingrediëntenlijsten. Draaien: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtIngredientQty, inProductUnit, isSpoon, splitIngredients } from '../src/lib/ingredients.ts';
+import { fmtIngredientQty, inProductUnit, isSpoon, parseIngredient, rawIngredientQty, shortUnit, splitIngredients } from '../src/lib/ingredients.ts';
 
 const kort = (t) => splitIngredients(t).map((x) => (x.alt ? 'OF ' : '') + x.text);
 
@@ -60,4 +60,15 @@ test('gerecht voor 4 met 4 el, gekookt voor 2: toont 2 el en rekent met 30 ml', 
 	const factor = 2 / 4;
 	assert.equal(fmtIngredientQty(4 * factor, 'el'), '2 el');
 	assert.equal(inProductUnit(4 * factor, 'el', ml), 30);
+});
+test('eetlepel en theelepel staan er altijd afgekort', () => {
+	for (const u of ['el', 'eetl', 'eetlepel', 'eetlepels', 'Eetlepels']) assert.equal(fmtIngredientQty(2, u), '2 el', u);
+	for (const u of ['tl', 'theel', 'theelepel', ' theelepels ']) assert.equal(fmtIngredientQty(0.5, u), '0,5 tl', u);
+	assert.equal(fmtIngredientQty(1500, 'g'), '1,5 kg');
+	assert.equal(fmtIngredientQty(1, 'zakje'), '1 zakje');
+	assert.equal(fmtIngredientQty(3, 'st'), '3');
+	assert.deepEqual(parseIngredient('2 eetlepels ketjap'), { qty: 2, unit: 'el', name: 'ketjap' });
+	assert.deepEqual([shortUnit('eetlepels'), shortUnit(null), shortUnit('bakje')], ['el', null, 'bakje']);
+	// De naam van een variant blijft gelijk aan wat al in de planning staat.
+	assert.equal(rawIngredientQty(2, 'eetlepels'), '2 eetlepels');
 });

@@ -3,7 +3,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { flushSync } from 'svelte';
-	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, inProductUnit, isSpoon, splitIngredients } from '#lib/ingredients.js';
+	import { parseIngredient, matchProduct, fmtIngredientQty, ingredientName, inProductUnit, isSpoon, shortUnit, splitIngredients } from '#lib/ingredients.js';
 	import { UNITS, findProducts, readQty, showQty, stepQty, usualAmount } from '#lib/amounts.js';
 	import { fmtQty, fmtStock } from '#lib/format.js';
 	import { toTop } from '#lib/stick.js';
@@ -158,7 +158,7 @@
 			return again();
 		}
 		const p = product_id ? pantry.product(product_id) : undefined;
-		const earlier = product_id ? kitchen.ingredients.filter((i) => i.product_id === product_id && i.recipe_id !== start.id).map((i) => ({ qty: i.qty, unit: i.unit, servings: kitchen.recipe(i.recipe_id)?.servings ?? 0 })) : [];
+		const earlier = product_id ? kitchen.ingredients.filter((i) => i.product_id === product_id && i.recipe_id !== start.id).map((i) => ({ qty: i.qty, unit: shortUnit(i.unit), servings: kitchen.recipe(i.recipe_id)?.servings ?? 0 })) : [];
 		const a = usualAmount(earlier, Number(servings) || 4, p ?? null);
 		allUnits = false;
 		panel = { key: null, name, product_id, qty: showQty(a.qty), unit: a.unit, known: a.known };
@@ -200,7 +200,7 @@
 		altFor = null;
 		q = '';
 		allUnits = false;
-		panel = { key: r.key, name: r.name, product_id: r.product_id, qty: showQty(r.qty), unit: r.unit ?? pantry.product(r.product_id ?? '')?.unit ?? 'st', known: false };
+		panel = { key: r.key, name: r.name, product_id: r.product_id, qty: showQty(r.qty), unit: shortUnit(r.unit) ?? pantry.product(r.product_id ?? '')?.unit ?? 'st', known: false };
 	}
 	/** Neemt over wat er in het venstertje staat. */
 	function commit() {

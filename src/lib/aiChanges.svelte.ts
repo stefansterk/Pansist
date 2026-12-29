@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 import { friendlyError } from './auth.svelte';
 import { fmtDate, fmtEuro, fmtQty, todayISO } from './format';
 import { offerTerms } from './offers';
-import { fmtIngredientQty } from './ingredients';
+import { fmtIngredientQty, shortUnit } from './ingredients';
 import { kitchen } from './kitchen.svelte';
 import { pantry } from './pantry.svelte';
 import { shopping } from './shopping.svelte';
@@ -49,7 +49,7 @@ function ingredientDiff(a: Ing[], b: Ing[]): string[] {
 			continue;
 		}
 		const [y] = left.splice(n, 1);
-		if (y.hoeveelheid !== x.hoeveelheid || y.eenheid !== x.eenheid) changed.push(`${x.naam}: ${fmtIngredientQty(x.hoeveelheid, x.eenheid) || 'geen hoeveelheid'} → ${fmtIngredientQty(y.hoeveelheid, y.eenheid) || 'geen hoeveelheid'}`);
+		if (y.hoeveelheid !== x.hoeveelheid || shortUnit(y.eenheid) !== shortUnit(x.eenheid)) changed.push(`${x.naam}: ${fmtIngredientQty(x.hoeveelheid, x.eenheid) || 'geen hoeveelheid'} → ${fmtIngredientQty(y.hoeveelheid, y.eenheid) || 'geen hoeveelheid'}`);
 		else if (y.keuzegroep !== x.keuzegroep) changed.push(`${x.naam}: ${y.keuzegroep ? 'nu een alternatief' : 'geen alternatief meer'}`);
 	}
 	const out = [...gone, ...left.map((y) => `Erbij: ${ingText(y)}`), ...changed];

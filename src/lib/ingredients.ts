@@ -110,10 +110,13 @@ export function matchProduct(name: string, products: Product[]): Product | null 
 
 /** Milliliter in een eetlepel en een theelepel. */
 const SPOON_ML = new Map([['el', 15], ['tl', 5]]);
-export const isSpoon = (unit: string | null): boolean => {
+/** Eetlepels en theelepels altijd als el en tl; andere eenheden blijven zoals ze zijn. */
+export function shortUnit<T extends string | null>(unit: T): T | 'el' | 'tl' {
 	const word = (unit ?? '').trim().toLowerCase();
-	return SPOON_ML.has(UNIT_ALIASES.find(([re]) => re.test(word))?.[1] ?? '');
-};
+	const u = UNIT_ALIASES.find(([re]) => re.test(word))?.[1];
+	return u === 'el' || u === 'tl' ? u : unit;
+}
+export const isSpoon = (unit: string | null): boolean => SPOON_ML.has(shortUnit(unit) ?? '');
 
 /**
  * Hoeveelheid van een ingrediënt in de eenheid van het product, of null als dat niet om te rekenen is.
@@ -146,7 +149,11 @@ export const UNIT_LABEL = (u: string | null, qty: number | null): string => {
 	return u;
 };
 
-export function fmtIngredientQty(qty: number | null, unit: string | null): string {
+/** Zoals je het in de app ziet: "4 el", ook als er "4 eetlepels" bewaard is. */
+export const fmtIngredientQty = (qty: number | null, unit: string | null): string => rawIngredientQty(qty, shortUnit(unit));
+
+/** Met de eenheid zoals hij bewaard is. Alleen voor de naam van een variant: die staat in de planning en komt ook uit de database. */
+export function rawIngredientQty(qty: number | null, unit: string | null): string {
 	if (qty === null) return '';
 	let q = qty;
 	if ((unit === 'g' || unit === 'ml') && q >= 1000) q = q / 1000;

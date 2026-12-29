@@ -1,15 +1,17 @@
 import { supabase } from './supabase';
 import { friendlyError } from './auth.svelte';
-import { fmtDate, fmtEuro, todayISO } from './format';
+import { fmtDate, fmtEuro, fmtQty, todayISO } from './format';
 import { offerTerms } from './offers';
 import { fmtIngredientQty } from './ingredients';
 import { kitchen } from './kitchen.svelte';
 import { pantry } from './pantry.svelte';
 import { shopping } from './shopping.svelte';
-import { MEAL_TYPES } from './types';
+import { MEAL_TYPES, catName, type Category, type Unit } from './types';
 
 type Ing = { naam: string; hoeveelheid: number | null; eenheid: string | null; keuzegroep: string | null };
-type RecipeState = { naam: string; soort: string; personen: number; minuten: number | null; stappen: string | null; bron: string | null; ingredienten: Ing[] };
+type RecipeState = { naam: string; soort: string; personen: number; minuten: number | null; stappen: string | null; bron: string | null; ingredienten: Ing[]; koppelingen?: Record<string, string> };
+type ProductState = { merk: string | null; store_id: string | null; categorie: Category; eenheid: Unit; verpakking: number; minimum: number; streepjescode: string | null };
+type LinkState = { regels: { ingredient: string; was: string | null; wordt: string | null }[] };
 type PlanState = { date: string; meal: string; kind: string; gerecht: string | null; note: string | null };
 type OfferState = { winkel: string | null; prijs: number; van: string | null; tot: string | null; actie: string | null; minimum: number; klantenkaart: boolean };
 const termsOf = (o: OfferState) => offerTerms({ is_offer: true, price: 0, offer_from: o.van, offer_until: o.tot, offer_text: o.actie, offer_min_qty: o.minimum, offer_card: o.klantenkaart }, todayISO());
@@ -17,7 +19,7 @@ export type AiChange = {
 	id: string;
 	member_id: string | null;
 	app: string;
-	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen' | 'aanbiedingen_toevoegen' | 'aanbieding_verwijderen' | 'prijzen_opslaan' | 'restjes_toevoegen';
+	tool: 'gerecht_toevoegen' | 'gerecht_bijwerken' | 'gerecht_verwijderen' | 'week_plannen' | 'boodschap_toevoegen' | 'aanbiedingen_toevoegen' | 'aanbieding_verwijderen' | 'prijzen_opslaan' | 'restjes_toevoegen' | 'product_toevoegen' | 'ingredient_koppelen';
 	title: string;
 	before: unknown;
 	after: unknown;
@@ -28,7 +30,7 @@ export type AiChange = {
 /** Wat je AI achter elkaar deed, bijvoorbeeld een hele week plannen. */
 export type AiSession = { id: string; member_id: string | null; app: string; at: string; items: AiChange[] };
 
-const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet', aanbiedingen_toevoegen: 'Aanbieding toegevoegd', aanbieding_verwijderen: 'Aanbieding verwijderd', prijzen_opslaan: 'Prijs opgeslagen', restjes_toevoegen: 'Restjes bewaard' };
+const WHAT = { gerecht_toevoegen: 'Gerecht toegevoegd', gerecht_bijwerken: 'Gerecht gewijzigd', gerecht_verwijderen: 'Gerecht verwijderd', week_plannen: 'Gepland', boodschap_toevoegen: 'Op de boodschappenlijst gezet', aanbiedingen_toevoegen: 'Aanbieding toegevoegd', aanbieding_verwijderen: 'Aanbieding verwijderd', prijzen_opslaan: 'Prijs opgeslagen', restjes_toevoegen: 'Restjes bewaard', product_toevoegen: 'Product toegevoegd', ingredient_koppelen: 'Ingrediënten gekoppeld' };
 const KIND: Record<string, string> = { restjes: 'Restjes', uit: 'Uit eten', geen: 'Niet koken' };
 const meal = (id: string) => MEAL_TYPES.find((t) => t.id === id)?.name ?? id;
 const ingText = (i: Ing) => [i.naam, fmtIngredientQty(i.hoeveelheid, i.eenheid)].filter(Boolean).join(' ');
@@ -54,6 +56,8 @@ function ingredientDiff(a: Ing[], b: Ing[]): string[] {
 	return out.length ? out : ['Volgorde van de ingrediënten'];
 }
 
+const linkText = (x: LinkState['regels'][number]) => (x.wordt ? `${x.ingredient} → ${x.wordt}${x.was ? ` (eerst ${x.was})` : ''}` : `${x.ingredient}: losgemaakt van ${x.was}`);
+
 /** In gewone taal wat er veranderde. */
 export function describe(c: AiChange): { what: string; title: string; lines: string[]; oldSteps?: string } {
 	const base = { what: WHAT[c.tool], title: c.title, lines: [] as string[] };
@@ -72,6 +76,13 @@ export function describe(c: AiChange): { what: string; title: string; lines: str
 		if (a.stappen !== b.stappen) lines.push(b.stappen ? (a.stappen ? 'Bereiding aangepast' : 'Bereiding toegevoegd') : 'Bereiding weggehaald');
 		if (a.bron !== b.bron) lines.push(b.bron ? 'Link naar het recept aangepast' : 'Link naar het recept weggehaald');
 		if (JSON.stringify(a.ingredienten) !== JSON.stringify(b.ingredienten)) lines.push(...ingredientDiff(a.ingredienten, b.ingredienten));
+		// Koppelingen van ingrediënten die er voor en na de wijziging waren.
+		const name = (id?: string) => (id ? (pantry.product(id)?.name ?? 'een verwijderd product') : null);
+		const kept = (k: string) => [a, b].every((x) => x.ingredienten.some((i) => i.naam.toLowerCase() === k.replace(/#\d+$/, '')));
+		for (const k of new Set([...Object.keys(a.koppelingen ?? {}), ...Object.keys(b.koppelingen ?? {})])) {
+			const [was, now] = [a.koppelingen?.[k], b.koppelingen?.[k]];
+			if (was !== now && kept(k)) lines.push(linkText({ ingredient: b.ingredienten.find((i) => i.naam.toLowerCase() === k.replace(/#\d+$/, ''))!.naam, was: name(was), wordt: name(now) }));
+		}
 		return { ...base, lines, ...(a.stappen && a.stappen !== b.stappen ? { oldSteps: a.stappen } : {}) };
 	}
 	if (c.tool === 'week_plannen') {
@@ -98,6 +109,16 @@ export function describe(c: AiChange): { what: string; title: string; lines: str
 		}
 		return { ...base, what: a && b ? 'Aanbieding gewijzigd' : base.what, lines };
 	}
+	if (c.tool === 'product_toevoegen') {
+		const p = c.after as ProductState;
+		const pack = Number(p.verpakking);
+		return { ...base, lines: [
+			[p.merk, catName(p.categorie), pack > 1 ? fmtQty(p.eenheid, pack) : ''].filter(Boolean).join(' · '),
+			pantry.store(p.store_id)?.name ? `Vaste winkel ${pantry.store(p.store_id)!.name}` : '',
+			Number(p.minimum) > 0 ? `Minimaal ${fmtQty(p.eenheid, Number(p.minimum))} in huis` : ''
+		].filter(Boolean) };
+	}
+	if (c.tool === 'ingredient_koppelen') return { ...base, lines: (c.after as LinkState).regels.map(linkText) };
 	if (c.tool === 'restjes_toevoegen') {
 		const b = c.after as { porties: number; plek: string; goed_tot: string };
 		return { ...base, lines: [`${b.porties} ${b.porties === 1 ? 'portie' : 'porties'}, ${b.plek}, goed t/m ${fmtDate(b.goed_tot)}`] };

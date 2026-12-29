@@ -3,6 +3,7 @@
 	import { auth } from '#lib/auth.svelte.js';
 	import { aiChanges, describe, type AiChange, type AiSession } from '#lib/aiChanges.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtDate, localISO } from '#lib/format.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Confirm from '#lib/components/Confirm.svelte';
@@ -10,6 +11,7 @@
 	$effect(() => {
 		if (auth.member) {
 			kitchen.load();
+			pantry.load();
 			aiChanges.load();
 		}
 	});
@@ -34,6 +36,8 @@
 		if (one.tool === 'gerecht_toevoegen') return `${name} verdwijnt uit je gerechten. Terugzetten kan onderaan Gerechten.`;
 		if (one.tool === 'gerecht_verwijderen') return `${name} komt terug bij je gerechten.`;
 		if (one.tool === 'week_plannen') return one.before ? 'Wat er eerst stond, komt terug.' : `${name} gaat weer uit de planning.`;
+		if (one.tool === 'product_toevoegen') return `${name} verdwijnt weer uit je producten. Dat kan alleen als het nog nergens gebruikt is.`;
+		if (one.tool === 'ingredient_koppelen') return `De ingrediënten van ${name} horen weer bij de producten van eerst.`;
 		if (one.tool === 'restjes_toevoegen') return `${name} verdwijnt weer bij de restjes.`;
 		if (one.tool === 'prijzen_opslaan') return one.before ? `De prijs van ${name} wordt weer zoals eerst.` : `Deze prijs van ${name} gaat weer weg.`;
 		if (one.tool === 'aanbieding_verwijderen') return `De aanbieding voor ${name} komt terug.`;

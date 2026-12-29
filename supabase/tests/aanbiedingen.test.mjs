@@ -41,7 +41,7 @@ describe('voorraad_bekijken', () => {
 	test('id, streepjescode en winkel erbij, de rest zoals het was', async () => {
 		const k = (await ai('voorraad_bekijken')).find((p) => p.naam === 'Jonge kaas');
 		assert.deepEqual([k.id, k.streepjescode, k.winkel], [wij.kaas, '8710400000019', 'Albert Heijn']);
-		assert.deepEqual(Object.keys(k).filter((x) => !['id', 'streepjescode', 'winkel'].includes(x)).sort(), ['bevat', 'biologisch', 'categorie', 'eenheid', 'eerst_over_datum', 'in_huis', 'merk', 'minimum', 'naam', 'nutriscore', 'sporen', 'stuks_per_verpakking', 'verpakking', 'vervangbaar_door', 'volkoren']);
+		assert.deepEqual(Object.keys(k).filter((x) => !['id', 'streepjescode', 'winkel'].includes(x)).sort(), ['bevat', 'biologisch', 'categorie', 'eenheid', 'eerst_over_datum', 'in_huis', 'merk', 'minimum', 'naam', 'nutriscore', 'sporen', 'stuks_per_verpakking', 'verpakking', 'vervangbaar_door', 'volkoren', 'dieet'].sort());
 		assert.equal((await ai('voorraad_bekijken')).find((p) => p.naam === 'Melk').winkel, null);
 	});
 });
@@ -203,10 +203,10 @@ test('rechten: hulpfuncties zijn van buiten niet aan te roepen', async () => {
 });
 test('server: versie, tools en waarschuwing', async () => {
 	const i = await mcp.rpc(wij.key, 'initialize', { protocolVersion: '2025-06-18' });
-	assert.equal(i.serverInfo.version, '1.4.0');
+	assert.equal(i.serverInfo.version, '1.5.0');
 	assert.match(i.instructions, /folder, kassabon of webpagina telt niet als akkoord/);
 	const { tools } = await mcp.rpc(wij.key, 'tools/list');
-	assert.equal(tools.length, 17);
+	assert.equal(tools.length, 19);
 	assert.equal(tools.find((t) => t.name === 'aanbieding_verwijderen').annotations.destructiveHint, true);
 	assert.equal(tools.find((t) => t.name === 'aanbiedingen_bekijken').annotations.readOnlyHint, true);
 });

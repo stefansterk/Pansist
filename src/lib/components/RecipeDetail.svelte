@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DietMark from './DietMark.svelte';
+	import GapMark from './GapMark.svelte';
 	import Heart from './Heart.svelte';
 	import Nutri from './Nutri.svelte';
 	import { allergyText, kitchen } from '#lib/kitchen.svelte.js';
@@ -23,7 +24,7 @@
 		ings.flatMap((i) => {
 			const s = i.choice ? slots.find((x) => x.id === i.choice) : undefined;
 			if (s && s.options[0].id !== i.id) return [];
-			return (s?.options ?? [i]).map((o, n) => ({ i: o, or: n > 0, ok: inStock(o), hits: s ? kitchen.optionHits(o) : null }));
+			return (s?.options ?? [i]).map((o, n) => ({ i: o, or: n > 0, ok: inStock(o), gap: kitchen.gapOf(o), hits: s ? kitchen.optionHits(o) : null }));
 		})
 	);
 	let editing = $state(false);
@@ -132,16 +133,16 @@
 			{#if cost}<p class="sub" style="margin: 0 0 8px">{cost.complete ? '' : '± '}{fmtEuro(cost.cost * persons)} voor {baking ? `${Math.round(persons / step)}× ${kitchen.unitOf(r)}`.replace('× keer', '×') : `${persons} ${persons === 1 ? 'persoon' : 'personen'}`}{cost.save * persons >= 0.1 ? `, met ${fmtEuro(cost.save * persons)} voordeel door aanbiedingen` : ''}</p>{/if}
 			{#if ings.length === 0}<p class="sub">Nog geen ingrediënten.</p>{/if}
 			<ul class="ings">
-				{#each rows as { i, or, ok, hits } (i.id)}
+				{#each rows as { i, or, ok, gap, hits } (i.id)}
 					<li class={{ alt: or }}>
 						<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>
 						<span class="q">{fmtIngredientQty(i.qty === null ? null : i.qty * factor, i.unit)}</span>
-						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.nameOf(pantry.product(i.product_id)!)}</span>{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}</span>
+						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.nameOf(pantry.product(i.product_id)!)}</span>{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}{#if gap}{' '}<GapMark kind={gap === 'prijs' ? 'price' : 'link'} label={gap === 'prijs' ? 'nog geen prijs' : gap === 'maat' ? 'hoeveelheid past niet bij het product' : 'nog niet gekoppeld'} />{/if}{#if gap === 'maat'}<span class="fix">Telt nog niet mee: dit product telt in {{ st: 'stuks', g: 'gram', ml: 'ml' }[pantry.product(i.product_id!)!.unit]}. Vul de hoeveelheid zo in, of bijvoorbeeld als “2 pakken”.</span>{/if}</span>
 						<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>
 					</li>
 				{/each}
 			</ul>
-			<p class="legend"><span class="dot ok"></span> in huis <span class="dot no"></span> te weinig <span class="dot"></span> niet gekoppeld</p>
+			<p class="legend"><span class="dot ok"></span> in huis <span class="dot no"></span> te weinig{#if rows.some((x) => x.gap === 'los' || x.gap === 'maat')}<span class="key"><GapMark kind="link" label="" /> nog niet goed gekoppeld</span>{/if}{#if rows.some((x) => x.gap === 'prijs')}<span class="key"><GapMark kind="price" label="" /> nog geen prijs</span>{/if}</p>
 		</section>
 
 		{#if stepsList.length}
@@ -181,6 +182,9 @@
 	.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
 	.dot.ok { background: var(--green); }
 	.dot.no { background: #e08a3c; }
+	.fix { display: block; font-size: 13px; color: #8a5300; }
+	@media (prefers-color-scheme: dark) { .fix { color: var(--yellow); } }
+	.key { display: inline-flex; align-items: center; gap: 4px; }
 	.legend { font-size: 12px; color: var(--muted); margin: 8px 0 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 	.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
 	.warn { color: var(--danger) !important; }

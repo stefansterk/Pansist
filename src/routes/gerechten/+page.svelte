@@ -17,6 +17,7 @@
 	import AiAsk from '#lib/components/AiAsk.svelte';
 	import { ai } from '#lib/ai.svelte.js';
 	import Ago from '#lib/components/Ago.svelte';
+	import GapMark from '#lib/components/GapMark.svelte';
 	import Heart from '#lib/components/Heart.svelte';
 	import DietMark from '#lib/components/DietMark.svelte';
 	import RecipeForm from '#lib/components/RecipeForm.svelte';
@@ -67,7 +68,7 @@
 		kitchen.recipes
 			.filter((r) => (!q.trim() || norm(r.name).includes(norm(q.trim()))) && (diet === 'alle' || kitchen.dietsOf(r).includes(diet as Diet)) && (type === 'alle' || (r.meal_type ?? 'diner') === type) && (!inGroup || groupsOf(r).includes(inGroup)))
 			.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.rating ?? 0) - (a.rating ?? 0) || a.name.localeCompare(b.name, 'nl'))
-			.map((r) => ({ r, ds: kitchen.dietsOf(r), av: kitchen.availability(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id), last: kitchen.lastCooked(r.id) }))
+			.map((r) => ({ r, ds: kitchen.dietsOf(r), av: kitchen.availability(r.id), gaps: kitchen.gapsOf(r.id), cost: kitchen.costPerPortion(r.id), ns: kitchen.nutriOf(r.id), last: kitchen.lastCooked(r.id) }))
 	);
 
 	const aiEnd = 'Laat me het recept eerst zien en sla het pas op in Pansist als ik akkoord ben. Houd rekening met onze allergieën.';
@@ -143,7 +144,7 @@
 			{/each}
 		</div>
 		<ul class="card list">
-			{#each list as { r, ds, av, cost, ns, last } (r.id)}
+			{#each list as { r, ds, av, gaps, cost, ns, last } (r.id)}
 				<li class="dish">
 					<button class="main" onclick={() => open(r.id)}>
 						<span class="name">{r.name}</span>
@@ -155,6 +156,8 @@
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
 							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
 							{#if cost}<span>{cost.complete ? '' : '± '}{r.meal_type === 'bakken' ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}</span>{/if}
+							{#if gaps.price}<GapMark kind="price" n={gaps.price} label={`${gaps.price} ${gaps.price === 1 ? 'ingrediënt' : 'ingrediënten'} zonder prijs`} />{/if}
+							{#if gaps.empty}<GapMark kind="link" label="nog geen ingrediënten" />{:else if gaps.link}<GapMark kind="link" n={gaps.link} label={`${gaps.link} ${gaps.link === 1 ? 'ingrediënt' : 'ingrediënten'} nog niet goed gekoppeld`} />{/if}
 							{#if kitchen.isWholegrain(r.id)}<span>volkoren</span>{:else if kitchen.canWholegrain(r.id)}<span>kan volkoren</span>{/if}
 							{#if r.rating}<span class="rated"><span aria-hidden="true">★ {r.rating.toLocaleString('nl-NL')}</span><span class="sr-only">{r.rating.toLocaleString('nl-NL')} van 5 sterren</span></span>{/if}
 							{#if last}<Ago days={-daysUntil(last)} title={last === todayISO() ? 'vandaag gegeten' : `laatst gegeten op ${fmtDate(last)}`} />{:else}<span>nog nooit</span>{/if}

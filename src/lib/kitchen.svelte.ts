@@ -49,6 +49,9 @@ export const allergyText = (bad: { allergy: string[]; traces: string[] }) => {
 
 const toIngredient = (x: Ingredient): Ingredient => ({ ...x, qty: x.qty === null ? null : Number(x.qty) });
 
+/** Heeft altijd iedereen in huis: hoeft niet aan een product gekoppeld. */
+const NO_LINK = /^(zout|peper|water|zout en peper)$/i;
+
 class Kitchen {
 	loaded = $state(false);
 	error = $state('');
@@ -480,7 +483,7 @@ class Kitchen {
 				const ex = needs.find((n) => n.product_id === prod.id);
 				if (ex) ex.qty += q * factor;
 				else needs.push({ product_id: prod.id, qty: q * factor });
-			} else if (!/^(zout|peper|water|zout en peper)$/i.test(ing.name.trim())) unknown.push(ing.name);
+			} else if (!NO_LINK.test(ing.name.trim())) unknown.push(ing.name);
 		}
 		return { needs, unknown };
 	}
@@ -542,6 +545,24 @@ class Kitchen {
 		}
 		if (known === 0) return null;
 		return { cost: cost / r.servings, complete: known === needs.length && unknown.length === 0, save: save / r.servings, offers };
+	}
+	/**
+	 * Wat er per ingrediënt nog ontbreekt om te kunnen rekenen: 'los' = niet gekoppeld, 'maat' = wel gekoppeld maar de
+	 * hoeveelheid is niet om te rekenen (2 stuks van iets dat in grammen telt), 'prijs' = nog geen prijs bekend.
+	 */
+	gapOf(i: Pick<Ingredient, 'product_id' | 'name' | 'qty' | 'unit'>): 'los' | 'maat' | 'prijs' | null {
+		if (NO_LINK.test(i.name.trim())) return null;
+		const p = i.product_id ? pantry.product(i.product_id) : undefined;
+		if (!p) return 'los';
+		if (i.qty !== null && inProductUnit(i.qty, i.unit, p) === null) return 'maat';
+		// Dezelfde keuze als bij de kosten: de bio-variant of het product uit de groep dat je zou kopen.
+		return pantry.pick(pantry.buyChoice(p).id) || pantry.pick(p.id) ? null : 'prijs';
+	}
+	/** Hoeveel ingrediënten nog niet (goed) gekoppeld zijn en hoeveel nog geen prijs hebben. Alternatieven tellen ook mee. */
+	gapsOf(rid: string): { empty: boolean; link: number; price: number } {
+		const all = this.shownOf(rid);
+		const gaps = all.map((i) => this.gapOf(i));
+		return { empty: !all.length, link: gaps.filter((g) => g === 'los' || g === 'maat').length, price: gaps.filter((g) => g === 'prijs').length };
 	}
 	/** Hoeveel meer een portie kost als alles biologisch is; null als er geen bio-keuze of bio-prijs bekend is. */
 	bioExtra(rid: string, choices?: Choices | null): number | null {

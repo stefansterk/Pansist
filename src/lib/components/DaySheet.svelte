@@ -5,6 +5,7 @@
 	import RecipeForm from './RecipeForm.svelte';
 	import { stick, toTop } from '#lib/stick.js';
 	import { inProductUnit } from '#lib/ingredients.js';
+	import { flushSync } from 'svelte';
 	import { sharedName } from '#lib/variants.js';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
@@ -81,6 +82,7 @@
 		recipeId = rid;
 		// Met een filter aan hoort ook de variant daarbij.
 		picked = want ? kitchen.choicesFor(rid, date, want) : {};
+		openSlot = '';
 		picking = false;
 	}
 	const fair = $derived(kitchen.fairCook());
@@ -100,6 +102,7 @@
 			const same = sharedName(s.options);
 			return {
 				id: s.id,
+				name: same || 'Variant',
 				ask: same ? `Welke ${same.charAt(0).toLowerCase()}${same.slice(1)}?` : 'Welke variant?',
 				options: s.options.map((o, i) => {
 					const p = o.product_id ? pantry.product(o.product_id) : undefined;
@@ -110,6 +113,14 @@
 			};
 		})
 	);
+	/** Welke keuze openstaat; na het kiezen klapt hij weer dicht. */
+	let openSlot = $state('');
+	function pickOption(id: string, label: string) {
+		picked = { ...picked, [id]: label };
+		openSlot = '';
+		flushSync();
+		document.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`)?.focus();
+	}
 	const slotAllergy = $derived(slotRows.flatMap((s) => s.options.filter((x) => x.on).flatMap((x) => x.hits.allergy)));
 	const variant = $derived(kitchen.variantOf(recipeId, choices));
 	const needs = $derived(recipeId ? kitchen.needs(recipeId, cookN, choices) : { needs: [], unknown: [] });
@@ -289,6 +300,11 @@
 	}
 </script>
 
+<!-- Dieet, in huis of niet, en het prijsverschil. after: er staat al iets voor. -->
+{#snippet facts(x: (typeof slotRows)[number]['options'][number], after: boolean)}
+	{const text = $derived([x.stock, x.more].filter(Boolean).join(' · '))}
+	{#if x.diet}{after ? ' · ' : ''}<DishFacts minutes={null} diets={[x.diet]} />{/if}{text ? `${x.diet ? ' ' : after ? ' · ' : ''}${text}` : ''}
+{/snippet}
 {#snippet more()}
 	<span>Extra porties<br /><span class="sub" style="margin: 0">voor restjes</span></span>
 	<button class="pm" onclick={() => (extra = Math.max(0, extra - 1))} aria-label="Eén extra portie minder">−</button>
@@ -417,19 +433,31 @@
 					</div>
 					<button class="btn link" onclick={() => (picking = true)}>Ander gerecht</button>
 				</div>
-				{#each slotRows as s (s.id)}
-					<fieldset>
-						<legend>{s.ask}</legend>
-						<div class="variants" role="radiogroup" aria-label={s.ask}>
-							{#each s.options as { o, on, hits, diet, stock, more } (o.id)}
-								<button role="radio" aria-checked={on} class={{ on }} onclick={() => (picked = { ...picked, [s.id]: o.label })}>
-									<span class="ring" aria-hidden="true"></span>
-									<span class="opt">{hits.allergy.length ? '⚠ ' : ''}{o.label}{#if diet || stock || more}<span class="facts"><DishFacts minutes={null} diets={diet ? [diet] : []} />{diet === 'vegan' || diet === 'vega' ? ' ' : ''}{after(!!diet && diet !== 'vegan' && diet !== 'vega', [stock, more])}</span>{/if}</span>
+				{#if slotRows.length}
+					<!-- Per keuze één regel met wat er gekozen is. Tikken klapt de andere mogelijkheden open. -->
+					<div class="card slots">
+						{#each slotRows as s (s.id)}
+							{const now = $derived(s.options.find((x) => x.on))}
+							{const isOpen = $derived(openSlot === s.id)}
+							<div class="slot">
+								<button class="slotrow" data-slot={s.id} aria-expanded={isOpen} aria-label={`${s.ask} ${now ? `Nu ${now.o.label}.` : ''}`} onclick={() => (openSlot = isOpen ? '' : s.id)}>
+									<span class="opt">{now?.hits.allergy.length ? '⚠ ' : ''}{now?.o.label ?? s.ask}<span class="facts">{#if now}{const own = $derived(s.name.toLowerCase() === now.o.label.toLowerCase())}{own ? '' : s.name}{@render facts(now, !own)}{/if}</span></span>
+									<svg class={{ up: isOpen }} aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
 								</button>
-							{/each}
-						</div>
-					</fieldset>
-				{/each}
+								{#if isOpen}
+									<div class="variants" role="radiogroup" aria-label={s.ask}>
+										{#each s.options as x (x.o.id)}
+											<button role="radio" aria-checked={x.on} class={{ on: x.on }} onclick={() => pickOption(s.id, x.o.label)}>
+												<span class="ring" aria-hidden="true"></span>
+												<span class="opt">{x.hits.allergy.length ? '⚠ ' : ''}{x.o.label}{#if x.diet || x.stock || x.more}<span class="facts">{@render facts(x, false)}</span>{/if}</span>
+											</button>
+										{/each}
+									</div>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
 				{#if slotAllergy.length}<div class="note warnnote" role="alert">Let op: allergie voor {slotAllergy.join(', ')}</div>{/if}
 				{#if bioExtra !== null && Math.abs(bioExtra) >= 0.01}
 					<label class="biorow"><span><strong>Biologisch</strong><br /><span class="sub" style="margin: 0">{bioOn ? `zonder bio ${bioExtra > 0 ? 'scheelt het' : 'is het duurder:'} ${fmtEuro(Math.abs(bioExtra) * cookN)}` : `${bioExtra > 0 ? 'kost' : 'scheelt'} ${fmtEuro(Math.abs(bioExtra) * cookN)}${bioExtra > 0 ? ' meer' : ''}`}</span></span><input type="checkbox" checked={bioOn} onchange={(e) => (bio = e.currentTarget.checked)} /></label>
@@ -583,8 +611,15 @@
 	@media (prefers-color-scheme: dark) { .warnnote { background: #3d3214; color: var(--yellow); } }
 	fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 	legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 8px; }
+	.slots { padding: 0 14px; }
+	.slot + .slot { border-top: 1px solid var(--line); }
+	.slotrow { width: 100%; min-height: 58px; padding: 8px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: none; background: none; color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+	.slotrow svg { flex-shrink: 0; color: var(--muted); transition: transform 0.15s; }
+	.slotrow svg.up { transform: rotate(180deg); }
+	@media (prefers-reduced-motion: reduce) { .slotrow svg { transition: none; } }
+	.slot .variants { padding-bottom: 14px; }
 	.variants { display: grid; gap: 8px; }
-	.variants button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; text-align: left; cursor: pointer; }
+	.variants button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 15px; text-align: left; cursor: pointer; }
 	.variants button.on { background: var(--green-soft); border-color: var(--green); font-weight: 600; }
 	.ring { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); }
 	.on > .ring { border: 6px solid var(--green); background: var(--card); }

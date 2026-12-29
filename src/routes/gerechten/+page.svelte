@@ -114,19 +114,19 @@
 	}
 </script>
 
+<!-- Niets gekozen = alles. Nog een keer tikken zet een keuze weer uit. -->
 {#snippet filters()}
 	{#if types.length > 1}<div class="chips" role="group" aria-label="Voor welke maaltijd">
-		<button class={{ on: type === 'alle' }} onclick={() => (type = 'alle')}>Alle soorten</button>
-		{#each types as t (t.id)}<button class={{ on: type === t.id }} onclick={() => (type = t.id)}>{t.name} ({nOf(t.id)})</button>{/each}
+		{#each types as t (t.id)}<button class={{ on: type === t.id }} aria-pressed={type === t.id} onclick={() => (type = type === t.id ? 'alle' : t.id)}>{t.name} ({nOf(t.id)}){#if type === t.id}<span class="x" aria-hidden="true">×</span>{/if}</button>{/each}
 	</div>{/if}
 	{#if groups.length}
 		<div class="chips" role="group" aria-label="Groep">
-			{#each groups as g (g.id)}<button class={{ on: inGroup === g.id }} aria-pressed={inGroup === g.id} onclick={() => (group = inGroup === g.id ? null : g.id)}>{g.name} ({g.n})</button>{/each}
+			{#each groups as g (g.id)}<button class={{ on: inGroup === g.id }} aria-pressed={inGroup === g.id} onclick={() => (group = inGroup === g.id ? null : g.id)}>{g.name} ({g.n}){#if inGroup === g.id}<span class="x" aria-hidden="true">×</span>{/if}</button>{/each}
 		</div>
 	{/if}
 	<div class="chips" role="group" aria-label="Dieet">
-		{#each [['alle', 'Alles'], ['vegan', 'Plantaardig'], ['vega', 'Vegetarisch'], ['vis', 'Vis'], ['vlees', 'Vlees']] as [id, label] (id)}
-			<button class={{ on: diet === id }} onclick={() => (diet = id as Diet | 'alle')}>{#if id === 'alle'}{label}{:else}<DietMark diet={id as Diet} plain />{/if}</button>
+		{#each ['vegan', 'vega', 'vis', 'vlees'] as const as d (d)}
+			<button class={{ on: diet === d }} aria-pressed={diet === d} onclick={() => (diet = diet === d ? 'alle' : d)}><DietMark diet={d} plain />{#if diet === d}<span class="x" aria-hidden="true">×</span>{/if}</button>
 		{/each}
 	</div>
 {/snippet}
@@ -258,6 +258,7 @@
 	.wrap .chips { flex-wrap: wrap; overflow: visible; }
 	.wrap .chips button { min-height: 44px; }
 	.wrap .two { position: sticky; bottom: 0; padding: 8px 0 0; background: var(--bg); }
+	.x { margin-left: 6px; font-weight: 700; }
 	.list { list-style: none; margin: 0; padding: 0 14px; }
 	.list li { border-top: 1px solid var(--line); }
 	.list li:first-child { border-top: none; }

@@ -83,6 +83,7 @@
 		// Met een filter aan hoort ook de variant daarbij.
 		picked = want ? kitchen.choicesFor(rid, date, want) : {};
 		openSlot = '';
+		allSlots = false;
 		picking = false;
 	}
 	const fair = $derived(kitchen.fairCook());
@@ -114,6 +115,8 @@
 	);
 	/** Welke keuze openstaat; na het kiezen klapt hij weer dicht. */
 	let openSlot = $state('');
+	/** Bij meer keuzes staan ze samen onder één regel; true = die is open. */
+	let allSlots = $state(false);
 	function pickOption(id: string, label: string) {
 		picked = { ...picked, [id]: label };
 		openSlot = '';
@@ -436,7 +439,16 @@
 				{#if slotRows.length}
 					<!-- Per keuze één regel met wat er gekozen is. Tikken klapt de andere mogelijkheden open. -->
 					<div class="slots">
-						{#each slotRows as s (s.id)}
+						{#if slotRows.length > 1}
+							<!-- Meer keuzes: samen onder één regel. -->
+							<div class="slot">
+								<button class="slotrow all" aria-expanded={allSlots} onclick={() => { allSlots = !allSlots; openSlot = ''; }}>
+									<span class="now">{slotAllergy.length ? '⚠ ' : ''}{slotRows.length} varianten {#if !allSlots}<span class="names">{slotRows.map((s) => s.options.find((x) => x.on)?.o.label).filter(Boolean).join(' · ')}</span>{/if}</span>
+									<svg class={{ up: allSlots }} aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+								</button>
+							</div>
+						{/if}
+						{#each slotRows.length === 1 || allSlots ? slotRows : [] as s (s.id)}
 							{const now = $derived(s.options.find((x) => x.on))}
 							{const isOpen = $derived(openSlot === s.id)}
 							<div class="slot">
@@ -617,6 +629,7 @@
 	.slot { border-top: 1px solid var(--line); }
 	.slotrow { width: 100%; min-height: 44px; padding: 0; display: flex; align-items: center; gap: 8px; border: none; background: none; color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
 	.now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.names { margin-left: 4px; font-size: 13.5px; font-weight: 400; color: var(--muted); }
 	.brief { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 400; color: var(--muted); }
 	.slotrow svg { flex-shrink: 0; color: var(--muted); transition: transform 0.15s; }
 	.slotrow svg.up { transform: rotate(180deg); }

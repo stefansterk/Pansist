@@ -517,7 +517,7 @@
 	.big { font-size: 50px; line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; }
 	.big.long { font-size: 34px; letter-spacing: -0.02em; }
 	.small { margin-top: 4px; font-size: 15px; color: var(--muted); }
-	.round { width: 64px; height: 64px; flex-shrink: 0; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--card); touch-action: manipulation; }
+	.round { width: 64px; height: 64px; flex-shrink: 0; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--card); touch-action: pan-x pan-y; }
 	.round.add { border-color: var(--green); background: var(--green); color: #fff; }
 	.round:disabled { opacity: 0.4; }
 	.tall { min-height: 40dvh; }

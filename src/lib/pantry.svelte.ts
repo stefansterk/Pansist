@@ -3,12 +3,13 @@ import { allocate, convert, whyNot } from './substitutes';
 import { setName } from './sets';
 import { bestOffer, minPacks, packsFor } from './offers';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, settled } from './supabase';
 import { auth } from './auth.svelte';
 import type { Batch, Price, Product, Store, Used } from './types';
 import { CATEGORIES, isFood } from './types';
 import { addDaysISO, dayOf, dayText, daysUntil, fmtEuro, todayISO } from './format';
-import { SLOW_MS, readSnapshot, saveSnapshot } from './snapshot';
+import { groupBy } from './group';
+import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
@@ -51,15 +52,14 @@ class Pantry {
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		const since = new Date(Date.now() - 365 * 86400000).toISOString();
-		// Slecht bereik, zoals in de winkel: niet wachten, maar alvast de laatste stand laten zien.
-		const slow = setTimeout(() => { if (!this.loaded && this.household === hh) this.restore(hh); }, SLOW_MS);
-		const [s, p, b, pr] = await Promise.all([
-			supabase.from('stores').select('*').order('sort').order('name'),
-			supabase.from('products').select('*').order('name'),
-			supabase.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false }),
-			supabase.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false })
-		]);
-		clearTimeout(slow);
+		// Niet wachten op internet: meteen de laatste stand laten zien, en daarna bijwerken.
+		if (!this.loaded) this.restore(hh);
+		const [s, p, b, pr] = await settled(() => Promise.all([
+			supabase!.from('stores').select('*').order('sort').order('name'),
+			supabase!.from('products').select('*').order('name'),
+			supabase!.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false }),
+			supabase!.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false })
+		]));
 		if (this.household !== hh) return; // intussen gewisseld
 		const err = s.error ?? p.error ?? b.error;
 		if (err) {
@@ -184,7 +184,7 @@ class Pantry {
 		await this.loadShared();
 	}
 	private ownOf(pid: string) {
-		return this.prices.filter((x) => x.product_id === pid);
+		return this.priceBy.get(pid) ?? [];
 	}
 	private sharedOf(pid: string) {
 		const list = this.shared.filter((x) => x.product_id === pid);
@@ -195,30 +195,35 @@ class Pantry {
 
 	// ---------- afgeleide gegevens ----------
 
+	// Opzoeklijsten, één keer per wijziging gemaakt: schermen vragen per regel tientallen keren naar een product.
+	private byId = $derived(new Map(this.products.map((p) => [p.id, p])));
+	private byGroup = $derived(groupBy(this.products.filter((p) => p.group_id), (p) => p.group_id!));
+	private byBioOf = $derived(new Map(this.products.filter((p) => p.bio_of).reverse().map((p) => [p.bio_of!, p])));
+	private byProduct = $derived(groupBy([...this.batches].sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999')), (b) => b.product_id));
+	private priceBy = $derived(groupBy(this.prices, (x) => x.product_id));
+
 	product(id: string) {
-		return this.products.find((p) => p.id === id);
+		return this.byId.get(id);
 	}
 	store(id: string | null) {
 		return id ? this.stores.find((s) => s.id === id) : undefined;
 	}
 	batchesOf(pid: string) {
-		return this.batches
-			.filter((b) => b.product_id === pid)
-			.sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999'));
+		return [...(this.byProduct.get(pid) ?? [])];
 	}
 	stockOf(pid: string) {
-		return this.batches.reduce((s, b) => (b.product_id === pid ? s + b.qty : s), 0);
+		return (this.byProduct.get(pid) ?? []).reduce((s, b) => s + b.qty, 0);
 	}
 
 	// ---------- vervangers ----------
 
 	/** Voorraad die nog niet over datum is; dit telt voor de planning en de lijst. */
 	usableOf(pid: string) {
-		return this.batches.reduce((s, b) => (b.product_id === pid && (!b.expires_on || daysUntil(b.expires_on) >= 0) ? s + b.qty : s), 0);
+		return (this.byProduct.get(pid) ?? []).reduce((s, b) => (!b.expires_on || daysUntil(b.expires_on) >= 0 ? s + b.qty : s), 0);
 	}
 	/** Alle producten die aan dit product gekoppeld zijn. */
 	groupOf(p: Product): Product[] {
-		return p.group_id ? this.products.filter((x) => x.group_id === p.group_id && x.id !== p.id) : [];
+		return p.group_id ? (this.byGroup.get(p.group_id) ?? []).filter((x) => x.id !== p.id) : [];
 	}
 	/** Reden waarom een gekoppeld product niet vanzelf meetelt, of null. */
 	whyNot(want: Product, sub: Product) {
@@ -296,7 +301,7 @@ class Pantry {
 		return !!p.organic || !!p.bio_of;
 	}
 	bioVariant(p: Product) {
-		return this.products.find((x) => x.bio_of === p.id);
+		return this.byBioOf.get(p.id);
 	}
 	/** Welk product op de lijst komt: de bio-variant als het huishouden bio wil, anders het product zelf. */
 	buyChoice(p: Product, want?: boolean | null): Product {

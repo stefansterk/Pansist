@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { tabsFor, type TabHref } from '#lib/tabs.js';
 	import { resolve } from '$app/paths';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -7,15 +8,8 @@
 	import { auth } from '#lib/auth.svelte.js';
 	const listCount = $derived(pantry.loaded && kitchen.loaded && shopping.loaded ? shopping.lines.filter((l) => !l.later).length : 0);
 
-	const all = [
-		{ href: '/week', label: 'Week', icon: 'M4 7h16M4 7v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v1M8 3v4M16 3v4' },
-		{ href: '/lijst', label: 'Lijst', icon: 'M3 5h2l2.5 11h11L21 8H7M10 20h.01M18 20h.01' },
-		{ href: '/voorraad', label: 'Voorraad', icon: 'M4 4h16v16H4zM4 12h16M10 8h4M10 16h4' },
-		{ href: '/gerechten', label: 'Gerechten', icon: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11' },
-		{ href: '/meer', label: 'Meer', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3' }
-	] as const;
-	const tabs = $derived(auth.canEdit ? all : all.filter((t) => t.href === '/lijst' || t.href === '/meer'));
-	const isActive = (href: (typeof all)[number]['href']) => page.url.pathname.startsWith(resolve(href)) || (href === '/meer' && [resolve('/statistieken'), resolve('/beheer')].some((x) => page.url.pathname.startsWith(x)));
+	const tabs = $derived(tabsFor(auth.canEdit));
+	const isActive = (href: TabHref) => page.url.pathname.startsWith(resolve(href)) || (href === '/meer' && [resolve('/statistieken'), resolve('/beheer')].some((x) => page.url.pathname.startsWith(x)));
 </script>
 
 <nav aria-label="Hoofdmenu" style={`grid-template-columns: repeat(${tabs.length}, 1fr)`}>

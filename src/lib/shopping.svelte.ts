@@ -1,5 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, settled } from './supabase';
 import { auth } from './auth.svelte';
 import type { DeliveryPlan, Price, Product, Store } from './types';
 import { packsFor } from './offers';
@@ -7,7 +7,8 @@ import { convert } from './substitutes';
 import { pantry } from './pantry.svelte';
 import { kitchen } from './kitchen.svelte';
 import { addDaysISO, daysUntil, todayISO } from './format';
-import { SLOW_MS, readSnapshot, saveSnapshot } from './snapshot';
+import { clock } from './clock.svelte';
+import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { rhythmOf, type Rhythm } from './rhythm';
 import { CHEAPEST, isActive, onlyElsewhere, type ListPlan } from './listPlan';
@@ -138,13 +139,12 @@ class Shopping {
 		this.hiddenUntil = readLocal(`pansist-afgevinkt-${hh}`, '');
 		this.loadHistory(hh);
 		const since = new Date(Date.now() - 36 * 3600000).toISOString();
-		// Slecht bereik, zoals in de winkel: niet wachten, maar alvast de laatste stand laten zien.
-		const slow = setTimeout(() => { if (!this.loaded && this.household === hh) this.restore(hh); }, SLOW_MS);
-		const [{ data, error }, tr] = await Promise.all([
-			supabase.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at'),
-			supabase.from('shopping_trips').select('*').gte('started_at', since).order('started_at')
-		]);
-		clearTimeout(slow);
+		// Niet wachten op internet: meteen de laatste stand laten zien, en daarna bijwerken.
+		if (!this.loaded) this.restore(hh);
+		const [{ data, error }, tr] = await settled(() => Promise.all([
+			supabase!.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at'),
+			supabase!.from('shopping_trips').select('*').gte('started_at', since).order('started_at')
+		]));
 		if (this.household !== hh) return; // intussen gewisseld
 		if (tr.data) this.trips = tr.data as Trip[];
 		if (error) {
@@ -209,8 +209,12 @@ class Shopping {
 	// ---------- de lijst berekenen ----------
 
 	/** Alle open regels: wat de weekplanning en de minimale voorraad vragen, plus handmatige items. */
-	get lines(): Line[] {
+	private current = $derived.by(() => {
+		void clock.tick;
 		return this.freeze(this.compute());
+	});
+	get lines(): Line[] {
+		return this.current;
 	}
 
 	// ---------- winkelkeuze voor deze keer ----------

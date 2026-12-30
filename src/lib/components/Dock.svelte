@@ -28,7 +28,7 @@
 	:global(.typing) .dock { bottom: var(--kb, 0px); }
 	.row :global(.dk) {
 		min-width: 50px; min-height: 50px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 12px;
-		border: 1px solid var(--line); border-radius: 15px; background: var(--card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; touch-action: manipulation;
+		border: 1px solid var(--line); border-radius: 15px; background: var(--card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; touch-action: pan-x pan-y;
 	}
 	.row :global(.dk.grow) { flex: 1; min-width: 0; }
 	.row :global(.dk.on) { border-color: var(--green); background: var(--green-soft); color: var(--green-ink); }

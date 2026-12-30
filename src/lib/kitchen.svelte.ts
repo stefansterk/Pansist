@@ -1,7 +1,7 @@
 import { convert } from './substitutes';
 import { average, gradeOf, type Grade } from './nutri';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, settled } from './supabase';
 import { auth } from './auth.svelte';
 import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
@@ -9,7 +9,8 @@ import { looks, optionLabels, type Look } from './variants';
 import { sharedWords } from './sets';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
-import { SLOW_MS, readSnapshot, saveSnapshot } from './snapshot';
+import { groupBy } from './group';
+import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
@@ -91,18 +92,17 @@ class Kitchen {
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-		// Slecht bereik, zoals in de winkel: niet wachten, maar alvast de laatste stand laten zien.
-		const slow = setTimeout(() => { if (!this.loaded && this.household === hh) this.restore(hh); }, SLOW_MS);
-		const [r, i, p, m, st, lo, rt] = await Promise.all([
-			supabase.from('recipes').select('*').order('name'),
-			supabase.from('recipe_ingredients').select('*').order('sort'),
-			supabase.from('meal_plans').select('*').gte('date', from).order('date'),
-			supabase.from('members').select('id, name, role, user_id, auto_pick').eq('household_id', hh).order('created_at'),
-			supabase.from('household_settings').select('*').maybeSingle(),
-			supabase.from('leftovers').select('*').order('until'),
-			supabase.from('recipe_ratings').select('id, household_id, recipe_id, member_id, rating')
-		]);
-		clearTimeout(slow);
+		// Niet wachten op internet: meteen de laatste stand laten zien, en daarna bijwerken.
+		if (!this.loaded) this.restore(hh);
+		const [r, i, p, m, st, lo, rt] = await settled(() => Promise.all([
+			supabase!.from('recipes').select('*').order('name'),
+			supabase!.from('recipe_ingredients').select('*').order('sort'),
+			supabase!.from('meal_plans').select('*').gte('date', from).order('date'),
+			supabase!.from('members').select('id, name, role, user_id, auto_pick').eq('household_id', hh).order('created_at'),
+			supabase!.from('household_settings').select('*').maybeSingle(),
+			supabase!.from('leftovers').select('*').order('until'),
+			supabase!.from('recipe_ratings').select('id, household_id, recipe_id, member_id, rating')
+		]));
 		if (this.household !== hh) return; // intussen gewisseld
 		// Ook zonder instellingen niet verder: dan zouden allergieën stil wegvallen.
 		const err = r.error ?? i.error ?? p.error ?? m.error ?? st.error;
@@ -207,8 +207,9 @@ class Kitchen {
 	recipe(id: string | null) {
 		return id ? this.allRecipes.find((r) => r.id === id) : undefined;
 	}
+	private byRecipe = $derived(groupBy([...this.ingredients].sort((a, b) => a.sort - b.sort), (i) => i.recipe_id));
 	ingredientsOf(rid: string) {
-		return this.ingredients.filter((i) => i.recipe_id === rid).sort((a, b) => a.sort - b.sort);
+		return [...(this.byRecipe.get(rid) ?? [])];
 	}
 	// ---------- varianten (kip of tofu) ----------
 
@@ -230,7 +231,12 @@ class Kitchen {
 		const buy = here[0] ? null : pantry.buyChoice(pantry.product(s.options[0].product_id!)!);
 		return here[0] ?? s.options.find((o) => o.product_id === buy?.id) ?? s.options[0];
 	}
+	// Eén keer per wijziging uitgerekend: bijna elke berekening over een gerecht vraagt ernaar.
+	private slotMap = $derived(new Map([...this.byRecipe.keys()].map((rid) => [rid, this.findSlots(rid)])));
 	private allSlots(rid: string): Slot[] {
+		return this.slotMap.get(rid) ?? [];
+	}
+	private findSlots(rid: string): Slot[] {
 		const out: { id: string; options: Ingredient[] }[] = [];
 		for (const i of this.ingredientsOf(rid)) {
 			if (!i.choice) continue;

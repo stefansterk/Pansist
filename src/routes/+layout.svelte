@@ -1,7 +1,8 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { version } from '$app/env';
+	import { beforeNavigate, goto, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/auth.svelte.js';
@@ -14,6 +15,10 @@
 	import { resetStores } from '#lib/stores.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
+	import { tabsFor } from '#lib/tabs.js';
+	import { watchSwipe } from '#lib/swipe.js';
+	import { newVersion, watchVersion } from '#lib/fresh.js';
+	import { clock } from '#lib/clock.svelte.js';
 	import { controls } from '#lib/controls.svelte.js';
 	import { watchKeyboard } from '#lib/keyboard.js';
 
@@ -23,6 +28,23 @@
 	const open = ['/login', '/start', '/doe-mee', '/privacy'].map((p) => resolve(p as '/login'));
 	const isOpen = $derived(open.some((p) => page.url.pathname.startsWith(p)));
 	const inApp = $derived(!isOpen);
+
+	// Een nieuwe versie staat klaar: de volgende pagina opent daar meteen in.
+	beforeNavigate(({ to, willUnload, cancel }) => {
+		if (!newVersion() || willUnload || !to?.url) return;
+		cancel();
+		location.href = to.url.href;
+	});
+
+	const tabs = $derived(tabsFor(auth.canEdit));
+	const tabAt = $derived(tabs.findIndex((t) => page.url.pathname.replace(/\/$/, '') === resolve(t.href)));
+	// Zodra de app er staat de andere pagina's klaarzetten, zodat ze bij de eerste tik of veeg meteen openen.
+	$effect(() => {
+		if (!auth.ready || !auth.member) return;
+		const list = tabs.map((t) => resolve(t.href));
+		const timer = setTimeout(() => list.forEach((t) => preloadCode(t as Parameters<typeof preloadCode>[0]).catch(() => {})), 600);
+		return () => clearTimeout(timer);
+	});
 
 	onMount(() => {
 		auth.onSwitch = resetStores;
@@ -48,9 +70,22 @@
 		};
 		document.addEventListener('visibilitychange', save);
 		const stop = watchKeyboard();
+		const stopClock = clock.start();
+		const stopVersion = watchVersion(version, resolve('/'));
+		const stopSwipe = watchSwipe(
+			() => (tabAt < 0 || !auth.member ? null : { prev: tabAt > 0, next: tabAt < tabs.length - 1 }),
+			(step) => goto(resolve(tabs[tabAt + step].href))
+		);
+		// iPhones negeren het verbod op zoomen soms; dit houdt knijpen ook daar tegen.
+		const noZoom = (e: Event) => e.preventDefault();
+		document.addEventListener('gesturestart', noZoom);
 		return () => {
 			document.removeEventListener('visibilitychange', save);
 			stop();
+			stopClock();
+			stopVersion();
+			stopSwipe();
+			document.removeEventListener('gesturestart', noZoom);
 		};
 	});
 

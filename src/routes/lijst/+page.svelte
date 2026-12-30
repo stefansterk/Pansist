@@ -151,9 +151,10 @@
 
 	// Kosten: per regel de prijs bij de winkel van die regel, anders de goedkoopste bekende
 	/** Zoveel verpakkingen staan er in totaal op de lijst bij deze winkel; een prijs vanaf 2 stuks telt pas mee als het er genoeg zijn. */
+	const wanted = $derived(shopping.lines.reduce((m, x) => { const k = `${x.product_id}|${x.store_id}`; return m.set(k, (m.get(k) ?? 0) + (x.qty ?? 0)); }, new Map<string, number>()));
 	const onList = (l: Line) => {
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;
-		return p ? Math.max(1, packsFor(shopping.lines.reduce((s, x) => s + (x.product_id === l.product_id && x.store_id === l.store_id ? (x.qty ?? 0) : 0), 0), p.pack)) : 1;
+		return p ? Math.max(1, packsFor(wanted.get(`${l.product_id}|${l.store_id}`) ?? 0, p.pack)) : 1;
 	};
 	const costOf = (l: Line) => (l.product_id && l.qty ? pantry.costOf(l.product_id, l.qty, l.store_id, l.bio, onList(l)) : null);
 	/** Geschat met een prijs die een ander huishouden zag. */

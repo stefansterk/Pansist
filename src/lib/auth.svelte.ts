@@ -1,5 +1,5 @@
-import type { Session } from '@supabase/supabase-js';
-import { household, supabase } from './supabase';
+import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
+import { household, keptSession, supabase } from './supabase';
 
 export type Member = { id: string; household_id: string; name: string; role: 'beheerder' | 'lid' | 'lijst' };
 export type Household = { id: string; name: string };
@@ -31,11 +31,27 @@ class Auth {
 			this.ready = true;
 			return;
 		}
-		const { data } = await supabase.auth.getSession();
-		this.session = data.session;
-		await this.loadMembership();
+		// Eerder ingelogd op deze telefoon: meteen openen met wat we al wisten, en op de achtergrond nakijken of het nog klopt.
+		const kept = /access_token|[?&]code=/.test(location.hash + location.search) ? null : keptSession();
+		const known = kept && readKnown(kept.user.id);
+		if (kept && known && (!household.id || household.id === known.household.id)) {
+			this.session = kept;
+			household.id = known.household.id;
+			this.member = known.member;
+			this.household = known.household;
+			this.households = [known.household];
+			this.ready = true;
+		}
+		const { data, error } = await supabase.auth.getSession();
+		// Geen bereik terwijl de inlog vernieuwd moet worden: ingelogd blijven, de app probeert het zelf opnieuw.
+		if (data.session || !(this.session && isAuthRetryableFetchError(error))) {
+			if (!data.session && this.member) this.onSwitch();
+			this.session = data.session;
+			await this.loadMembership();
+		}
 		this.ready = true;
-		supabase.auth.onAuthStateChange((_event, session) => {
+		supabase.auth.onAuthStateChange((event, session) => {
+			if (event === 'INITIAL_SESSION' && !session && this.session) return;
 			const same = !!session && session.user.id === this.session?.user.id && !!this.member;
 			this.session = session;
 			// Los van deze melding: Supabase kan anders op zichzelf blijven wachten.
@@ -64,6 +80,7 @@ class Auth {
 		this.households = list.map((h) => ({ id: h.id, name: h.name }));
 		const h = list.find((x) => x.id === household.id) ?? list[0];
 		if (!h) {
+			if (this.member) this.onSwitch();
 			household.id = '';
 			this.member = null;
 			this.household = null;
@@ -71,8 +88,10 @@ class Auth {
 		}
 		if (this.member && this.member.household_id !== h.id) this.onSwitch();
 		household.id = h.id;
-		this.member = { id: h.member_id, household_id: h.id, name: h.member_name, role: h.role };
-		this.household = { id: h.id, name: h.name };
+		// Alleen als er iets anders is: anders rekenen alle schermen zich voor niets opnieuw uit.
+		const m = this.member;
+		if (!m || m.id !== h.member_id || m.name !== h.member_name || m.role !== h.role) this.member = { id: h.member_id, household_id: h.id, name: h.member_name, role: h.role };
+		if (this.household?.id !== h.id || this.household.name !== h.name) this.household = { id: h.id, name: h.name };
 		try {
 			localStorage.setItem(KNOWN, JSON.stringify({ uid, member: this.member, household: this.household }));
 		} catch {

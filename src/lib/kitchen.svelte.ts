@@ -5,7 +5,7 @@ import { supabase } from './supabase';
 import { auth } from './auth.svelte';
 import { pantry, kitchenPrefs } from './pantry.svelte';
 import { inProductUnit } from './ingredients';
-import { optionLabels } from './variants';
+import { looks, optionLabels, type Look } from './variants';
 import { sharedWords } from './sets';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
@@ -15,7 +15,7 @@ import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, typ
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
 import { isLoose } from './packs';
-import { addDaysISO, daysUntil } from './format';
+import { addDaysISO, daysUntil, fmtQty } from './format';
 import { allergyHits, mentions, counted } from './allergens';
 
 export type Need = { product_id: string; qty: number };
@@ -244,6 +244,22 @@ class Kitchen {
 				const labels = optionLabels(s.options.map((o) => ({ ...o, product: o.product_id ? pantry.product(o.product_id)?.name : undefined })));
 				return { id: s.id, options: s.options.map((o, i) => ({ ...o, label: labels[i] })) };
 			});
+	}
+	/**
+	 * Hoe je de alternatieven van een keuze in beeld uit elkaar houdt, in dezelfde volgorde. Altijd met de naam van het product
+	 * zelf, niet die van de groep: gekoppelde producten delen hun groepsnaam. Is er echt geen verschil, dan het label van de keuze.
+	 */
+	looksOf(options: { name: string; product_id: string | null; label?: string }[]): Look[] {
+		const low = (x: string) => x.trim().toLowerCase();
+		const out = looks(
+			options.map((o, i) => {
+				const p = o.product_id ? pantry.product(o.product_id) : undefined;
+				const twice = options.some((x, n) => n !== i && low(x.name) === low(o.name));
+				return { name: twice && p ? p.name : (o.label ?? o.name), bio: !!p && pantry.isBio(p), whole: !!p && isWhole(p), store: p?.store_id ?? null, brand: p?.brand ?? null, pack: p ? fmtQty(p.unit, p.pack) : '' };
+			})
+		);
+		const key = (l: Look) => JSON.stringify({ ...l, name: low(l.name) });
+		return out.map((l, i) => (options[i].label && out.some((x, n) => n !== i && key(x) === key(l)) ? { ...l, name: options[i].label! } : l));
 	}
 	/** Allergieën en dingen die het huishouden niet eet in een naam. */
 	private hits(names: string[], ings: Ingredient[] = []) {

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { bareName } from '#lib/variants.js';
+	import ProductMarks from './ProductMarks.svelte';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
@@ -99,8 +101,12 @@
 	);
 	/** Wat er in de regel staat: hoeveelheid, naam en het gekoppelde product als dat anders heet. */
 	const shown = (r: Row) => {
-		const prod = productName(r.product_id);
-		return { qty: fmtIngredientQty(r.qty, r.unit), prod: prod && prod.toLowerCase() !== r.name.toLowerCase() ? prod : '' };
+		// Bij alternatieven de naam van het product zelf, met wat ze uit elkaar houdt; gekoppelde producten delen hun groepsnaam.
+		const set = r.choice ? rows.filter((x) => x.choice === r.choice) : [];
+		const look = set.length > 1 && r.product_id ? kitchen.looksOf(set)[set.indexOf(r)] : null;
+		const own = look && pantry.product(r.product_id!)?.name;
+		const prod = look && own ? bareName(own, look.bio) : productName(r.product_id);
+		return { look, qty: fmtIngredientQty(r.qty, r.unit), prod: prod && prod.toLowerCase() !== r.name.toLowerCase() ? prod : '' };
 	};
 
 	// ---------- ingrediënten toevoegen en wijzigen ----------
@@ -370,7 +376,7 @@
 				{:else}
 					<button type="button" class="line" onclick={() => openRow(r)} aria-label={`${[or ? 'of' : '', s.qty, r.name].filter(Boolean).join(' ')} wijzigen`}>
 						<span class="q">{or ? `of ${s.qty}` : s.qty}</span>
-						<span class="n">{r.name}{#if s.prod}<span class="prod">{' · '}{s.prod}</span>{/if}</span>
+						<span class="n">{r.name}{#if s.prod}<span class="prod">{' · '}{s.prod}</span>{/if}{#if s.look}<ProductMarks look={s.look} />{/if}</span>
 						{#if !r.product_id}<span class="loose">niet gekoppeld</span>{/if}
 					</button>
 				{/if}

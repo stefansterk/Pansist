@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DietMark from './DietMark.svelte';
+	import ProductMarks from './ProductMarks.svelte';
 	import GapMark from './GapMark.svelte';
 	import Heart from './Heart.svelte';
 	import { controls } from '#lib/controls.svelte.js';
@@ -20,12 +21,19 @@
 	const r = $derived(kitchen.recipe(recipeId));
 	const ings = $derived(kitchen.shownOf(recipeId));
 	const slots = $derived(kitchen.slotsOf(recipeId));
+	/** Het gekoppelde product, als dat anders heet dan het ingrediënt. */
+	const prodOf = (i: { name: string; product_id: string | null }, own?: string) => {
+		const p = i.product_id ? pantry.product(i.product_id) : undefined;
+		const name = p ? (own ?? pantry.nameOf(p)) : '';
+		return name.trim().toLowerCase() === i.name.trim().toLowerCase() ? '' : name;
+	};
 	// Alternatieven onder elkaar, met "of" ervoor.
 	const rows = $derived(
 		ings.flatMap((i) => {
 			const s = i.choice ? slots.find((x) => x.id === i.choice) : undefined;
 			if (s && s.options[0].id !== i.id) return [];
-			return (s?.options ?? [i]).map((o, n) => ({ i: o, or: n > 0, ok: inStock(o), gap: kitchen.gapOf(o), hits: s ? kitchen.optionHits(o) : null }));
+			const look = s ? kitchen.looksOf(s.options) : [];
+			return (s?.options ?? [i]).map((o, n) => ({ i: o, look: look[n], prod: prodOf(o, look[n]?.name), or: n > 0, ok: inStock(o), gap: kitchen.gapOf(o), hits: s ? kitchen.optionHits(o) : null }));
 		})
 	);
 	let editing = $state(false);
@@ -135,11 +143,11 @@
 			{#if cost}<p class="sub" style="margin: 0 0 8px">{cost.complete ? '' : '± '}{fmtEuro(cost.cost * persons)} voor {baking ? `${Math.round(persons / step)}× ${kitchen.unitOf(r)}`.replace('× keer', '×') : `${persons} ${persons === 1 ? 'persoon' : 'personen'}`}{cost.save * persons >= 0.1 ? `, met ${fmtEuro(cost.save * persons)} voordeel door aanbiedingen` : ''}</p>{/if}
 			{#if ings.length === 0}<p class="sub">Nog geen ingrediënten.</p>{/if}
 			<ul class="ings">
-				{#each rows as { i, or, ok, gap, hits } (i.id)}
+				{#each rows as { i, look, prod, or, ok, gap, hits } (i.id)}
 					<li class={{ alt: or }}>
 						<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>
 						<span class="q">{fmtIngredientQty(i.qty === null ? null : i.qty * factor, i.unit)}</span>
-						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if i.product_id && pantry.product(i.product_id)}<span class="link">{' · '}{pantry.nameOf(pantry.product(i.product_id)!)}</span>{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}{#if gap}{' '}<GapMark kind={gap === 'prijs' ? 'price' : 'link'} label={gap === 'prijs' ? 'nog geen prijs' : gap === 'maat' ? 'hoeveelheid past niet bij het product' : 'nog niet gekoppeld'} />{/if}{#if gap === 'maat'}<span class="fix">Telt nog niet mee: dit product telt in {{ st: 'stuks', g: 'gram', ml: 'ml' }[pantry.product(i.product_id!)!.unit]}. Vul de hoeveelheid zo in, of bijvoorbeeld als “2 pakken”.</span>{/if}</span>
+						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if prod}<span class="link">{' · '}{prod}</span>{/if}{#if look}<ProductMarks {look} />{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}{#if gap}{' '}<GapMark kind={gap === 'prijs' ? 'price' : 'link'} label={gap === 'prijs' ? 'nog geen prijs' : gap === 'maat' ? 'hoeveelheid past niet bij het product' : 'nog niet gekoppeld'} />{/if}{#if gap === 'maat'}<span class="fix">Telt nog niet mee: dit product telt in {{ st: 'stuks', g: 'gram', ml: 'ml' }[pantry.product(i.product_id!)!.unit]}. Vul de hoeveelheid zo in, of bijvoorbeeld als “2 pakken”.</span>{/if}</span>
 						<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>
 					</li>
 				{/each}

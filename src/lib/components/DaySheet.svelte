@@ -7,6 +7,7 @@
 	import { inProductUnit } from '#lib/ingredients.js';
 	import { flushSync } from 'svelte';
 	import { sharedName } from '#lib/variants.js';
+	import ProductMarks from './ProductMarks.svelte';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
 	import Heart from './Heart.svelte';
@@ -101,6 +102,7 @@
 			const costs = s.options.map((o) => (o.product_id && pantry.pick(o.product_id) ? kitchen.costPerPortion(recipeId!, { ...choices, [s.id]: o.label }, bio)?.cost : undefined)).filter((c) => c !== undefined);
 			const low = costs.length === s.options.length ? Math.min(...costs) : null;
 			const same = sharedName(s.options);
+			const look = kitchen.looksOf(s.options);
 			return {
 				id: s.id,
 				ask: same ? `Welke ${same.charAt(0).toLowerCase()}${same.slice(1)}?` : 'Welke variant?',
@@ -108,7 +110,7 @@
 					const p = o.product_id ? pantry.product(o.product_id) : undefined;
 					const need = p && o.qty !== null ? inProductUnit(o.qty * (cookN / (recipe?.servings || 1)), o.unit, p) : null;
 					const more = low === null ? 0 : (costs[i] - low) * cookN;
-					return { o, on: choices[s.id] === o.label, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '' };
+					return { o, look: look[i], on: choices[s.id] === o.label, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '' };
 				})
 			};
 		})
@@ -443,7 +445,7 @@
 							<!-- Meer keuzes: samen onder één regel. -->
 							<div class="slot">
 								<button class="slotrow all" aria-expanded={allSlots} onclick={() => { allSlots = !allSlots; openSlot = ''; }}>
-									<span class="now">{slotAllergy.length ? '⚠ ' : ''}{slotRows.length} varianten {#if !allSlots}<span class="names">{slotRows.map((s) => s.options.find((x) => x.on)?.o.label).filter(Boolean).join(' · ')}</span>{/if}</span>
+									<span class="now">{slotAllergy.length ? '⚠ ' : ''}{slotRows.length} varianten {#if !allSlots}<span class="names">{#each slotRows.flatMap((s) => s.options.filter((x) => x.on)) as x, i (x.o.id)}{i ? ' · ' : ''}{x.look.name}<ProductMarks look={x.look} short />{/each}</span>{/if}</span>
 									<svg class={{ up: allSlots }} aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
 								</button>
 							</div>
@@ -453,7 +455,7 @@
 							{const isOpen = $derived(openSlot === s.id)}
 							<div class="slot">
 								<button class="slotrow" data-slot={s.id} aria-expanded={isOpen} aria-label={`${s.ask} ${now ? `Nu ${now.o.label}.` : ''}`} onclick={() => (openSlot = isOpen ? '' : s.id)}>
-									<span class="now">{now?.hits.allergy.length ? '⚠ ' : ''}{now?.o.label ?? s.ask}</span>
+									<span class="now">{now?.hits.allergy.length ? '⚠ ' : ''}{#if now}{now.look.name}<ProductMarks look={now.look} short />{:else}{s.ask}{/if}</span>
 									{#if now}<span class="brief">{#if now.diet}<DishFacts minutes={null} diets={[now.diet]} />{/if}{[now.stock === 'nog halen' ? 'halen' : '', now.more].filter(Boolean).join(' · ')}</span>{/if}
 									<svg class={{ up: isOpen }} aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
 								</button>
@@ -462,7 +464,7 @@
 										{#each s.options as x (x.o.id)}
 											<button role="radio" aria-checked={x.on} class={{ on: x.on }} onclick={() => pickOption(s.id, x.o.label)}>
 												<span class="ring" aria-hidden="true"></span>
-												<span class="opt">{x.hits.allergy.length ? '⚠ ' : ''}{x.o.label}{#if x.diet || x.stock || x.more}<span class="facts">{@render facts(x)}</span>{/if}</span>
+												<span class="opt">{x.hits.allergy.length ? '⚠ ' : ''}{x.look.name}<ProductMarks look={x.look} />{#if x.diet || x.stock || x.more}<span class="facts">{@render facts(x)}</span>{/if}</span>
 											</button>
 										{/each}
 									</div>

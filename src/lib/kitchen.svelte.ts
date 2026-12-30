@@ -11,7 +11,7 @@ import { todayISO } from './format';
 import { onDeleted, without } from './live';
 import { groupBy } from './group';
 import { readSnapshot, saveSnapshot } from './snapshot';
-import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating } from './types';
+import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating, type Product } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
@@ -19,7 +19,7 @@ import { isLoose } from './packs';
 import { addDaysISO, daysUntil, fmtQty } from './format';
 import { allergyHits, mentions, counted } from './allergens';
 
-export type Need = { product_id: string; qty: number };
+export type Need = { product_id: string; qty: number; /** Zelf gekozen uit een groep: dan precies dit product, geen ander uit de groep. */ exact?: true };
 export type DayCheck = { date: string; missing: { product_id: string; short: number }[]; unknown: string[]; /** Wat er per gerecht (id uit de planning) nog ontbreekt. */ per: Record<string, string[]> };
 
 /** Gerechten, ingrediënten, planning en leden van het huishouden, live bijgewerkt. */
@@ -38,7 +38,7 @@ export const MEMBER_COLORS = ['#2f7d4f', '#a3530f', '#3f6fb5', '#7a4fa3', '#b326
 /** Een van de alternatieven bij een ingrediënt. */
 export type Option = Ingredient & { label: string };
 /** Een keuze in een gerecht, met de alternatieven. */
-type Slot = { id: string; options: Option[] };
+type Slot = { id: string; options: Option[]; /** Gekoppelde producten uit één groep: kies je niets, dan kiest de app. */ set: boolean };
 type Planned = { date: string; recipe_id: string; choices?: Choices | null };
 
 /** "Bevat pinda, kan sporen bevatten van noten (allergie)" */
@@ -215,20 +215,23 @@ class Kitchen {
 
 	/** Keuzegroepen van een gerecht met hun opties, in de volgorde van het recept. Het label is de keuze die we bewaren. */
 	slotsOf(rid: string): Slot[] {
-		return this.allSlots(rid).filter((s) => !this.isSet(s));
+		return this.allSlots(rid).filter((s) => !s.set);
 	}
-	/** Zijn alle alternatieven dezelfde groep producten? Dan valt er niets te kiezen: de app neemt wat in huis is. */
-	private isSet(s: Slot): boolean {
+	/** Alle keuzes, ook tussen gekoppelde producten. Bij die laatste (set) hoef je niets te kiezen: dan neemt de app wat in huis is. */
+	choicesOf(rid: string): Slot[] {
+		return this.allSlots(rid);
+	}
+	private isSet(s: Pick<Slot, 'options'>): boolean {
 		const first = s.options[0].product_id ? pantry.product(s.options[0].product_id) : undefined;
 		const set = first ? pantry.setOf(first) : [];
 		// Verschillende dingen die elkaar mogen vervangen, zoals melk en haverdrink, blijven een keuze, tenzij je ze zelf één naam gaf.
 		return set.length > 1 && s.options.every((o) => set.some((p) => p.id === o.product_id)) && !!(first!.group_name || sharedWords(set.map((p) => p.name)));
 	}
 	/** Uit zo'n groep: wat in huis is en het eerst over datum gaat, anders wat er gekocht wordt. */
-	private fromSet(s: Slot): Option {
+	fromSet(s: Slot, bio?: boolean | null): Option {
 		const at = (o: Option) => pantry.nextExpiry(o.product_id!) ?? '9999';
 		const here = s.options.filter((o) => pantry.usableOf(o.product_id!) > 0).sort((a, b) => at(a).localeCompare(at(b)));
-		const buy = here[0] ? null : pantry.buyChoice(pantry.product(s.options[0].product_id!)!);
+		const buy = here[0] ? null : pantry.buyChoice(pantry.product(s.options[0].product_id!)!, bio);
 		return here[0] ?? s.options.find((o) => o.product_id === buy?.id) ?? s.options[0];
 	}
 	// Eén keer per wijziging uitgerekend: bijna elke berekening over een gerecht vraagt ernaar.
@@ -248,7 +251,8 @@ class Kitchen {
 			.filter((s) => s.options.length > 1)
 			.map((s) => {
 				const labels = optionLabels(s.options.map((o) => ({ ...o, product: o.product_id ? pantry.product(o.product_id)?.name : undefined })));
-				return { id: s.id, options: s.options.map((o, i) => ({ ...o, label: labels[i] })) };
+				const options = s.options.map((o, i) => ({ ...o, label: labels[i] }));
+				return { id: s.id, options, set: this.isSet({ options }) };
 			});
 	}
 	/**
@@ -281,11 +285,15 @@ class Kitchen {
 	optionHits(i: Ingredient) {
 		return this.hits([i.name], [i]);
 	}
-	/** Volledige keuze: wat gekozen is, en anders de eerste optie zonder allergie. */
+	/** Volledige keuze: wat gekozen is, en anders de eerste optie zonder allergie. Bij een groep alleen wat je zelf koos. */
 	resolve(rid: string, choices?: Choices | null): Choices {
 		const out: Choices = {};
-		for (const s of this.slotsOf(rid)) {
+		for (const s of this.allSlots(rid)) {
 			const c = choices?.[s.id];
+			if (s.set) {
+				if (s.options.some((o) => o.label === c)) out[s.id] = c!;
+				continue;
+			}
 			// Oudere keuzes, en die van je eigen AI, noemen het ingrediënt.
 			const picked = s.options.find((o) => o.label === c) ?? s.options.find((o) => o.name === c);
 			const safe = s.options.find((o) => { const h = this.optionHits(o); return !h.allergy.length && !h.avoid.length; });
@@ -298,17 +306,14 @@ class Kitchen {
 		const slots = this.allSlots(rid);
 		if (!slots.length) return this.ingredientsOf(rid);
 		const c = this.resolve(rid, choices);
-		const chosen = new Map(slots.map((s) => [s.id, (this.isSet(s) ? this.fromSet(s) : s.options.find((o) => o.label === c[s.id]))?.id]));
+		const chosen = new Map(slots.map((s) => [s.id, this.optionOf(s, c).id]));
 		return this.ingredientsOf(rid).filter((i) => !i.choice || !chosen.has(i.choice) || chosen.get(i.choice) === i.id);
-	}
-	/** Alles van een gerecht om te laten zien: met de echte alternatieven, maar van een groep producten maar één. */
-	shownOf(rid: string): Ingredient[] {
-		const drop = new Set(this.allSlots(rid).filter((s) => this.isSet(s)).flatMap((s) => { const keep = this.fromSet(s).id; return s.options.filter((o) => o.id !== keep).map((o) => o.id); }));
-		return this.ingredientsOf(rid).filter((i) => !drop.has(i.id));
 	}
 	/** "tofu" of "tofu, rijst"; leeg als het gerecht geen varianten heeft. */
 	variantOf(rid: string | null, choices?: Choices | null): string {
-		return rid ? Object.values(this.resolve(rid, choices)).join(', ') : '';
+		if (!rid) return '';
+		const c = this.resolve(rid, choices);
+		return this.slotsOf(rid).map((s) => c[s.id]).join(', ');
 	}
 	/** Beste variant voor een dag: geen allergie, wat op moet of in huis is, het vega-doel, en afwisseling. */
 	autoChoices(rid: string, date: string, extra: Planned[] = []): Choices {
@@ -498,13 +503,17 @@ class Kitchen {
 		const factor = portions / (r.servings || 1);
 		const needs: Need[] = [];
 		const unknown: string[] = [];
+		const mine = this.resolve(rid, choices);
+		const chosen = new Set(this.allSlots(rid).filter((s) => s.set && mine[s.id]).map((s) => s.id));
 		for (const ing of this.ingredientsFor(rid, choices)) {
 			const prod = ing.product_id ? pantry.product(ing.product_id) : undefined;
 			const q = prod ? inProductUnit(ing.qty, ing.unit, prod) : null;
 			if (prod && q !== null) {
 				const ex = needs.find((n) => n.product_id === prod.id);
+				const exact = !!ing.choice && chosen.has(ing.choice);
 				if (ex) ex.qty += q * factor;
 				else needs.push({ product_id: prod.id, qty: q * factor });
+				if (exact) needs.find((n) => n.product_id === prod.id)!.exact = true;
 			} else if (!NO_LINK.test(ing.name.trim())) unknown.push(ing.name);
 		}
 		return { needs, unknown };
@@ -522,7 +531,7 @@ class Kitchen {
 			const { needs, unknown } = this.needs(p.recipe_id!, this.cookPortions(p), p.choices);
 			const missing: DayCheck['missing'] = [];
 			for (const n of needs) {
-				const { uses, short } = pantry.allocate(n.product_id, n.qty, stock);
+				const { uses, short } = pantry.allocate(n.product_id, n.qty, stock, n.exact);
 				for (const u of uses) left.set(u.product_id, stock(u.product_id) - u.qty);
 				if (short > 0) missing.push({ product_id: n.product_id, short });
 			}
@@ -551,7 +560,7 @@ class Kitchen {
 		for (const n of needs) {
 			// Rekenen met wat er op de lijst zou komen: de bio-variant als het huishouden bio wil.
 			const p = pantry.product(n.product_id);
-			const b = p ? pantry.buyChoice(p, bio) : undefined;
+			const b = p ? (n.exact ? p : pantry.buyChoice(p, bio)) : undefined;
 			// Wat er echt gekocht wordt: het product zelf of de bio-variant, met de hoeveelheid in die eenheid.
 			const alt = p && b && b.id !== p.id && pantry.pick(b.id, undefined, bio) ? { id: b.id, qty: convert(n.qty, p, b) ?? 0, pack: b.pack } : null;
 			const buy = alt ?? { id: n.product_id, qty: n.qty, pack: p?.pack ?? 1 };
@@ -582,21 +591,60 @@ class Kitchen {
 	}
 	/** Hoeveel ingrediënten nog niet (goed) gekoppeld zijn en hoeveel nog geen prijs hebben. Alternatieven tellen ook mee. */
 	gapsOf(rid: string): { empty: boolean; link: number; price: number } {
-		const all = this.shownOf(rid);
+		const all = this.ingredientsOf(rid);
 		const gaps = all.map((i) => this.gapOf(i));
 		return { empty: !all.length, link: gaps.filter((g) => g === 'los' || g === 'maat').length, price: gaps.filter((g) => g === 'prijs').length };
 	}
-	/** Hoeveel meer een portie kost als alles biologisch is; null als er geen bio-keuze of bio-prijs bekend is. */
-	bioExtra(rid: string, choices?: Choices | null): number | null {
+	// ---------- biologisch per gerecht ----------
+
+	private bioOption = (o: Option) => { const p = o.product_id ? pantry.product(o.product_id) : undefined; return !!p && pantry.isBio(p); };
+	/** Keuzes waarbij je tussen biologisch en gewoon kunt kiezen. */
+	private bioSlots(rid: string): Slot[] {
+		return this.choicesOf(rid).filter((s) => s.options.some(this.bioOption) && s.options.some((o) => o.product_id && !this.bioOption(o)));
+	}
+	/** Welke optie nu geldt: zelf gekozen, en bij een groep anders wat de app neemt. */
+	optionOf(s: Slot, choices: Choices, bio?: boolean | null): Option {
+		return s.options.find((o) => o.label === choices[s.id]) ?? (s.set ? this.fromSet(s, bio) : s.options[0]);
+	}
+	/** Dezelfde keuzes, maar dan biologisch of juist niet. Een optie die minder goed past (allergie, vlees in plaats van plantaardig) blijft af. */
+	withBio(rid: string, choices: Choices | null | undefined, on: boolean): Choices {
+		const out = this.resolve(rid, choices);
+		for (const s of this.bioSlots(rid)) {
+			// Neemt de app bij een groep vanzelf al de goede, dan laten we het daarbij: wat in huis is gaat dan voor.
+			if (s.set && this.bioOption(this.fromSet(s, on)) === on) {
+				delete out[s.id];
+				continue;
+			}
+			const now = this.optionOf(s, out, on);
+			if (this.bioOption(now) === on) continue;
+			const p = now.product_id ? pantry.product(now.product_id) : undefined;
+			const fits = s.options.filter((o) => o.product_id && this.bioOption(o) === on && !this.optionHits(o).allergy.length && (!p || !pantry.whyNot(p, pantry.product(o.product_id)!)));
+			const same = (o: Option) => Number(o.name === now.name);
+			const to = [...fits].sort((a, b) => same(b) - same(a))[0];
+			if (to) out[s.id] = to.label;
+		}
+		return out;
+	}
+	/**
+	 * Het vinkje Biologisch van een gerecht: of het nu aan staat, en wat het per portie scheelt (null als niet alle prijzen
+	 * bekend zijn). Null als er niets te kiezen valt.
+	 */
+	bioAsk(rid: string, choices?: Choices | null, bio?: boolean | null): { on: boolean; extra: number | null } | null {
 		const r = this.recipe(rid);
 		if (!r) return null;
-		const some = this.needs(rid, r.servings, choices).needs.some((n) => {
-			const p = pantry.product(n.product_id);
-			return !!p && (pantry.hasBioPrice(p.id) || !!pantry.bioVariant(p) || !!p.bio_of);
-		});
-		const yes = some ? this.costPerPortion(rid, choices, true) : null;
-		const no = some ? this.costPerPortion(rid, choices, false) : null;
-		return yes && no ? yes.cost - no.cost : null;
+		const c = this.resolve(rid, choices);
+		const slots = this.bioSlots(rid);
+		const own = new Set(slots.map((s) => s.id));
+		// Wat geen keuze heeft in het recept, maar wel een bio-variant of een bio-prijs.
+		const rest = this.ingredientsFor(rid, c)
+			.filter((i) => !(i.choice && own.has(i.choice)))
+			.map((i) => (i.product_id ? pantry.product(i.product_id) : undefined))
+			.filter((p): p is Product => !!p && (pantry.hasBioPrice(p.id) || !!pantry.bioVariant(p) || !!p.bio_of));
+		if (!slots.length && !rest.length) return null;
+		const on = slots.every((s) => this.bioOption(this.optionOf(s, c, bio))) && rest.every((p) => { const b = pantry.buyChoice(p, bio); return b.id !== p.id || p.bio_of ? pantry.isBio(b) : pantry.wantsBio(p.id, bio); });
+		const yes = this.costPerPortion(rid, this.withBio(rid, c, true), true);
+		const no = this.costPerPortion(rid, this.withBio(rid, c, false), false);
+		return { on, extra: yes && no ? yes.cost - no.cost : null };
 	}
 	/** Of dit gerecht volkoren is; null als er geen graanproduct in zit. */
 	isWholegrain(rid: string, choices?: Choices | null) {

@@ -137,12 +137,10 @@
 	};
 	/** Wat biologisch voor deze maaltijd scheelt; null als er niets te kiezen valt. */
 	const bioCalc = (p: MealPlan) => {
-		const x = p.recipe_id ? kitchen.bioExtra(p.recipe_id, p.choices) : null;
-		if (x === null) return null;
-		const diff = x * kitchen.cookPortions(p);
-		if (Math.abs(diff) < 0.05) return null;
-		const cost = kitchen.costPerPortion(p.recipe_id!, p.choices, p.bio)?.cost ?? 0;
-		return { diff, on: p.bio ?? Math.abs(cost - (kitchen.costPerPortion(p.recipe_id!, p.choices, true)?.cost ?? 0)) < 0.005 };
+		const x = p.recipe_id ? kitchen.bioAsk(p.recipe_id, p.choices, p.bio) : null;
+		if (!x || x.extra === null) return null;
+		const diff = x.extra * kitchen.cookPortions(p);
+		return Math.abs(diff) < 0.05 ? null : { diff, on: x.on };
 	};
 	const bioOf = (p: MealPlan) => {
 		const b = p.cooked_at || p.skipped || p.date < todayISO() ? null : bioCalc(p);
@@ -150,7 +148,7 @@
 		const sum = fmtEuro(Math.abs(b.diff));
 		return { on: b.on, text: b.on ? '✓ BIO' : `BIO ${b.diff > 0 ? '+' : '−'}${sum.replace(/\s/g, '')}`, label: b.on ? 'Nu biologisch. Tik voor zonder biologisch' : `Biologisch kopen, ${b.diff > 0 ? 'kost' : 'scheelt'} ${sum}${b.diff > 0 ? ' meer' : ''}` };
 	};
-	const toggleBio = (p: MealPlan, on: boolean) => act(`b-${p.date}`, () => kitchen.savePlan({ ...p, bio: !on }), on ? 'Zonder biologisch' : 'Biologisch voor dit gerecht');
+	const toggleBio = (p: MealPlan, on: boolean) => act(`b-${p.date}`, () => kitchen.savePlan({ ...p, bio: !on, choices: kitchen.withBio(p.recipe_id!, p.choices, !on) }), on ? 'Zonder biologisch' : 'Biologisch voor dit gerecht');
 	const soonDay = (d: string) => d >= todayISO() && d <= addDaysISO(todayISO(), 1);
 	/** Wat er voor deze dag nog gehaald moet worden; alleen vandaag en morgen, en zolang er nog iets te koken is. */
 	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length || kitchen.courses(d).length) ? c.missing.map((m) => productText(m.product_id)).filter(Boolean) : []);

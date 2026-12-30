@@ -330,12 +330,12 @@ class Shopping {
 		const arrive = (upTo: string) => { for (const a of arriving) if (!a.used && a.date <= upTo) { add(a.id, a.qty); a.used = true; } };
 
 		// Behoefte per dag uit de planning, op volgorde van datum
-		const demand: { date: string; pid: string; qty: number; why: string; bio?: boolean | null }[] = [];
+		const demand: { date: string; pid: string; qty: number; why: string; bio?: boolean | null; exact?: true }[] = [];
 		for (const plan of kitchen.plans) {
 			if (plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.skipped || plan.date < today || plan.date >= end) continue;
 			const r = kitchen.recipe(plan.recipe_id);
 			const wd = plan.date === today ? 'vandaag' : new Date(plan.date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
-			for (const n of kitchen.needs(plan.recipe_id, kitchen.cookPortions(plan), plan.choices).needs) demand.push({ date: plan.date, pid: n.product_id, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}`, bio: plan.bio });
+			for (const n of kitchen.needs(plan.recipe_id, kitchen.cookPortions(plan), plan.choices).needs) demand.push({ date: plan.date, pid: n.product_id, qty: n.qty, why: `${wd}: ${r?.name ?? 'gerecht'}`, bio: plan.bio, exact: n.exact });
 		}
 		demand.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -362,10 +362,10 @@ class Shopping {
 			const p = pantry.product(d.pid);
 			if (!p) continue;
 			arrive(d.date);
-			const { uses, short } = pantry.allocate(d.pid, d.qty, have);
+			const { uses, short } = pantry.allocate(d.pid, d.qty, have, d.exact);
 			for (const u of uses) add(u.product_id, -u.qty);
 			if (short <= 0) continue;
-			const c = pantry.buyChoice(p, d.bio);
+			const c = d.exact ? p : pantry.buyChoice(p, d.bio);
 			let qty = convert(short, p, c) ?? short;
 			const shelf = pantry.shelfDays(c);
 			let route = routeFor(c, d.date);
@@ -373,7 +373,7 @@ class Shopping {
 			if (route && shelf && daysUntil(d.date) - daysUntil(route.date) >= shelf) route = undefined;
 			if (route && (qty -= spare(c, qty)) <= 1e-9) continue;
 			const b = buy(c.id, route?.store);
-			b.bio ||= pantry.wantsBio(c.id, d.bio);
+			b.bio ||= d.exact ? pantry.isBio(c) : pantry.wantsBio(c.id, d.bio);
 			if (shelf && !route && daysUntil(d.date) >= shelf) {
 				b.later += qty;
 				b.laterFrom ??= addDaysISO(d.date, -Math.min(2, shelf - 1));

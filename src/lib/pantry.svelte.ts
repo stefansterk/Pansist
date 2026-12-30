@@ -284,14 +284,14 @@ class Pantry {
 		const ids = [...uses.map((u) => u.product_id), ...(short > 0 || !uses.length ? [this.buyChoice(p).id] : [])];
 		return ids.map((id) => this.product(id)).filter((x): x is Product => !!x);
 	}
-	allocate(pid: string, qty: number, have: (id: string) => number = (id) => this.usableOf(id)) {
+	allocate(pid: string, qty: number, have: (id: string) => number = (id) => this.usableOf(id), exact = false) {
 		const p = this.product(pid);
 		if (!p) return { uses: [], short: qty };
-		return allocate(p, qty, this.subsFor(p), have, (id) => this.nextExpiry(id));
+		return allocate(p, qty, exact ? [] : this.subsFor(p), have, (id) => this.nextExpiry(id));
 	}
 	/** Of een hoeveelheid in huis is, eventueel met een vervanger. */
-	covered(pid: string, qty: number) {
-		return this.allocate(pid, qty).short === 0;
+	covered(pid: string, qty: number, exact = false) {
+		return this.allocate(pid, qty, undefined, exact).short === 0;
 	}
 	/** Voorraad van het product en zijn vervangers samen, in de eenheid van het product. */
 	totalOf(p: Product, have: (id: string) => number = (id) => this.usableOf(id)) {

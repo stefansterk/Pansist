@@ -19,8 +19,8 @@
 	let { recipeId, onClose, onPlan }: { recipeId: string; onClose: () => void; onPlan?: (rid: string) => void } = $props();
 
 	const r = $derived(kitchen.recipe(recipeId));
-	const ings = $derived(kitchen.shownOf(recipeId));
-	const slots = $derived(kitchen.slotsOf(recipeId));
+	const ings = $derived(kitchen.ingredientsOf(recipeId));
+	const slots = $derived(kitchen.choicesOf(recipeId));
 	/** Het gekoppelde product, als dat anders heet dan het ingrediënt. */
 	const prodOf = (i: { name: string; product_id: string | null }, own?: string) => {
 		const p = i.product_id ? pantry.product(i.product_id) : undefined;

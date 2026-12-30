@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { controls } from '#lib/controls.svelte.js';
-	import { kitchen, AWAY, awayName, EXTRAS, MEAL_NAMES } from '#lib/kitchen.svelte.js';
+	import { kitchen, AWAY, awayName, EXTRAS, MEAL_NAMES, type Need } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
 	import RecipeForm from './RecipeForm.svelte';
 	import { stick, toTop } from '#lib/stick.js';
 	import { inProductUnit } from '#lib/ingredients.js';
 	import { flushSync } from 'svelte';
-	import { sharedName } from '#lib/variants.js';
+	import { bareName, sharedName } from '#lib/variants.js';
 	import ProductMarks from './ProductMarks.svelte';
 	import Ago from './Ago.svelte';
 	import DietMark from './DietMark.svelte';
@@ -92,7 +92,7 @@
 	const portions = $derived(meal === 'bakken' ? (recipe?.servings ?? 1) * times : portionsNow);
 	const cookN = $derived(portions + extra);
 	// Varianten: wat al gekozen was, anders het voorstel voor deze dag; aantikken wijzigt het.
-	const slots = $derived(recipeId ? kitchen.slotsOf(recipeId) : []);
+	const slots = $derived(recipeId ? kitchen.choicesOf(recipeId) : []);
 	let picked = $state<Choices>({});
 	const baseChoices = $derived(!recipeId ? {} : existing?.recipe_id === recipeId ? kitchen.resolve(recipeId, existing.choices) : kitchen.autoChoices(recipeId, date));
 	const choices = $derived(recipeId ? kitchen.resolve(recipeId, { ...baseChoices, ...picked }) : {});
@@ -103,6 +103,7 @@
 			const low = costs.length === s.options.length ? Math.min(...costs) : null;
 			const same = sharedName(s.options);
 			const look = kitchen.looksOf(s.options);
+			const on = kitchen.optionOf(s, choices, bio);
 			return {
 				id: s.id,
 				ask: same ? `Welke ${same.charAt(0).toLowerCase()}${same.slice(1)}?` : 'Welke variant?',
@@ -110,7 +111,7 @@
 					const p = o.product_id ? pantry.product(o.product_id) : undefined;
 					const need = p && o.qty !== null ? inProductUnit(o.qty * (cookN / (recipe?.servings || 1)), o.unit, p) : null;
 					const more = low === null ? 0 : (costs[i] - low) * cookN;
-					return { o, look: look[i], on: choices[s.id] === o.label, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '' };
+					return { o, look: look[i], on: o.id === on.id, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need, s.set) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '' };
 				})
 			};
 		})
@@ -128,14 +129,30 @@
 	const slotAllergy = $derived(slotRows.flatMap((s) => s.options.filter((x) => x.on).flatMap((x) => x.hits.allergy)));
 	const variant = $derived(kitchen.variantOf(recipeId, choices));
 	const needs = $derived(recipeId ? kitchen.needs(recipeId, cookN, choices) : { needs: [], unknown: [] });
-	// Biologisch voor dit gerecht: alleen te kiezen als er bio-prijzen of bio-varianten bekend zijn
-	const bioExtra = $derived(recipeId ? kitchen.bioExtra(recipeId, choices) : null);
-	const costNow = $derived(recipeId ? kitchen.costPerPortion(recipeId, choices, bio) : null);
-	const bioOn = $derived(bio ?? (!!costNow && !!recipeId && Math.abs(costNow.cost - (kitchen.costPerPortion(recipeId, choices, true)?.cost ?? 0)) < 0.005));
+	// Biologisch voor dit gerecht: alleen te kiezen als er bio-varianten of bio-prijzen zijn
+	const bioAsk = $derived(recipeId ? kitchen.bioAsk(recipeId, choices, bio) : null);
+	const bioDiff = $derived((bioAsk?.extra ?? 0) * cookN);
+	const bioText = $derived.by(() => {
+		if (!bioAsk || Math.abs(bioDiff) < 0.01) return '';
+		const sum = fmtEuro(Math.abs(bioDiff));
+		if (bioAsk.on) return `zonder bio ${bioDiff > 0 ? 'scheelt het' : 'is het duurder:'} ${sum}`;
+		return bioDiff > 0 ? `kost ${sum} meer` : `scheelt ${sum}`;
+	});
+	/** Zet ook de varianten hierboven om, zodat je ziet wat er verandert. */
+	function setBio(on: boolean) {
+		const to = kitchen.withBio(recipeId!, choices, on);
+		picked = { ...picked, ...Object.fromEntries(slots.map((s) => [s.id, to[s.id] ?? ''])) };
+		bio = on;
+	}
 	const isPast = $derived(date <= todayISO());
 	const allIds = $derived(kitchen.members.map((m) => m.id));
-	const need = (id: string) => { const p = pantry.product(id); return p ? inText(pantry.nameOf(p)) : ''; };
-	const short = $derived(needs.needs.filter((n) => !pantry.covered(n.product_id, n.qty)));
+	/** Wat je echt gaat halen, met de naam van het product zelf. */
+	const need = (n: Need) => {
+		const p = pantry.product(n.product_id);
+		const b = p && (n.exact ? p : pantry.buyChoice(p, bio));
+		return b ? `${inText(bareName(b.name, pantry.isBio(b)))}${pantry.isBio(b) ? ' (bio)' : ''}` : '';
+	};
+	const short = $derived(needs.needs.filter((n) => !pantry.covered(n.product_id, n.qty, n.exact)));
 	// Gangen die bij dit avondeten gemaakt zijn, boek je in één keer mee af.
 	const open = $derived(dinner ? kitchen.openCourses(date).filter((p) => p.recipe_id) : []);
 	let without = $state<string[]>([]);
@@ -160,7 +177,7 @@
 				meal,
 				kind,
 				recipe_id: kind === 'recept' ? recipeId : null,
-				choices: kind === 'recept' && slots.length ? choices : null,
+				choices: kind === 'recept' && Object.keys(choices).length ? choices : null,
 				cooks: kind === 'recept' || kind === 'restjes' ? cooks : [],
 				eaters: everyone || lead ? null : eaters,
 				guests: lead ? 0 : guests,
@@ -455,8 +472,8 @@
 							{const isOpen = $derived(openSlot === s.id)}
 							<div class="slot">
 								<button class="slotrow" data-slot={s.id} aria-expanded={isOpen} aria-label={`${s.ask} ${now ? `Nu ${now.o.label}.` : ''}`} onclick={() => (openSlot = isOpen ? '' : s.id)}>
-									<span class="now">{now?.hits.allergy.length ? '⚠ ' : ''}{#if now}{now.look.name}<ProductMarks look={now.look} short />{:else}{s.ask}{/if}</span>
-									{#if now}<span class="brief">{#if now.diet}<DishFacts minutes={null} diets={[now.diet]} />{/if}{[now.stock === 'nog halen' ? 'halen' : '', now.more].filter(Boolean).join(' · ')}</span>{/if}
+									<span class="now one">{now?.hits.allergy.length ? '⚠ ' : ''}{#if now}<span class="nm">{now.look.name}</span><span class="mk"><ProductMarks look={now.look} short /></span>{:else}{s.ask}{/if}</span>
+									{#if now}<span class="brief">{#if now.diet}<DishFacts minutes={null} diets={[now.diet]} />{/if}{now.more}</span>{/if}
 									<svg class={{ up: isOpen }} aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
 								</button>
 								{#if isOpen}
@@ -475,12 +492,12 @@
 				{/if}
 				</div>
 				{#if slotAllergy.length}<div class="note warnnote" role="alert">Let op: allergie voor {slotAllergy.join(', ')}</div>{/if}
-				{#if bioExtra !== null && Math.abs(bioExtra) >= 0.01}
-					<label class="biorow"><span><strong>Biologisch</strong><br /><span class="sub" style="margin: 0">{bioOn ? `zonder bio ${bioExtra > 0 ? 'scheelt het' : 'is het duurder:'} ${fmtEuro(Math.abs(bioExtra) * cookN)}` : `${bioExtra > 0 ? 'kost' : 'scheelt'} ${fmtEuro(Math.abs(bioExtra) * cookN)}${bioExtra > 0 ? ' meer' : ''}`}</span></span><input type="checkbox" checked={bioOn} onchange={(e) => (bio = e.currentTarget.checked)} /></label>
+				{#if bioAsk}
+					<label class="biorow"><span><strong>Biologisch</strong>{#if bioText}<br /><span class="sub" style="margin: 0">{bioText}</span>{/if}</span><input type="checkbox" checked={bioAsk.on} onchange={(e) => { setBio(e.currentTarget.checked); flushSync(); if (bioAsk) e.currentTarget.checked = bioAsk.on; }} /></label>
 				{/if}
 				{#if needs.needs.length}
 					{#if short.length}
-						<p class="getline"><b>Nog {short.length} halen</b> · {short.map((n) => need(n.product_id)).filter(Boolean).join(', ')}</p>
+						<p class="getline"><b>Nog {short.length} halen</b> · {short.map(need).filter(Boolean).join(', ')}</p>
 					{:else}
 						<p class="getline"><b class="good">Alles in huis</b></p>
 					{/if}
@@ -632,6 +649,11 @@
 	.slotrow { width: 100%; min-height: 44px; padding: 0; display: flex; align-items: center; gap: 8px; border: none; background: none; color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
 	.now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.names { margin-left: 4px; font-size: 13.5px; font-weight: 400; color: var(--muted); }
+	/* De naam mag inkorten, de labels erachter niet. */
+	.one { display: flex; align-items: center; }
+	.one .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.one .mk { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 5px; }
+	.one .mk:empty { margin: 0; }
 	.brief { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 400; color: var(--muted); }
 	.slotrow svg { flex-shrink: 0; color: var(--muted); transition: transform 0.15s; }
 	.slotrow svg.up { transform: rotate(180deg); }

@@ -13,7 +13,7 @@ import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
-import { isWeighedKey } from './weighed';
+import { isWeighed } from './weighed';
 import { asPrice, plausible, type SharedPrice } from './sharedPrices';
 import { changeOf, type PriceChange } from './priceChange';
 
@@ -200,7 +200,7 @@ class Pantry {
 	private byId = $derived(new Map(this.products.map((p) => [p.id, p])));
 	private byGroup = $derived(groupBy(this.products.filter((p) => p.group_id), (p) => p.group_id!));
 	private byBioOf = $derived(new Map(this.products.filter((p) => p.bio_of).reverse().map((p) => [p.bio_of!, p])));
-	private byProduct = $derived(groupBy([...this.batches].sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999')), (b) => b.product_id));
+	private byProduct = $derived(groupBy([...this.batches].sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999') || (a.added_at ?? '').localeCompare(b.added_at ?? '')), (b) => b.product_id));
 	private priceBy = $derived(groupBy(this.prices, (x) => x.product_id));
 
 	product(id: string) {
@@ -388,7 +388,7 @@ class Pantry {
 		// Nog nooit nagekeken: tel vanaf het moment dat het in huis kwam.
 		const since = -daysUntil(checked ?? list.map((b) => dayOf(b.added_at)).sort()[0]);
 		const rest = this.stockOf(p.id) % p.pack;
-		if (p.pack > 1 && rest > p.pack * 0.01 && rest < p.pack * 0.99 && since >= 3) return 'aangebroken';
+		if (p.pack > 1 && !this.isWeighed(p) && rest > p.pack * 0.01 && rest < p.pack * 0.99 && since >= 3) return 'aangebroken';
 		if (since >= 14) return 'lang niet nagekeken';
 		return null;
 	}
@@ -617,7 +617,7 @@ class Pantry {
 		return this.products.find((p) => p.barcode === key) ?? this.products.find((p) => p.barcode && codeKey(p.barcode) === key) ?? null;
 	}
 	/** Wordt per stuk gewogen, zoals kaas: elk stuk heeft een eigen gewicht en bedrag, de kiloprijs is wat telt. */
-	isWeighed = (p: Product): boolean => p.unit === 'g' && isWeighedKey(p.barcode);
+	isWeighed = isWeighed;
 	/** Een prijs in tekst: van gewogen producten per kilo, anders per verpakking. */
 	priceSay(p: Product, price: number): string {
 		return this.isWeighed(p) ? `${fmtEuro((price / p.pack) * 1000)} per kilo` : fmtEuro(price);
@@ -642,8 +642,9 @@ class Pantry {
 		await this.addPrice(p.id, at, this.packPrice(p, kilo));
 	}
 	/** Gewogen stuk in de voorraad, met de kiloprijs voor de volgende keer. */
-	async addWeighed(p: Product, key: string, grams: number, kilo: number | null, storeId: string | null = null) {
-		await this.add(p.id, grams, this.defaultExpiry(p));
+	async addWeighed(p: Product, key: string, grams: number, kilo: number | null, storeId: string | null = null, instead: string | null = null) {
+		if (instead) await this.setPiece(p, instead, grams);
+		else await this.add(p.id, grams, this.defaultExpiry(p), 'los');
 		if (p.barcode !== key) await this.patchProduct(p.id, { barcode: key });
 		if (kilo) await this.saveKiloPrice(p, kilo, storeId);
 	}
@@ -658,12 +659,20 @@ class Pantry {
 	}
 
 	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. */
-	async add(pid: string, qty: number, expires_on: string | null) {
+	async add(pid: string, qty: number, expires_on: string | null, how: 'stukken' | 'los' | 'erbij' = 'stukken') {
+		const p = this.product(pid);
+		const apart = !!p && this.isWeighed(p);
+		// Gewogen stukken blijven los van elkaar, ook met dezelfde datum. Van de lijst komt een aantal gewone stukken: elk een eigen partij.
+		const n = apart && how === 'stukken' ? Math.round(qty / p.pack) : 1;
+		if (n > 1 && Math.abs(qty / p!.pack - n) < 1e-6) {
+			for (let i = 0; i < n; i++) await this.add(pid, p!.pack, expires_on, 'los');
+			return;
+		}
 		const household_id = this.hh();
 		if (qty <= 0) return;
 		// Was het op, dan geldt "moet op" niet voor wat er nu nieuw bij komt.
 		if (this.product(pid)?.use_up && this.stockOf(pid) <= 1e-9) await this.patchProduct(pid, { use_up: false });
-		const same = this.batchesOf(pid).find((b) => b.expires_on === expires_on);
+		const same = apart && how !== 'erbij' ? undefined : this.batchesOf(pid).find((b) => b.expires_on === expires_on);
 		if (same) {
 			const { error } = await supabase!.from('pantry_batches').update({ qty: same.qty + qty }).eq('id', same.id);
 			if (error) throw error;
@@ -697,11 +706,28 @@ class Pantry {
 				const { error } = await supabase!.from('pantry_batches').update({ qty: nq }).eq('id', b.id);
 				if (error) throw error;
 				this.batches = this.batches.map((x) => (x.id === b.id ? { ...x, qty: nq } : x));
-				used.push({ product_id: pid, qty: left, expires_on: b.expires_on });
+				const p = this.product(pid);
+				used.push({ product_id: pid, qty: left, expires_on: b.expires_on, ...(p && this.isWeighed(p) ? { part: true as const } : {}) });
 				left = 0;
 			}
 		}
 		return used;
+	}
+
+	/** Een aankoop terugdraaien. Bij gewogen producten gaan de stukken die er het laatst bij kwamen eruit, niet een stukje van een ander. */
+	async takeBack(pid: string, qty: number) {
+		const p = this.product(pid);
+		if (!p || !this.isWeighed(p)) return void (await this.use(pid, qty));
+		for (let n = Math.max(1, Math.round(qty / p.pack)); n > 0; n--) {
+			const last = this.batchesOf(pid).sort((a, b) => b.added_at.localeCompare(a.added_at))[0];
+			if (last) await this.removeBatch(last.id);
+		}
+	}
+	/** Het gewicht van één gewogen stuk; 0 is op. */
+	async setPiece(p: Product, id: string, grams: number) {
+		if (grams <= 0) await this.removeBatch(id);
+		else await this.setBatchQty(id, grams);
+		await this.markChecked(p.id);
 	}
 
 	/** Voorraad per pak: open pakken en volle pakken, elk met hun eigen datum. */
@@ -727,6 +753,11 @@ class Pantry {
 	}
 	/** Eén pak op: eerst het open pak, anders een vol pak (dat het eerst over datum gaat). */
 	async takeOne(p: Product): Promise<'open' | 'vol'> {
+		if (this.isWeighed(p)) {
+			const first = this.batchesOf(p.id)[0];
+			if (first) await this.removeBatch(first.id);
+			return 'vol';
+		}
 		const open = this.openOf(p);
 		if (open) {
 			await this.takeFrom(open.batch, open.qty);
@@ -824,7 +855,7 @@ class Pantry {
 		if (qty > cur) {
 			// Een deel van een verpakking erbij is een correctie: dat hoort bij wat er al ligt, met dezelfde datum.
 			const last = this.batchesOf(p.id).filter((b) => !b.expires_on || daysUntil(b.expires_on) >= 0).at(-1);
-			await this.add(p.id, qty - cur, last && qty - cur < p.pack ? last.expires_on : this.defaultExpiry(p));
+			await this.add(p.id, qty - cur, last && (this.isWeighed(p) || qty - cur < p.pack) ? last.expires_on : this.defaultExpiry(p), last ? 'erbij' : 'los');
 		}
 		else if (qty < cur) await this.use(p.id, cur - qty);
 		await this.markChecked(p.id);

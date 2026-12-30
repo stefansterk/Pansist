@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { pantry } from '#lib/pantry.svelte.js';
+	import { shopping } from '#lib/shopping.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtEuro, fmtQty } from '#lib/format.js';
 	import { gramsFor, kiloFor } from '#lib/weighed.js';
@@ -28,6 +29,10 @@
 	let grams = $state(guess ? String(guess) : '');
 	let kilo = $state(known ? text(known) : '');
 	let touched = $state(false);
+	/** Net afgevinkt op de lijst: dan staat er al een stuk met het gewone gewicht, en is dit waarschijnlijk hetzelfde stuk. */
+	// svelte-ignore state_referenced_locally
+	const guessed = product ? shopping.guessedPiece(product) : null;
+	let instead = $state(!!guessed);
 	let busy = $state(false);
 	let error = $state('');
 
@@ -54,7 +59,6 @@
 	}
 	/** Wat we bewaren: niet afgerond op centen als de kiloprijs is uitgerekend. */
 	const kiloNow = $derived(g && scan.price ? kiloFor(scan.price, g, k) : k);
-	const total = $derived(scan.price ?? (g && k ? (g / 1000) * k : null));
 	const changed = $derived(!!known && !!kiloNow && Math.abs(kiloNow - known) > 0.02);
 
 	async function save(e: SubmitEvent) {
@@ -64,7 +68,7 @@
 		if (!product) return onNew(g, kiloNow);
 		busy = true;
 		try {
-			await pantry.addWeighed(product, scan.key, g, kiloNow, storeId);
+			await pantry.addWeighed(product, scan.key, g, kiloNow, storeId, instead ? guessed!.id : null);
 			onStocked(product, g);
 		} catch (err) {
 			error = friendlyError(err);
@@ -90,13 +94,13 @@
 			<input id="ws-k" class="input" inputmode="decimal" value={kilo} oninput={(e) => setKilo(e.currentTarget.value)} placeholder={scan.price ? 'Zie etiket' : 'Mag leeg'} />
 		</div>
 	</div>
-	{#if g && k && total}<p class="sum">{fmtQty('g', g)} voor {fmtEuro(k)} per kilo = <strong>{fmtEuro(total)}</strong></p>{/if}
 	<p class="sub">
 		{#if changed}Vorige keer was het {fmtEuro(known!)} per kilo. De app onthoudt de nieuwe kiloprijs.
 		{:else if guess && !touched && scan.price}Het gewicht is uitgerekend met de kiloprijs van vorige keer. Kijk even of het klopt met het etiket.
 		{:else if scan.price && !g}Neem het gewicht of de kiloprijs over van het etiket, de app rekent het andere uit.
 		{:else}De kiloprijs is zonder korting, zoals op het etiket.{/if}
 	</p>
+	{#if guessed}<label class="chk"><input type="checkbox" bind:checked={instead} /> Dit is het stuk dat al van de lijst is afgevinkt</label>{/if}
 	{#if error}<div class="error" role="alert">{error}</div>{/if}
 	<button class="btn primary" disabled={busy || !g}>{busy ? 'Opslaan…' : product ? `${g ? fmtQty('g', g) : ''} in voorraad zetten`.trim() : 'Verder'}</button>
 	{#if product}
@@ -109,8 +113,9 @@
 
 <style>
 	.card { display: grid; gap: 4px; }
-	.sub, .sum { margin: 0; }
-	.sum strong { white-space: nowrap; }
+	.sub { margin: 0; }
+	.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+	.chk input { width: 22px; height: 22px; accent-color: var(--green); }
 	.deal { font-size: 14px; font-weight: 600; color: #8a5300; }
 	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

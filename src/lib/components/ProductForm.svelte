@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isWeighed } from '#lib/weighed.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { CATEGORIES, DIETS, isFood, UNITS, type Product } from '#lib/types.js';
@@ -59,6 +60,7 @@
 
 	const toggleAllergen = (a: Allergen) => (f.allergens = f.allergens?.includes(a) ? f.allergens.filter((x) => x !== a) : [...(f.allergens ?? []), a]);
 	const autoShelf = $derived(CATEGORIES.find((c) => c.id === f.category)?.shelf ?? null);
+	const weighed = $derived(isWeighed({ unit: f.unit ?? 'st', barcode: f.barcode }));
 	const minPacks = $derived(f.pack ? (f.min_qty ?? 0) / f.pack : 0);
 
 	async function save(e: SubmitEvent) {
@@ -106,7 +108,7 @@
 			<Choice id="pf-unit" label="Eenheid" value={f.unit ?? 'st'} onchange={(v) => (f.unit = v)} options={UNITS} />
 		</div>
 		<div class="field">
-			<label for="pf-pack">Verpakking ({f.unit})</label>
+			<label for="pf-pack">{weighed ? 'Gewoon gewicht (g)' : `Verpakking (${f.unit})`}</label>
 			<input id="pf-pack" class="input" type="number" inputmode="decimal" min="0.01" step="any" bind:value={f.pack} />
 		</div>
 	</div>

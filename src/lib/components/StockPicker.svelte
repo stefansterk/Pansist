@@ -10,7 +10,7 @@
 
 	const FRACTIONS: [string, number][] = [['¼', 1 / 4], ['⅓', 1 / 3], ['½', 1 / 2], ['⅔', 2 / 3], ['¾', 3 / 4]];
 	const pieces = $derived(piecesIn(product));
-	const byPack = $derived(product.unit === 'st' || product.pack > 1);
+	const byPack = $derived(!pantry.isWeighed(product) && (product.unit === 'st' || product.pack > 1));
 	const showFractions = $derived(!(product.unit === 'st' && product.pack > 1));
 	const stock = $derived(pantry.stockOf(product.id));
 
@@ -86,7 +86,7 @@
 		{/if}
 	{/if}
 	<div class="exact">
-		<input class="input" inputmode="decimal" placeholder={byPack ? 'Of precies geteld' : 'Precies geteld'} bind:value={exact} aria-label="Precieze hoeveelheid" />
+		<input class="input" inputmode="decimal" placeholder={byPack ? 'Of precies geteld' : pantry.isWeighed(product) ? 'Alles samen' : 'Precies geteld'} bind:value={exact} aria-label="Precieze hoeveelheid" />
 		{#if pieces && product.unit !== 'st'}
 			<Choice label="Eenheid" bind:value={exactIn} options={[{ id: 'stuks', name: 'stuks' }, { id: 'eenheid', name: product.unit === 'g' ? 'gram' : 'milliliter' }]} />
 		{:else}

@@ -3,7 +3,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { shopping, type Line } from '#lib/shopping.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
-	import { daysUntil, fmtDate, fmtEuro, fmtQty } from '#lib/format.js';
+	import { daysUntil, fmtDate, fmtEuro, fmtQty, fmtPacks } from '#lib/format.js';
 	import type { Store } from '#lib/types.js';
 
 	/** Bezorging plannen: dag kiezen en nakijken wat er mee mag. Pas na de knop onderaan verhuist er iets. */
@@ -39,7 +39,7 @@
 	const sum = $derived(cost(picked) + cost(fixed) + basket.reduce((s, i) => s + (i.product_id && i.qty ? (pantry.costOf(i.product_id, i.qty, store.id) ?? 0) : 0), 0));
 	const qty = (l: Line) => {
 		const p = pantry.product(l.product_id ?? '');
-		return p && l.qty ? (p.pack > 1 || p.unit !== 'st' ? `${Math.round(l.qty / p.pack)} × ${fmtQty(p.unit, p.pack)}` : `${l.qty} st`) : '';
+		return p && l.qty ? (p.pack > 1 || p.unit !== 'st' ? fmtPacks(p, Math.round(l.qty / p.pack)) : `${l.qty} st`) : '';
 	};
 	const fmtDeadline = (d: Date) => d.toLocaleDateString('nl-NL', { weekday: 'long' }) + ' ' + d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
 	const products = (n: number) => `${n} ${n === 1 ? 'product' : 'producten'}`;

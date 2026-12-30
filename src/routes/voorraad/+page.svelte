@@ -2,6 +2,7 @@
 	import type { Scanned } from '#lib/haul.js';
 	import { resolve } from '$app/paths';
 	import { places } from '#lib/places.js';
+	import { piecesText } from '#lib/weighed.js';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import Dock from '#lib/components/Dock.svelte';
 	import SearchDock from '#lib/components/SearchDock.svelte';
@@ -121,7 +122,10 @@
 	const checkedLast = $derived(pantry.products.map((p) => (p.checked_at ? dayOf(p.checked_at) : '')).sort().at(-1) ?? '');
 	/** Net gescand: dan kun je de winkel en prijs aanvullen, en meteen door naar het volgende product. */
 	let scan = $state<Scanned | null>(null);
-	function open(p: Product, view: View = 'hoofd', from: Scanned | null = null) {
+	/** Bij een gewogen product vraagt + om het gewicht: elk stuk is anders. */
+	let newPiece = $state(false);
+	function open(p: Product, view: View = 'hoofd', from: Scanned | null = null, piece = false) {
+		newPiece = piece;
 		scan = from;
 		detailId = p.id;
 		detailView = view;
@@ -135,6 +139,7 @@
 	let justAdded: Record<string, string> = {};
 	/** Bij een groep komt het bovenste product erbij; was het een ander, dan zet één tik in de melding het om. */
 	async function plusSet(u: Unit, p: Product = u.items[0].p) {
+		if (pantry.isWeighed(p)) return open(p, 'hoofd', null, true);
 		busyId = u.key;
 		error = '';
 		try {
@@ -158,6 +163,7 @@
 	}
 
 	async function quick(p: Product, dir: 1 | -1) {
+		if (dir > 0 && pantry.isWeighed(p)) return open(p, 'hoofd', null, true);
 		busyId = p.id;
 		error = '';
 		try {
@@ -165,7 +171,7 @@
 			else {
 				let what = 'vol' as 'open' | 'vol';
 				const undo = await pantry.undoable(p, async () => (what = await pantry.takeOne(p)));
-				toast.show(`${p.name}: ${pantry.stockOf(p.id) <= 0 ? 'alles op' : p.pack === 1 ? 'één eraf' : what === 'open' ? 'open pak op' : 'één pak op'}`, 'ok', 6000, { label: 'Ongedaan maken', run: () => { undo().catch((e) => (error = friendlyError(e))); } });
+				toast.show(`${p.name}: ${pantry.stockOf(p.id) <= 0 ? 'alles op' : pantry.isWeighed(p) ? 'één stuk op' : p.pack === 1 ? 'één eraf' : what === 'open' ? 'open pak op' : 'één pak op'}`, 'ok', 6000, { label: 'Ongedaan maken', run: () => { undo().catch((e) => (error = friendlyError(e))); } });
 			}
 		} catch (e) {
 			error = friendlyError(e);
@@ -183,7 +189,7 @@
 		<button class="main" onclick={() => open(p)}>
 			<span class="name">{p.name}</span>
 			<span class="meta">
-				<span class={['qty', st]}>{fmtStock(p, stock)}</span>
+				<span class={['qty', st]}>{pantry.isWeighed(p) && pantry.partsOf(p).length > 1 ? `${piecesText(pantry.partsOf(p).length)}, ` : ''}{fmtStock(p, stock)}</span>
 				{#if gradeOf(p)}<Nutri grade={gradeOf(p)!} />{/if}
 				{#if pantry.isBio(p)}<span class="badge bio">BIO</span>{/if}
 				{#if dietMark(p)}<DietMark diet={dietMark(p)!} icon />{/if}
@@ -197,8 +203,8 @@
 			</span>
 		</button>
 		<div class="quick">
-			<button class="pm" onclick={() => quick(p, -1)} disabled={busyId === p.id || stock <= 0} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} minder`}>−</button>
-			<button class="pm" onclick={() => quick(p, 1)} disabled={busyId === p.id} aria-label={`${fmtQty(p.unit, p.pack)} ${p.name} erbij`}>+</button>
+			<button class="pm" onclick={() => quick(p, -1)} disabled={busyId === p.id || stock <= 0} aria-label={pantry.isWeighed(p) ? `Eén stuk ${p.name} op` : `${fmtQty(p.unit, p.pack)} ${p.name} minder`}>−</button>
+			<button class="pm" onclick={() => quick(p, 1)} disabled={busyId === p.id} aria-label={pantry.isWeighed(p) ? `Nieuw stuk ${p.name} erbij` : `${fmtQty(p.unit, p.pack)} ${p.name} erbij`}>+</button>
 		</div>
 	</li>
 {/snippet}
@@ -352,7 +358,7 @@
 </Sheet>
 
 <Sheet bind:open={detailOpen} bare title={pantry.product(detailId)?.name ?? 'Product'} onBack={() => { const to = backOf(detailView); if (to) detailView = to; return !!to; }}>
-	<ProductDetail productId={detailId} {scan} bind:view={detailView} onClose={() => (detailOpen = false)} onNext={() => { detailOpen = false; openAdd('product', true); }} />
+	<ProductDetail productId={detailId} {scan} {newPiece} bind:view={detailView} onClose={() => (detailOpen = false)} onNext={() => { detailOpen = false; openAdd('product', true); }} />
 </Sheet>
 
 <style>

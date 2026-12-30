@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, settled } from './supabase';
 import { auth } from './auth.svelte';
-import type { DeliveryPlan, Price, Product, Store } from './types';
+import type { Batch, DeliveryPlan, Price, Product, Store } from './types';
 import { packsFor } from './offers';
 import { convert } from './substitutes';
 import { pantry } from './pantry.svelte';
@@ -981,9 +981,16 @@ class Shopping {
 		this.items = this.items.map((x) => (x.id === id ? { ...x, checked_at: now } : x));
 	}
 
+	/** Het stuk van een gewogen product dat bij het afvinken in de voorraad kwam met het gewone gewicht, en nog niet echt gewogen is. */
+	guessedPiece(p: Product): Batch | null {
+		const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) < 10 * 60_000;
+		const bought = this.items.filter((i) => i.product_id === p.id && i.checked_at);
+		return pantry.batchesOf(p.id).find((b) => Math.abs(b.qty - p.pack) < 1e-6 && bought.some((i) => near(i.checked_at!, b.added_at))) ?? null;
+	}
+
 	private async doUncheck(item: ShoppingItem) {
 		this.hh();
-		if (item.product_id && item.qty) await pantry.use(item.product_id, Math.min(item.qty, pantry.stockOf(item.product_id)));
+		if (item.product_id && item.qty) await pantry.takeBack(item.product_id, Math.min(item.qty, pantry.stockOf(item.product_id)));
 		if (item.source === 'auto') {
 			const { error } = await supabase!.from('shopping_items').delete().eq('id', item.id);
 			if (error) throw error;

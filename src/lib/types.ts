@@ -158,7 +158,7 @@ export type Choices = Record<string, string>;
 
 export type Meal = MealType;
 /** Wat er bij het koken van de voorraad af ging, om het terug te kunnen zetten. */
-export type Used = { product_id: string; qty: number; expires_on: string | null };
+export type Used = { product_id: string; qty: number; expires_on: string | null; /** Van een gewogen stuk waarvan nog iets over is: gaat bij terugdraaien terug in dat stuk. */ part?: true };
 export type MealKind = 'recept' | 'restjes' | 'uit' | 'geen';
 export type MealPlan = {
 	id: string;

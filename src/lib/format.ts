@@ -1,3 +1,4 @@
+import { isWeighed, piecesText } from './weighed.ts';
 import type { Product, Unit } from './types';
 
 const nf = (n: number, max = 1) => n.toLocaleString('nl-NL', { maximumFractionDigits: max });
@@ -15,7 +16,7 @@ export function fmtPack(p: Packed): string {
 	return `per ${fmtQty(p.unit, p.pack)}${p.unit !== 'st' && p.pieces ? ` (${p.pieces} stuks)` : ''}`;
 }
 
-type Packed = Pick<Product, 'unit' | 'pack'> & { pieces?: number | null };
+type Packed = Pick<Product, 'unit' | 'pack'> & { pieces?: number | null; barcode?: string | null };
 
 /** Aantal stuks in één verpakking, als dat bekend is (en meer dan 1). */
 export function piecesIn(p: Packed): number | null {
@@ -32,10 +33,18 @@ export function fmtAmount(p: Packed, q: number): string {
 	return n ? `${fmtPieces((q / p.pack) * n)} (${fmtQty(p.unit, q)})` : fmtQty(p.unit, q);
 }
 
+/** Aantal verpakkingen op de lijst: "2 × 500 g". Een gewogen stuk is nooit precies zo zwaar: "2 stukken van ± 400 g". */
+export function fmtPacks(p: Packed, n: number): string {
+	if (!isWeighed(p)) return `${n} × ${fmtQty(p.unit, p.pack)}`;
+	const about = `± ${fmtQty(p.unit, Math.round(p.pack / 10) * 10 || p.pack)}`;
+	return n === 1 ? `1 stuk, ${about}` : `${piecesText(n)} van ${about}`;
+}
+
 /** Hoeveelheid inclusief aantal verpakkingen waar dat helpt: "2 × 500 g" */
 export function fmtStock(p: Packed, q: number): string {
 	if (q <= 0) return 'Op';
 	const packs = q / p.pack;
+	if (isWeighed(p)) return fmtQty(p.unit, q);
 	if (p.pack > 1 && Math.abs(packs - Math.round(packs)) < 1e-9 && packs >= 1 && !(p.unit === 'st'))
 		return `${nf(packs, 0)} × ${fmtQty(p.unit, p.pack)}`;
 	const n = p.unit === 'st' ? null : piecesIn(p);

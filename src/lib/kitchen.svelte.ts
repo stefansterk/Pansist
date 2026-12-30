@@ -677,7 +677,7 @@ class Kitchen {
 	/** Hoeveel dagen een vers product goed blijft; null voor wat niet vers is of los gewogen wordt. */
 	private freshDays(pid: string): number | null {
 		const p = pantry.product(pid);
-		const d = p && !isLoose(p) ? pantry.shelfDays(p) : null;
+		const d = p && !isLoose(p) && !pantry.isWeighed(p) ? pantry.shelfDays(p) : null;
 		return d && d <= 7 ? d : null;
 	}
 	/** Verse pakken die door de planning opengaan en niet leeg raken. Het avondeten op deze dag zelf telt niet mee: dat wordt nu gekozen. */
@@ -1015,7 +1015,7 @@ class Kitchen {
 	/** Toch niet gekookt: de ingrediënten gaan terug in de voorraad, met hun oude houdbaarheidsdatum. */
 	async undoCooked(p: MealPlan) {
 		await this.savePlan({ ...p, cooked_at: null, used: null });
-		for (const u of p.used ?? []) if (pantry.product(u.product_id)) await pantry.add(u.product_id, u.qty, u.expires_on);
+		for (const u of p.used ?? []) if (pantry.product(u.product_id)) await pantry.add(u.product_id, u.qty, u.expires_on, u.part ? 'erbij' : 'los');
 	}
 
 	/** Gepland van de afgelopen dagen waarvan nog niet duidelijk is of het gekookt is, nieuwste eerst. */

@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+	import { onMount, tick } from 'svelte';
 	import { gradeOf } from '#lib/nutri.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
@@ -20,9 +21,10 @@
 	import ScanPrice from './ScanPrice.svelte';
 	import { onlyElsewhere } from '#lib/listPlan.js';
 	import { toast } from '#lib/toast.svelte.js';
+	import { piecesText } from '#lib/weighed.js';
 	import type { Scanned } from '#lib/haul.js';
 
-	let { productId, view = $bindable('hoofd'), scan = null, onClose, onNext }: { productId: string; view?: View; /** Net gescand: winkel en prijs aanvullen, en door naar het volgende product. */ scan?: Scanned | null; onClose: () => void; onNext?: () => void } = $props();
+	let { productId, view = $bindable('hoofd'), scan = null, newPiece = false, onClose, onNext }: { productId: string; view?: View; /** Net gescand: winkel en prijs aanvullen, en door naar het volgende product. */ scan?: Scanned | null; /** Meteen een nieuw gewogen stuk invullen. */ newPiece?: boolean; onClose: () => void; onNext?: () => void } = $props();
 
 	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Groep', zoeken: 'Product kiezen', wijzigen: 'Wijzigen' };
 	const FRACTIONS: { label: string; f: number; say: string; text: string }[] = [
@@ -46,8 +48,9 @@
 	const expired = $derived(parts.filter((x) => x.expires_on && daysUntil(x.expires_on) < 0));
 	const pieces = $derived(p ? piecesIn(p) : null);
 	const single = $derived(!!p && p.pack === 1); // los geteld of gewogen: geen pakken
+	const weighed = $derived(!!p && pantry.isWeighed(p)); // elk stuk een eigen gewicht
 	const chips = $derived(pieces && pieces <= 24 ? pieces : null);
-	const fractions = $derived(!!p && !chips && !isLoose(p) && !(p.unit === 'st' && p.pack > 1));
+	const fractions = $derived(!!p && !weighed && !chips && !isLoose(p) && !(p.unit === 'st' && p.pack > 1));
 	const exact = $derived(!!p && !(p.unit === 'st' && chips));
 
 	let q = $state('');
@@ -110,8 +113,39 @@
 		view = v;
 	};
 
-	const plus = (pr: Product) =>
+	// ---------- gewogen stukken ----------
+	let fresh = $state('');
+	let freshEl: HTMLInputElement | undefined = $state();
+	const grams = (s: string) => { const n = Number(s.replace(',', '.').trim()); return s.trim() && Number.isFinite(n) && n >= 0 && n <= 50000 ? n : null; };
+	function askPiece() {
+		openPack = true;
+		tell(null);
+		tick().then(() => freshEl?.focus());
+	}
+	const addPiece = (pr: Product) =>
 		act(async () => {
+			const n = grams(fresh);
+			if (!n) throw new Error('Vul het gewicht in gram in.');
+			const until = pantry.defaultExpiry(pr);
+			const undo = await pantry.undoable(pr, () => pantry.add(pr.id, n, until, 'los'));
+			fresh = '';
+			tell(until ? { text: `${fmtQty('g', n)} erbij, goed t/m`, date: until, undo } : { text: `${fmtQty('g', n)} erbij`, undo });
+		});
+	const setPiece = (pr: Product, x: Part, el: HTMLInputElement) =>
+		act(async () => {
+			const n = grams(el.value);
+			if (n === null) {
+				el.value = nl(x.qty, 1);
+				throw new Error('Vul het gewicht in gram in.');
+			}
+			if (Math.abs(n - x.qty) < 0.01) return;
+			const undo = await pantry.undoable(pr, () => pantry.setPiece(pr, x.batch, n));
+			tell({ text: n ? `Nog ${fmtQty('g', n)}` : 'Stuk op', undo });
+		});
+	onMount(() => { if (newPiece && weighed) askPiece(); });
+
+	const plus = (pr: Product) =>
+		weighed ? askPiece() : act(async () => {
 			const until = pantry.defaultExpiry(pr);
 			const undo = await pantry.undoable(pr, () => pantry.add(pr.id, pr.pack, until));
 			tell(until ? { text: 'Goed t/m', date: until, undo } : { text: 'Erbij, lang houdbaar', undo });
@@ -119,10 +153,11 @@
 	const minus = (pr: Product) =>
 		act(async () => {
 			if (pantry.stockOf(pr.id) <= 0) return;
+			const first = weighed ? parts[0]?.qty : 0;
 			let what = 'vol' as 'open' | 'vol';
 			const undo = await pantry.undoable(pr, async () => (what = await pantry.takeOne(pr)));
 			const left = pantry.stockOf(pr.id) > 0;
-			tell({ text: !left ? 'Alles op' : pr.pack === 1 ? 'Eén eraf' : what === 'open' ? 'Open pak op' : 'Eén pak op', undo });
+			tell({ text: !left ? 'Alles op' : first ? `Stuk van ${fmtQty('g', first)} op` : pr.pack === 1 ? 'Eén eraf' : what === 'open' ? 'Open pak op' : 'Eén pak op', undo });
 		});
 	const toss = (pr: Product, fn: () => Promise<unknown>) =>
 		act(async () => tell({ text: 'Weggegooid', undo: await pantry.undoable(pr, fn, true) }));
@@ -159,7 +194,7 @@
 	const setMin = (pr: Product, dir: 1 | -1) =>
 		act(async () => {
 			const now = pantry.product(pr.id)?.min_qty ?? 0;
-			const step = isLoose(pr) ? 100 : pr.pack;
+			const step = isLoose(pr) || weighed ? 100 : pr.pack;
 			const k = now / step;
 			const next = (dir > 0 ? Math.floor(k + 1e-6) + 1 : Math.ceil(k - 1e-6) - 1) * step;
 			await pantry.patchProduct(pr.id, { min_qty: Math.max(0, next) });
@@ -195,6 +230,7 @@
 	};
 	const openText = $derived.by(() => {
 		if (!p) return '';
+		if (weighed) return stock > 0 ? 'Gewicht per stuk' : 'Gewicht invullen';
 		if (isLoose(p)) return 'Hoeveel precies?';
 		if (!open) return single ? 'Eén aangesneden?' : 'Pak al open?';
 		const hit = fractions ? FRACTIONS.find((x) => x.f && same(open.qty / p.pack, x.f)) : undefined;
@@ -207,7 +243,7 @@
 	const exactValue = $derived(!p ? '' : single ? (stock > 0 ? String(Math.round(stock * 100) / 100).replace('.', ',') : '') : open ? String(Math.round(open.qty * 10) / 10).replace('.', ',') : '');
 	const minText = $derived.by(() => {
 		if (!p || p.min_qty <= 0) return 'Geen';
-		if (isLoose(p)) return fmtQty(p.unit, p.min_qty);
+		if (isLoose(p) || weighed) return fmtQty(p.unit, p.min_qty);
 		if (single) return stuks(p.min_qty);
 		const n = p.min_qty / p.pack;
 		return `${nl(n, 1)} ${n === 1 ? 'pak' : 'pakken'}`;
@@ -225,7 +261,7 @@
 	});
 	const partName = (x: Part) => {
 		if (!p) return '';
-		if (isLoose(p)) return fmtQty(p.unit, x.qty);
+		if (isLoose(p) || weighed) return fmtQty(p.unit, x.qty);
 		if (x.open) return single ? 'Aangesneden' : 'Open pak';
 		if (single) return stuks(x.packs);
 		return x.packs === 1 ? 'Vol pak' : `${x.packs} volle pakken`;
@@ -239,6 +275,7 @@
 	const tone = (iso: string | null) => (!iso ? '' : daysUntil(iso) < 0 ? 'over' : daysUntil(iso) <= 2 ? 'soon' : '');
 	const expiredText = $derived.by(() => {
 		if (!p || !expired.length) return '';
+		if (weighed) return `${expired.length > 1 ? piecesText(expired.length) : 'Eén stuk'} over datum`;
 		if (expired.length === 1 && expired[0].open && !single) return 'Het open pak is over datum';
 		if (expired.length === 1 && expired[0].packs === 1 && !single) return 'Eén pak is over datum';
 		return `${inPieces(p, expired.reduce((s, x) => s + x.qty, 0))} over datum`;
@@ -332,6 +369,15 @@
 		<button class="fold" onclick={() => { openPack = !openPack; tell(null); }} aria-expanded={openPack}>{openText}{@render chevron('down', openPack)}</button>
 		{#if openPack}
 			<div class="open">
+				{#if weighed}
+					{#each parts as x (x.batch)}
+						<label class="exact piece"><span class={tone(x.expires_on)}>{x.expires_on ? `Tot ${fmtDate(x.expires_on)}` : 'Lang houdbaar'}</span><input value={nl(x.qty, 1)} inputmode="decimal" enterkeyhint="done" aria-label={`Gewicht van het stuk van ${fmtQty('g', x.qty)}`} onchange={(e) => setPiece(p, x, e.currentTarget)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /><span>g</span></label>
+					{/each}
+					<form class="exact piece" onsubmit={(e) => { e.preventDefault(); addPiece(p); }}>
+						<label for="pd-stuk">Nieuw stuk</label><input id="pd-stuk" bind:this={freshEl} bind:value={fresh} inputmode="decimal" enterkeyhint="done" autocomplete="off" /><span>g</span>
+						<button disabled={!fresh.trim()}>Erbij</button>
+					</form>
+				{/if}
 				{#if chips}
 					<div class="grid" style:--cols={chips > 12 ? 6 : 4} role="group" aria-label="Stuks in het open pak">
 						{#each Array.from({ length: chips }, (_, i) => i) as n (n)}
@@ -345,20 +391,20 @@
 						{/each}
 					</div>
 				{/if}
-				{#if exact}
+				{#if exact && !weighed}
 					<label class="exact"><span>{single ? 'In totaal' : 'In het open pak zit nog'}</span><input value={exactValue} inputmode="decimal" enterkeyhint="done" onchange={(e) => typed(p, e.currentTarget)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /><span>{p.unit === 'st' ? 'stuks' : p.unit}</span></label>
 				{/if}
 			</div>
 		{/if}
 		<div class="amount">
-			<button class="round" onclick={() => minus(p)} disabled={stock <= 0} aria-label={single ? 'Eén minder' : 'Eén pak minder'}>{@render minusIcon(26)}</button>
+			<button class="round" onclick={() => minus(p)} disabled={stock <= 0} aria-label={weighed ? 'Eén stuk op' : single ? 'Eén minder' : 'Eén pak minder'}>{@render minusIcon(26)}</button>
 			<div class="now" aria-live="polite"><div class={['big', big.length > 6 && 'long']}>{big}</div><div class="small">{packText(p, parts)}</div></div>
-			<button class="round add" onclick={() => plus(p)} aria-label={single ? 'Eén erbij' : 'Eén pak erbij'}>{@render plusIcon(26)}</button>
+			<button class="round add" onclick={() => plus(p)} aria-label={weighed ? 'Nieuw stuk erbij' : single ? 'Eén erbij' : 'Eén pak erbij'}>{@render plusIcon(26)}</button>
 		</div>
 		{#if scan && onNext}
 			<div class={['next', added && 'one']}>
 				<button onclick={() => next(p, false)} class={{ go: added }}>Volgende scannen</button>
-				{#if !added}<button class="go" onclick={() => next(p, true)} aria-label={`${single ? 'Eén' : 'Eén pak'} erbij en volgende scannen`}>+1 en volgende</button>{/if}
+				{#if !added && !weighed}<button class="go" onclick={() => next(p, true)} aria-label={`${single ? 'Eén' : 'Eén pak'} erbij en volgende scannen`}>+1 en volgende</button>{/if}
 			</div>
 		{/if}
 		{#if controls.low}<div class="low"><button onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen">Wijzigen</button><button onclick={onClose}>Sluiten</button></div>{/if}
@@ -511,6 +557,10 @@
 	.gauge { width: 48px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 	.gauge i { display: block; height: 100%; background: var(--green); }
 	.exact { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; font-size: 15px; color: var(--muted); }
+	.piece { justify-content: flex-start; min-height: 46px; }
+	.piece > :first-child { flex: 1; text-align: left; }
+	.piece button { min-height: 44px; padding: 0 14px; border: 1px solid var(--green); border-radius: 10px; background: var(--green-soft); color: var(--green-ink); font: inherit; font-weight: 600; cursor: pointer; }
+	.piece button:disabled { opacity: 0.45; }
 	.exact input { width: 80px; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 16px; font-weight: 600; text-align: right; }
 	.amount { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 	.now { min-width: 0; text-align: center; }

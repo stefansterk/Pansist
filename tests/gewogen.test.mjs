@@ -22,3 +22,23 @@ test('gewogen is alleen het vaste deel van zo\'n code', () => {
 	assert.ok(isWeighedKey('2352431') && isWeighedKey('226232') && isWeighedKey('281234'));
 	for (const x of ['20163419', '8714719023022', '235243', '2012345', '', null, undefined]) assert.ok(!isWeighedKey(x), String(x));
 });
+
+import { partsOf, packText } from '../src/lib/packs.ts';
+import { fmtPacks, fmtStock } from '../src/lib/format.ts';
+const kaas = { unit: 'g', pack: 397, barcode: '2352431' };
+const pak = { unit: 'g', pack: 500, barcode: '8714719023022' };
+const partij = (id, qty, expires_on = '2027-01-06') => ({ id, qty, expires_on });
+test('elk gewogen stuk blijft een eigen stuk, ook met dezelfde datum', () => {
+	const parts = partsOf(kaas, [partij('a', 314), partij('b', 397), partij('c', 820)]);
+	assert.deepEqual(parts.map((x) => [x.batch, x.qty, x.open]), [['a', 314, false], ['b', 397, false], ['c', 820, false]]);
+	assert.equal(packText(kaas, parts), '3 stukken');
+	assert.equal(packText(kaas, parts.slice(0, 1)), '1 stuk');
+	assert.equal(partsOf(pak, [partij('a', 700)]).length, 2, 'gewone pakken blijven pakken');
+});
+test('op de lijst staat een gewogen stuk bij benadering', () => {
+	assert.equal(fmtPacks(kaas, 1), '1 stuk, ± 400 g');
+	assert.equal(fmtPacks(kaas, 2), '2 stukken van ± 400 g');
+	assert.equal(fmtPacks(pak, 2), '2 × 500 g');
+	assert.equal(fmtStock(kaas, 397), '397 g');
+	assert.equal(fmtStock(pak, 1000), '2 × 500 g');
+});

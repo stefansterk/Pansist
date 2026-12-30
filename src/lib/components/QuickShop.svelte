@@ -4,7 +4,7 @@
 	import { shopping, type Line } from '#lib/shopping.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { convert } from '#lib/substitutes.js';
-	import { fmtEuro, fmtQty, todayISO } from '#lib/format.js';
+	import { fmtEuro, fmtQty, todayISO, fmtPacks } from '#lib/format.js';
 	import { packsFor } from '#lib/offers.js';
 	import StoreDot from './StoreDot.svelte';
 
@@ -78,7 +78,7 @@
 			got = got.filter((x) => x.id !== g.id);
 		});
 	const need = (r: Row) => { const p = pantry.product(r.id); return p ? fmtQty(p.unit, r.need) : ''; };
-	const amount = (r: Row) => { const p = pantry.product(r.id); return p ? (p.pack > 1 ? `${Math.round(r.qty / p.pack)} × ${fmtQty(p.unit, p.pack)}` : fmtQty(p.unit, r.qty)) : ''; };
+	const amount = (r: Row) => { const p = pantry.product(r.id); return p ? (p.pack > 1 ? fmtPacks(p, Math.round(r.qty / p.pack)) : fmtQty(p.unit, r.qty)) : ''; };
 	const when = $derived(date === todayISO() ? 'vandaag' : new Date(date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long' }));
 </script>
 

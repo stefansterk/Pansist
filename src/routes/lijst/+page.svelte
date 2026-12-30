@@ -26,7 +26,7 @@
 	import { shopping, type Line, type ShoppingItem, type Trip } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { CATEGORIES } from '#lib/types.js';
-	import { addDaysISO, dayOf, fmtQty, fmtDate, fmtEuro, todayISO } from '#lib/format.js';
+	import { addDaysISO, dayOf, fmtQty, fmtDate, fmtEuro, todayISO, fmtPacks } from '#lib/format.js';
 	import { CHEAPEST, planSum } from '#lib/listPlan.js';
 	import { minPacks, offerTerms, packsFor } from '#lib/offers.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
@@ -107,7 +107,7 @@
 
 	const qtyText = (l: Line) => {
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;
-		if (p && l.qty) return p.pack > 1 || p.unit !== 'st' ? `${Math.round(l.qty / p.pack)} × ${fmtQty(p.unit, p.pack)}` : fmtQty(p.unit, l.qty);
+		if (p && l.qty) return p.pack > 1 || p.unit !== 'st' ? fmtPacks(p, Math.round(l.qty / p.pack)) : fmtQty(p.unit, l.qty);
 		return fmtIngredientQty(l.qty, l.unit);
 	};
 
@@ -300,6 +300,9 @@
 	let priceItem = $state<ShoppingItem | null>(null);
 	let priceOpen = $state(false);
 	function askPrice(l: Line, known: Set<string>) {
+		// Wat een gewogen stuk kostte, staat pas op het etiket: dat komt bij het scannen.
+		const w = l.product_id ? pantry.product(l.product_id) : undefined;
+		if (w && pantry.isWeighed(w)) return;
 		if (!kitchen.prefs.price_on_check || !shopping.online || !l.product_id || !auth.canEdit) return;
 		const it = shopping.done.find((x) => !x.pending && x.item.product_id === l.product_id && !known.has(x.item.id))?.item;
 		if (!it) return;
@@ -314,7 +317,7 @@
 	let packs = $state(1);
 	const packOf = (l: Line) => (l.product_id ? (pantry.product(l.product_id)?.pack ?? 0) : 0);
 	const packsOf = (l: Line) => (packOf(l) && l.qty ? Math.max(1, Math.round(l.qty / packOf(l))) : 1);
-	const packText = (l: Line, n: number) => { const p = pantry.product(l.product_id ?? '')!; return p.pack > 1 || p.unit !== 'st' ? `${n} × ${fmtQty(p.unit, p.pack)}` : fmtQty(p.unit, n); };
+	const packText = (l: Line, n: number) => { const p = pantry.product(l.product_id ?? '')!; return p.pack > 1 || p.unit !== 'st' ? fmtPacks(p, n) : fmtQty(p.unit, n); };
 	const inBasket = (l: Line) => !!deliveryOf(l) && !tooLate(l);
 	function openMenu(l: Line) {
 		menuFor = menuFor === l.key ? '' : l.key;

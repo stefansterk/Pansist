@@ -18,6 +18,7 @@
 	import { tabsFor } from '#lib/tabs.js';
 	import { watchSwipe } from '#lib/swipe.svelte.js';
 	import { forget, outdated, pane, prepare, watchTouch } from '#lib/peek.js';
+	import PageArrows from '#lib/components/PageArrows.svelte';
 	import { forgetPlaces, places } from '#lib/places.js';
 	import { newVersion, watchVersion } from '#lib/fresh.js';
 	import { clock } from '#lib/clock.svelte.js';
@@ -161,6 +162,7 @@
 	{:else}
 		{@render children()}
 		{#if inApp}<TabBar />{/if}
+		{#if inApp && auth.member && tabAt >= 0}<PageArrows {tabs} at={tabAt} />{/if}
 		<Toast />
 	{/if}
 {/if}

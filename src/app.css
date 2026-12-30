@@ -42,6 +42,11 @@
 :where(*) { touch-action: pan-x pan-y; }
 html { overscroll-behavior-x: none; }
 html { overflow-x: clip; }
+/* Met een muis neemt de schuifbalk plaats in: die altijd vrijhouden, anders verspringt alles tussen een korte en een lange pagina. */
+@media (hover: hover) and (pointer: fine) {
+	html { scrollbar-gutter: stable; }
+	@supports not (scrollbar-gutter: stable) { html { overflow-y: scroll; } }
+}
 /* Een hoofdpagina als laag, voor vegen en tikken op de tabbalk. In rust hangt hij klaar naast het scherm. */
 .naast { position: fixed; inset: 0; z-index: 9; overflow: hidden; contain: strict; background: var(--bg); will-change: transform; transform: translate3d(110vw, 0, 0); }
 .naast.mee { box-shadow: 0 0 28px rgb(0 0 0 / 0.22); }

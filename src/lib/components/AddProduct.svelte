@@ -257,7 +257,7 @@
 		{/if}
 	</Scanner>
 {:else if mode === 'gewogen' && weighed}
-	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} onOpen={(p) => onOpen(p, scanned(true, false))} onNew={newWeighed} onOther={otherWeighed}
+	<WeighedScan scan={weighed.scan} discount={weighed.discount} product={weighed.product} storeId={from || null} onOpen={(p) => onOpen(p, scanned(true, false))} onNew={newWeighed} onOther={otherWeighed}
 		onStocked={(p, g) => { toast.show(`${fmtQty('g', g)} ${p.name} in je voorraad`); onOpen(p, scanned(true, false)); }} />
 {:else if mode === 'kaart'}
 	{#if notice}<div class="note" style="margin-bottom: 12px">{notice}</div>{/if}

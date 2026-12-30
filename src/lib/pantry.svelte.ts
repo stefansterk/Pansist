@@ -13,6 +13,7 @@ import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
+import { isWeighedKey } from './weighed';
 import { asPrice, plausible, type SharedPrice } from './sharedPrices';
 import { changeOf, type PriceChange } from './priceChange';
 
@@ -461,7 +462,8 @@ class Pantry {
 	/** Na het invullen: "€ 0,20 duurder dan op 3 dec", of niets als het gelijk bleef. */
 	changeText(pid: string, storeId: string | null, bio = false): string {
 		const c = this.changeAt(pid, storeId, bio);
-		return c ? `${fmtEuro(Math.abs(c.diff))} ${c.diff > 0 ? 'duurder' : 'goedkoper'} dan ${dayText(c.was)}` : '';
+		const p = this.product(pid);
+		return c ? `${p ? this.priceSay(p, Math.abs(c.diff)) : fmtEuro(Math.abs(c.diff))} ${c.diff > 0 ? 'duurder' : 'goedkoper'} dan ${dayText(c.was)}` : '';
 	}
 	/** Per winkel de geldende prijs, goedkoopste eerst. */
 	pricesOf(pid: string, bio?: boolean, packs = 1): Price[] {
@@ -576,9 +578,12 @@ class Pantry {
 		const household_id = this.hh();
 		const row = { ...p, household_id, name: p.name.trim(), brand: p.brand?.trim() || null, ...(p.barcode ? { barcode: codeKey(p.barcode.trim()) } : {}) };
 		if (p.id) {
+			const was = this.product(p.id);
 			const { data, error } = await supabase!.from('products').update(row).eq('id', p.id).select().single();
 			if (error) throw error;
 			this.products = this.products.map((x) => (x.id === p.id ? { ...(data as Product), pack: Number(data.pack), min_qty: Number(data.min_qty) } : x));
+			const now = this.product(p.id)!;
+			if (was && this.isWeighed(was) && this.isWeighed(now) && Math.abs(was.pack - now.pack) > 1e-9) await this.rescale(now, was.pack);
 			if (this.sharing && data.barcode) this.loadShared().catch(() => {});
 			return data as Product;
 		}
@@ -611,25 +616,45 @@ class Pantry {
 		const key = codeKey(code);
 		return this.products.find((p) => p.barcode === key) ?? this.products.find((p) => p.barcode && codeKey(p.barcode) === key) ?? null;
 	}
+	/** Wordt per stuk gewogen, zoals kaas: elk stuk heeft een eigen gewicht en bedrag, de kiloprijs is wat telt. */
+	isWeighed = (p: Product): boolean => p.unit === 'g' && isWeighedKey(p.barcode);
+	/** Een prijs in tekst: van gewogen producten per kilo, anders per verpakking. */
+	priceSay(p: Product, price: number): string {
+		return this.isWeighed(p) ? `${fmtEuro((price / p.pack) * 1000)} per kilo` : fmtEuro(price);
+	}
 	/** Laatst bekende gewone prijs per kilo, zoals op het etiket: zonder aanbieding of bio-korting van de winkel. */
-	kiloPrice(pid: string): number | null {
+	kiloPrice(pid: string, storeId: string | null = null): number | null {
 		const p = this.product(pid);
 		if (!p || p.unit !== 'g') return null;
 		const list = this.prices.filter((x) => x.product_id === pid && !x.is_offer);
-		const pr = list.find((x) => x.store_id === p.store_id) ?? list[0];
+		const at = storeId ?? p.store_id;
+		const pr = (at ? list.find((x) => x.store_id === at) : undefined) ?? list[0];
 		return pr ? (pr.price / p.pack) * 1000 : null;
 	}
-	async saveKiloPrice(p: Product, kilo: number) {
-		const old = this.kiloPrice(p.id);
-		if (old && Math.abs(old - kilo) < 0.005) return;
-		// Niet afronden op centen: bij een licht stuk zou de kiloprijs dan niet meer kloppen.
-		await this.addPrice(p.id, p.store_id, Math.round(kilo * p.pack * 100) / 100000);
+	/** Kiloprijs naar de prijs van één verpakking, zoals we prijzen bewaren. Niet op centen: bij een licht stuk klopt de kiloprijs dan niet meer. */
+	packPrice = (p: Product, kilo: number): number => Math.round(kilo * p.pack * 100) / 100000;
+	async saveKiloPrice(p: Product, kilo: number, storeId: string | null = null) {
+		// Geen winkel aangegeven: de vaste winkel, en anders waar het de vorige keer vandaan kwam.
+		const own = this.prices.filter((x) => x.product_id === p.id && !x.is_offer);
+		const at = storeId ?? p.store_id ?? own.find((x) => x.store_id)?.store_id ?? null;
+		const old = own.find((x) => x.store_id === at);
+		if (old && Math.abs((old.price / p.pack) * 1000 - kilo) < 0.005) return;
+		await this.addPrice(p.id, at, this.packPrice(p, kilo));
 	}
 	/** Gewogen stuk in de voorraad, met de kiloprijs voor de volgende keer. */
-	async addWeighed(p: Product, key: string, grams: number, kilo: number | null) {
+	async addWeighed(p: Product, key: string, grams: number, kilo: number | null, storeId: string | null = null) {
 		await this.add(p.id, grams, this.defaultExpiry(p));
 		if (p.barcode !== key) await this.patchProduct(p.id, { barcode: key });
-		if (kilo) await this.saveKiloPrice(p, kilo);
+		if (kilo) await this.saveKiloPrice(p, kilo, storeId);
+	}
+	/** Ander gewicht als gewone verpakking: de kiloprijs blijft gelijk, dus alle bewaarde prijzen gaan mee. */
+	private async rescale(p: Product, was: number) {
+		for (const x of this.prices.filter((x) => x.product_id === p.id)) {
+			const price = Math.round(((x.price * p.pack) / was) * 100000) / 100000;
+			const { error } = await supabase!.from('product_prices').update({ price }).eq('id', x.id);
+			if (error) throw error;
+			this.prices = this.prices.map((y) => (y.id === x.id ? { ...y, price } : y));
+		}
 	}
 
 	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. */

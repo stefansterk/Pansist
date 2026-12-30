@@ -41,6 +41,7 @@
 		if (pr.store_id && pr.store_id === product.store_id) t.push('vaste winkel');
 		return t.join(', ');
 	}
+	const weighed = $derived(pantry.isWeighed(product));
 	let adding = $state(false);
 	// svelte-ignore state_referenced_locally
 	let store = $state<string | null>(product.store_id);
@@ -57,7 +58,7 @@
 		busy = true;
 		error = '';
 		try {
-			await pantry.addPrice(product.id, store, n, offer, offer ? until : null, organic);
+			await pantry.addPrice(product.id, store, weighed ? pantry.packPrice(product, n) : n, offer, offer ? until : null, organic);
 			const news = offer ? '' : pantry.changeText(product.id, store, organic);
 			if (news) toast.show(`${product.name}: ${news}`, 'ok', 6000);
 			adding = false;
@@ -78,13 +79,13 @@
 			{#each [...list.map((pr, i) => ({ pr, bio: false, cheap: i === 0 && list.length > 1 })), ...bioList.map((pr, i) => ({ pr, bio: true, cheap: i === 0 && bioList.length > 1 }))] as { pr, bio, cheap } (`${pr.id}${bio}`)}
 				<div class="row">
 					<span><span class="nm">{pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{#if bio}<span class="bio">bio</span>{/if}</span>{#if extra(pr, bio, cheap)}<span class="ex">{extra(pr, bio, cheap)}</span>{/if}</span>
-					<span class={['val', pr.seen && 'seen']}>{fmtEuro(pr.price)}</span>
+					<span class={['val', pr.seen && 'seen']}>{pantry.priceSay(product, pr.price)}</span>
 				</div>
 			{/each}
 			{#each later as pr (pr.id)}
 				<div class="row">
 					<span><span class="nm">{pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{#if pr.organic}<span class="bio">bio</span>{/if}</span><span class="ex">{offerTerms(pr, todayISO())}</span></span>
-					<span class="val seen">{fmtEuro(pr.price)}</span>
+					<span class="val seen">{pantry.priceSay(product, pr.price)}</span>
 				</div>
 			{/each}
 		</div>
@@ -96,7 +97,7 @@
 		<form class="stack" onsubmit={save}>
 			<div class="two">
 				<Choice label="Winkel" bind:value={store} options={[{ id: null, name: 'Geen winkel' }, ...pantry.stores.map((s) => ({ ...s, dot: true }))]} />
-				<input class="input" inputmode="decimal" placeholder="€ 0,00" bind:value={price} aria-label="Prijs" />
+				<input class="input" inputmode="decimal" placeholder={weighed ? '€ per kilo' : '€ 0,00'} bind:value={price} aria-label={weighed ? 'Prijs per kilo' : 'Prijs'} />
 			</div>
 			<label class="chk"><input type="checkbox" bind:checked={organic} /> Biologisch</label>
 			<label class="chk"><input type="checkbox" bind:checked={offer} /> Aanbieding</label>
@@ -130,7 +131,7 @@
 	.row + .row { border-top: 1px solid var(--line); }
 	.nm { display: flex; align-items: center; gap: 8px; font-size: 16px; }
 	.ex { display: block; font-size: 14px; color: var(--muted); line-height: 1.45; }
-	.val { font-size: 17px; font-weight: 600; }
+	.val { flex-shrink: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
 	.val.seen { color: var(--muted); }
 	.add { min-height: 52px; border-radius: 16px; color: var(--green-ink); }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

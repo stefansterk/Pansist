@@ -216,7 +216,7 @@
 		const pr = pantry.pick(productId);
 		if (!pr) return '';
 		const st = pantry.store(pr.store_id)?.name;
-		return `${pr.seen ? '± ' : ''}${fmtEuro(pr.price)}${st ? ` bij ${st}` : ''}`;
+		return `${pr.seen ? '± ' : ''}${p ? pantry.priceSay(p, pr.price) : ''}${st ? ` bij ${st}` : ''}`;
 	});
 	const subsText = $derived.by(() => {
 		const g = p ? pantry.groupOf(p) : [];
@@ -366,7 +366,7 @@
 {:else}
 	<div class="head sub-head">
 		<button class={['back', controls.low && view !== 'wijzigen' && 'hide']} onclick={() => go(backOf(view) ?? 'hoofd')} aria-label="Terug"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
-		<div class="who"><h2>{TITLES[view]}</h2><div class="meta">{p.name}{view === 'prijs' ? `, ${fmtPack(p)}` : ''}</div></div>
+		<div class="who"><h2>{TITLES[view]}</h2><div class="meta">{p.name}{view === 'prijs' && !pantry.isWeighed(p) ? `, ${fmtPack(p)}` : ''}</div></div>
 	</div>
 	<div class="body">
 		{#if view === 'datum'}

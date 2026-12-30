@@ -69,7 +69,7 @@
 	const memberSub = (m: Product) => {
 		const no = pantry.whyNot(p, m);
 		const role = m.bio_of && (sorted || m.bio_of === p.id) ? 'bio-variant' : p.bio_of === m.id ? 'gewone variant' : null;
-		return [role, m.brand, stockText(m), no && `telt niet mee: ${no}`].filter(Boolean).join(', ');
+		return [role, m.brand, stockText(m), pantry.unitSay(m, pantry.pick(m.id)?.price), no && `telt niet mee: ${no}`].filter(Boolean).join(', ');
 	};
 </script>
 

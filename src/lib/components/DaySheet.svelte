@@ -111,7 +111,7 @@
 					const p = o.product_id ? pantry.product(o.product_id) : undefined;
 					const need = p && o.qty !== null ? inProductUnit(o.qty * (cookN / (recipe?.servings || 1)), o.unit, p) : null;
 					const more = low === null ? 0 : (costs[i] - low) * cookN;
-					return { o, look: look[i], on: o.id === on.id, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need, s.set) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '' };
+					return { o, look: look[i], on: o.id === on.id, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need, s.set) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '', unit: p ? pantry.unitSay(p, pantry.pick(p.id, undefined, bio)?.price) : '' };
 				})
 			};
 		})
@@ -323,7 +323,7 @@
 
 <!-- Dieet, in huis of niet, en het prijsverschil. -->
 {#snippet facts(x: (typeof slotRows)[number]['options'][number])}
-	{const text = $derived([x.stock, x.more].filter(Boolean).join(' · '))}
+	{const text = $derived([x.stock, x.more, x.unit].filter(Boolean).join(' · '))}
 	{#if x.diet}<DishFacts minutes={null} diets={[x.diet]} />{/if}{text ? `${x.diet ? ' ' : ''}${text}` : ''}
 {/snippet}
 {#snippet more()}

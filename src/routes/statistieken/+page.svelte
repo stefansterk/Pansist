@@ -6,7 +6,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { supabase } from '#lib/supabase.js';
-	import { addDaysISO, dayOf, fmtEuro, todayISO } from '#lib/format.js';
+	import { addDaysISO, dayOf, fmtEuro, todayISO, fmtQty } from '#lib/format.js';
 
 	import { bestOffer, packsFor } from '#lib/offers.js';
 	import { isCourse, type MealPlan } from '#lib/types.js';
@@ -134,6 +134,19 @@
 			{#if together}<div class="row"><span>Samen gekookt</span><strong>{together}×</strong></div>{/if}
 			<div class="row"><span>Producten weggegooid</span><strong>{tossed}×</strong></div>
 			<div class="row"><span>Restjes weggegooid</span><strong>{tossedLeft}×</strong></div>
+		</section>
+	{/if}
+
+	{#if pantry.wasted.length}
+		<section class="card stack">
+			<h2>Vaak weggegooid</h2>
+			{#each pantry.wasted.slice(0, 5) as x (x.p.id)}
+				<div class="tossed">
+					<div class="row"><span>{x.p.name}</span><strong>{x.h.times}×{x.cost ? `, ± ${fmtEuro(x.cost)}` : ''}</strong></div>
+					<p class="sub" style="margin: 0">Samen {fmtQty(x.p.unit, x.h.qty)}. {kitchen.wasteTip(x.p)}</p>
+				</div>
+			{/each}
+			<p class="sub" style="margin: 0">Over de afgelopen 3 maanden.</p>
 		</section>
 	{/if}
 

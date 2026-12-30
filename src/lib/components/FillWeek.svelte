@@ -12,7 +12,7 @@
 	// svelte-ignore state_referenced_locally
 	let restKeep = $state(rest.map(() => true));
 	// svelte-ignore state_referenced_locally
-	let proposals = $state(kitchen.fillWeek(dates.filter((d) => !rest.some((x) => x.date === d))).map((p) => ({ ...p, keep: true })));
+	let proposals = $state(kitchen.fillWeek(dates.filter((d) => !rest.some((x) => x.date === d))).map((p) => ({ ...p, keep: !kitchen.usuallyAway(p.date) })));
 	/** Hoe lang het geleden is, ook als het gerecht hierboven al eens voorgesteld wordt. */
 	const gap = (i: number) => kitchen.gapFor(proposals[i].recipe_id, proposals[i].date, proposals.filter((_, j) => j !== i).map((p) => ({ date: p.date, recipe_id: p.recipe_id, choices: p.choices })));
 	const repeats = $derived(proposals.some((_, i) => kitchen.tooSoon(gap(i))));
@@ -22,6 +22,8 @@
 	let busy = $state(false);
 	let error = $state('');
 
+	/** Vaak niet thuis op deze dag: dan staat hij uit, en zeggen we waarom. */
+	const awayText = (d: string) => { const a = kitchen.usuallyAway(d); return a ? `Meestal niet thuis: ${a.away} van de ${a.of} keer` : ''; };
 	const label = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'short' });
 
 	function swap(i: number) {
@@ -81,6 +83,7 @@
 					<label class="keep"><input type="checkbox" bind:checked={p.keep} aria-label={`${label(p.date)} meenemen`} /></label>
 					<div class="txt">
 						<span class="day">{cap(label(p.date))}</span>
+						{#if awayText(p.date)}<span class="away">{awayText(p.date)}</span>{/if}
 						<span class="name">{kitchen.recipe(p.recipe_id)?.name}{kitchen.variantOf(p.recipe_id, p.choices) ? ` · ${kitchen.variantOf(p.recipe_id, p.choices)}` : ''}</span>
 						<span class="why">{@render facts(p, i)}</span>
 					</div>
@@ -106,5 +109,6 @@
 	.txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 	.day { font-size: 12px; color: var(--muted); }
 	.name { font-weight: 600; }
+	.away { font-size: 13px; font-weight: 600; color: var(--ink); }
 	.why { font-size: 13px; color: var(--muted); }
 </style>

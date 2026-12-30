@@ -87,7 +87,8 @@
 	const weekBio = $derived(kitchen.live.filter((p) => dates.includes(p.date)).reduce((s, p) => { const b = bioCalc(p); return s + (b?.on ? b.diff : 0); }, 0));
 	const cooksDone = $derived(plansInView.filter((p) => p.kind === 'recept' && p.cooks.length).length);
 	const cooksAll = $derived(plansInView.filter((p) => p.kind === 'recept').length);
-	const emptyDays = $derived(dates.filter((d) => d >= todayISO() && !kitchen.plan(d)).length);
+	/** Dagen waarop jullie meestal niet thuis eten, blijven gewoon open. */
+	const emptyDays = $derived(dates.filter((d) => d >= todayISO() && !kitchen.plan(d) && !kitchen.usuallyAway(d)).length);
 	const expired = $derived(ready ? pantry.products.filter((p) => { const e = pantry.nextExpiry(p.id); return e && daysUntil(e) < 0 && pantry.stockOf(p.id) > 0; }) : []);
 	const soon = $derived(ready ? kitchen.useFirst().filter((u) => daysUntil(u.expires) >= 0) : []);
 	// Weeknummer (ISO)

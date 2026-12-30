@@ -9,6 +9,8 @@ import type { Batch, Price, Product, Store, Used } from './types';
 import { CATEGORIES, isFood } from './types';
 import { addDaysISO, dayOf, dayText, daysUntil, fmtEuro, todayISO } from './format';
 import { groupBy } from './group';
+import { habitOf, WASTE_DAYS, type Habit, type Tossed } from './waste';
+import { unitPrice } from './unitPrice';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
@@ -76,6 +78,7 @@ class Pantry {
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
 		this.loadShared().catch(() => {});
+		this.loadWaste().catch(() => {});
 		if (!force) this.fillNutriScores().then(() => this.fillFacts()).catch(() => {});
 	}
 
@@ -160,6 +163,7 @@ class Pantry {
 		this.prices = [];
 		this.shared = [];
 		this.sharing = null;
+		this.waste = [];
 	}
 
 	// ---------- prijzen delen ----------
@@ -618,6 +622,11 @@ class Pantry {
 	}
 	/** Wordt per stuk gewogen, zoals kaas: elk stuk heeft een eigen gewicht en bedrag, de kiloprijs is wat telt. */
 	isWeighed = isWeighed;
+	/** "€ 14,00 per liter", om soorten van verschillende grootte te vergelijken. Leeg als het niets toevoegt. */
+	unitSay(p: Product, price: number | null | undefined): string {
+		const u = price == null ? null : unitPrice(p, price);
+		return u ? `${fmtEuro(u.value)} per ${u.per}` : '';
+	}
 	/** Een prijs in tekst: van gewogen producten per kilo, anders per verpakking. */
 	priceSay(p: Product, price: number): string {
 		return this.isWeighed(p) ? `${fmtEuro((price / p.pack) * 1000)} per kilo` : fmtEuro(price);
@@ -810,6 +819,36 @@ class Pantry {
 	private async logWaste(p: Product, qty: number) {
 		const { error } = await supabase!.from('waste_log').insert({ household_id: this.hh(), product_id: p.id, name: p.name, qty, unit: p.unit });
 		if (error) throw error;
+		this.waste = [...this.waste, { product_id: p.id, qty, unit: p.unit }];
+	}
+	/** Wat er de afgelopen maanden is weggegooid. Los van de rest: lukt dit niet, dan zegt de app er niets over. */
+	private waste = $state.raw<Tossed[]>([]);
+	private async loadWaste() {
+		const hh = this.household;
+		if (!supabase || !hh) return;
+		const { data, error } = await supabase.from('waste_log').select('product_id, qty, unit').gte('created_at', new Date(Date.now() - WASTE_DAYS * 86400000).toISOString());
+		if (this.household === hh && !error) this.waste = (data ?? []) as Tossed[];
+	}
+	private habits = $derived(new Map(this.products.flatMap((p) => { const h = habitOf(this.waste, p); return h ? [[p.id, h] as const] : []; })));
+	/** Gooien jullie dit vaak (deels) weg? */
+	wasteOf(pid: string): Habit | null {
+		return this.habits.get(pid) ?? null;
+	}
+	/** Producten die vaak weggaan, het meeste geld voorop. */
+	get wasted(): { p: Product; h: Habit; cost: number | null }[] {
+		return this.products
+			.flatMap((p) => { const h = this.wasteOf(p.id); return h ? [{ p, h, cost: this.wasteCost(p, h) }] : []; })
+			.sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.h.times - a.h.times);
+	}
+	wasteCost(p: Product, h: Habit): number | null {
+		const pr = this.pick(p.id);
+		return pr ? (h.qty / p.pack) * pr.price : null;
+	}
+	/** Hetzelfde in een kleinere verpakking, uit de groep van dit product. Alleen als die ook echt minder kost: anders bespaar je niets. */
+	smaller(p: Product): Product | null {
+		const size = (x: Product) => convert(x.pack, x, p);
+		const now = this.pick(p.id)?.price;
+		return this.subsFor(p).filter((x) => { const n = size(x); return n !== null && n <= p.pack * 0.7 && (now === undefined || (this.pick(x.id)?.price ?? 0) < now); }).sort((a, b) => size(b)! - size(a)!)[0] ?? null;
 	}
 
 	/**
@@ -868,7 +907,7 @@ class Pantry {
 		const expired = this.batchesOf(pid).filter((b) => b.expires_on && daysUntil(b.expires_on) < 0);
 		const qty = expired.reduce((s, b) => s + b.qty, 0);
 		for (const b of expired) await this.removeBatch(b.id);
-		if (p && qty > 0) await supabase!.from('waste_log').insert({ household_id, product_id: p.id, name: p.name, qty, unit: p.unit });
+		if (p && qty > 0) await this.logWaste(p, qty);
 	}
 
 	/** Nog goed: houdbaarheid van partijen die over (of bijna over) datum zijn een paar dagen opschuiven. */

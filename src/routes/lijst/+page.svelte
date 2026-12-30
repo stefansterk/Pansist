@@ -434,9 +434,11 @@
 		add('late', dearer(l) && 'duurder');
 		add('via', store === 'alle' && deliveryOf(l) && !tooLate(l) && `via ${storeName(l)}`);
 		add('cheaper', cheap && `${cheap.store} −${fmtEuro(cheap.save)}`);
+		add('late', l.product_id && pantry.wasteOf(l.product_id) && 'vaak weggegooid');
 		return out;
 	}
 	const restOf = (l: Line) => [store === 'alle' && !(deliveryOf(l) && !tooLate(l)) ? storeName(l) : '', ...l.reasons, overText(l)].filter(Boolean).join(' · ');
+	const wasteText = (l: Line) => { const p = l.product_id ? pantry.product(l.product_id) : undefined; const h = p && pantry.wasteOf(p.id); return h ? `${h.times}× weggegooid in 3 maanden, samen ${fmtQty(p.unit, h.qty)}. ${kitchen.wasteTip(p)}` : ''; };
 	function detailsOf(l: Line): string[] {
 		const offer = offerOf(l);
 		const more = moreOf(l);
@@ -452,7 +454,8 @@
 			offer ? `Aanbieding: ${offerTerms(offer, todayISO()).replace(/^aanbieding, /, '')}` : '',
 			more ? `${fmtEuro(more.price)} per stuk: ${offerTerms(more, todayISO())}` : '',
 			dearer(l) ? `Duurder, was ${fmtEuro(dearer(l)!.from)}` : '',
-			cheap ? `${fmtEuro(cheap.save)} goedkoper bij ${cheap.store}${cheap.seen ? ', volgens anderen' : ''}` : ''
+			cheap ? `${fmtEuro(cheap.save)} goedkoper bij ${cheap.store}${cheap.seen ? ', volgens anderen' : ''}` : '',
+			wasteText(l)
 		].filter(Boolean);
 	}
 	let otherOpen = $state(false);

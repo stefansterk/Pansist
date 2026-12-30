@@ -21,6 +21,7 @@
 	import ScanPrice from './ScanPrice.svelte';
 	import { onlyElsewhere } from '#lib/listPlan.js';
 	import { toast } from '#lib/toast.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { piecesText } from '#lib/weighed.js';
 	import type { Scanned } from '#lib/haul.js';
 
@@ -273,6 +274,8 @@
 		return n === 0 ? 'vandaag de laatste dag' : `nog ${n} ${n === 1 ? 'dag' : 'dagen'}`;
 	};
 	const tone = (iso: string | null) => (!iso ? '' : daysUntil(iso) < 0 ? 'over' : daysUntil(iso) <= 2 ? 'soon' : '');
+	const tossed = $derived(p ? pantry.wasteOf(p.id) : null);
+	const tossedCost = $derived(p && tossed ? pantry.wasteCost(p, tossed) : null);
 	const expiredText = $derived.by(() => {
 		if (!p || !expired.length) return '';
 		if (weighed) return `${expired.length > 1 ? piecesText(expired.length) : 'Eén stuk'} over datum`;
@@ -330,6 +333,8 @@
 				</div>
 			</div>
 		{/if}
+
+		{#if tossed && !expired.length}<p class="tossed"><strong>{tossed.times}× deels of helemaal weggegooid</strong> in 3 maanden, samen {fmtQty(p.unit, tossed.qty)}{tossedCost ? ` (± ${fmtEuro(tossedCost)})` : ''}. {kitchen.wasteTip(p)}</p>{/if}
 
 		{#if offerStore}
 			<div class="offer">
@@ -557,6 +562,7 @@
 	.gauge { width: 48px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 	.gauge i { display: block; height: 100%; background: var(--green); }
 	.exact { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; font-size: 15px; color: var(--muted); }
+	.tossed { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; font-size: 15px; line-height: 1.45; }
 	.piece { justify-content: flex-start; min-height: 46px; }
 	.piece > :first-child { flex: 1; text-align: left; }
 	.piece button { min-height: 44px; padding: 0 14px; border: 1px solid var(--green); border-radius: 10px; background: var(--green-soft); color: var(--green-ink); font: inherit; font-weight: 600; cursor: pointer; }

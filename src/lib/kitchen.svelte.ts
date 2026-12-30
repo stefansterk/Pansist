@@ -10,6 +10,7 @@ import { sharedWords } from './sets';
 import { todayISO } from './format';
 import { onDeleted, without } from './live';
 import { groupBy } from './group';
+import { awayDays, awayOn, RHYTHM_DAYS, type Away, type PastDinner } from './awayDays';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating, type Product } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
@@ -121,6 +122,7 @@ class Kitchen {
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
+		this.loadPast().catch(() => {});
 	}
 
 	/** Instellingen die ook de voorraad en de lijst gebruiken, altijd samen bijwerken. */
@@ -196,6 +198,7 @@ class Kitchen {
 		this.leftovers = [];
 		this.allRecipes = [];
 		this.ingredients = [];
+		this.past = [];
 		this.plans = [];
 		this.people = [];
 		this.ratings = [];
@@ -777,6 +780,9 @@ class Kitchen {
 			.map((p) => p && [p, ...pantry.subsFor(p)].find((x) => expiring.includes(x.id))?.name)
 			.filter(Boolean);
 		if (uses.length) { s += 6 * uses.length; reasons.unshift(`gebruikt ${uses.join(', ')}`); }
+		// In huis, en jullie gooien het vaak weg: fijn als dit gerecht het opmaakt
+		const often = uses.length ? undefined : needs.map((n) => pantry.product(n.product_id)).find((p) => p && pantry.stockOf(p.id) > 0 && pantry.wasteOf(p.id));
+		if (often) { s += 3; reasons.push(`maakt ${often.name.toLowerCase()} op`); }
 		// Een open pak van iets vers: fijn als dat meteen opgaat
 		const rest = uses.length ? undefined : needs.map((n) => pantry.product(n.product_id)).find((p) => p && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 && pantry.openOf(p) && rests.get(p.id)?.rest !== 0);
 		if (rest) { s += 3; reasons.push(`past bij je open pak ${rest.name.toLowerCase()}`); }
@@ -841,11 +847,42 @@ class Kitchen {
 		return rank(list, this.prefs.no_repeat_days, { min, all }).slice(0, limit);
 	}
 
+	// ---------- weekritme ----------
+
+	/** Avondeten van de afgelopen weken, voor het weekritme. Los van de rest: lukt dit niet, dan is er gewoon geen ritme. */
+	private past = $state.raw<PastDinner[]>([]);
+	private async loadPast() {
+		const hh = this.household;
+		if (!supabase || !hh) return;
+		const { data, error } = await supabase.from('meal_plans').select('date, kind, skipped').eq('meal', 'diner').gte('date', addDaysISO(todayISO(), -RHYTHM_DAYS)).lt('date', todayISO());
+		if (this.household === hh && !error) this.past = (data ?? []) as PastDinner[];
+	}
+	private ritme = $derived(awayDays(this.past));
+	/** Eten jullie op deze weekdag meestal niet thuis? Dan hoeveel van de keren. */
+	usuallyAway(date: string): Away | null {
+		return awayOn(this.ritme, date);
+	}
+
+	// ---------- weggooien ----------
+
+	/** Wat helpt tegen het weggooien van dit product: een kleiner pak, minder in huis, of een gerecht dat het opmaakt. */
+	wasteTip(p: Product): string {
+		const less = pantry.smaller(p);
+		if (less) return `Er is ook een kleinere: ${less.name}, ${fmtQty(less.unit, less.pack)}.`;
+		if (p.min_qty >= p.pack * 2 - 1e-9) return 'Zet "Altijd in huis" lager, dan koop je er minder tegelijk.';
+		const dish = this.recipes
+			.filter((r) => { const c = this.conflicts(r.id); return !c.allergy.length && !c.avoid.length; })
+			.map((r) => ({ r, qty: this.needs(r.id, this.usualPortions).needs.find((n) => n.product_id === p.id)?.qty ?? 0 }))
+			.sort((a, b) => b.qty - a.qty)[0];
+		if (dish && dish.qty >= p.pack * 0.2) return `Plan in dezelfde week ${dish.r.name}: dat gebruikt ${fmtQty(p.unit, dish.qty)}.`;
+		return p.pack > 1 ? 'Koop een kleinere verpakking, als die er is.' : 'Koop er minder tegelijk.';
+	}
+
 	/** Restjes uit de koelkast op lege dagen, voordat ze over datum gaan. */
 	fillLeftovers(dates: string[]): { date: string; l: Leftover }[] {
 		const out: { date: string; l: Leftover }[] = [];
 		for (const l of this.freeLeftovers().filter((x) => x.location === 'koelkast').sort((a, b) => a.until.localeCompare(b.until))) {
-			const d = dates.find((x) => x >= todayISO() && x <= l.until && !this.plan(x) && !out.some((o) => o.date === x));
+			const d = dates.find((x) => x >= todayISO() && x <= l.until && !this.usuallyAway(x) && !this.plan(x) && !out.some((o) => o.date === x));
 			if (d) out.push({ date: d, l });
 		}
 		return out;
@@ -854,7 +891,8 @@ class Kitchen {
 	fillWeek(dates: string[]) {
 		const extra: Planned[] = [];
 		const out: { date: string; recipe_id: string; reasons: string[]; choices: Choices }[] = [];
-		for (const d of dates) {
+		// Dagen waarop jullie meestal niet thuis eten komen achteraan: de beste voorstellen zijn voor de andere.
+		for (const d of [...dates].sort((a, b) => Number(!!this.usuallyAway(a)) - Number(!!this.usuallyAway(b)))) {
 			if (this.plan(d) || d < todayISO()) continue;
 			// Minstens drie dagen ertussen, ook als er weinig gerechten zijn.
 			const best = this.suggestions(d, extra, { limit: 1, min: 3 })[0];
@@ -862,7 +900,7 @@ class Kitchen {
 			extra.push({ date: d, recipe_id: best.r.id, choices: best.choices });
 			out.push({ date: d, recipe_id: best.r.id, reasons: best.reasons, choices: best.choices });
 		}
-		return out;
+		return out.sort((a, b) => a.date.localeCompare(b.date));
 	}
 
 	/** Wie heeft de afgelopen 30 dagen het minst gekookt? */

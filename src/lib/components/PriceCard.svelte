@@ -73,19 +73,22 @@
 	}
 </script>
 
+<!-- Per kilo of liter; bij gewogen producten staat dat er al, en bij een pak van precies 1 kilo is het hetzelfde. -->
+{#snippet each(pr: Price)}{#if !weighed && product.pack !== 1000 && pantry.unitSay(product, pr.price)}<span class="ex unit">{pantry.unitSay(product, pr.price)}</span>{/if}{/snippet}
+
 <section class="stack prices">
 	{#if list.length || bioList.length || later.length}
 		<div class="rows">
 			{#each [...list.map((pr, i) => ({ pr, bio: false, cheap: i === 0 && list.length > 1 })), ...bioList.map((pr, i) => ({ pr, bio: true, cheap: i === 0 && bioList.length > 1 }))] as { pr, bio, cheap } (`${pr.id}${bio}`)}
 				<div class="row">
 					<span><span class="nm">{pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{#if bio}<span class="bio">bio</span>{/if}</span>{#if extra(pr, bio, cheap)}<span class="ex">{extra(pr, bio, cheap)}</span>{/if}</span>
-					<span class={['val', pr.seen && 'seen']}>{pantry.priceSay(product, pr.price)}</span>
+					<span class={['val', pr.seen && 'seen']}>{pantry.priceSay(product, pr.price)}{@render each(pr)}</span>
 				</div>
 			{/each}
 			{#each later as pr (pr.id)}
 				<div class="row">
 					<span><span class="nm">{pantry.store(pr.store_id)?.name ?? 'Onbekende winkel'}{#if pr.organic}<span class="bio">bio</span>{/if}</span><span class="ex">{offerTerms(pr, todayISO())}</span></span>
-					<span class="val seen">{pantry.priceSay(product, pr.price)}</span>
+					<span class="val seen">{pantry.priceSay(product, pr.price)}{@render each(pr)}</span>
 				</div>
 			{/each}
 		</div>
@@ -131,6 +134,8 @@
 	.row + .row { border-top: 1px solid var(--line); }
 	.nm { display: flex; align-items: center; gap: 8px; font-size: 16px; }
 	.ex { display: block; font-size: 14px; color: var(--muted); line-height: 1.45; }
+	.val { text-align: right; }
+	.unit { display: block; font-weight: 400; }
 	.val { flex-shrink: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
 	.val.seen { color: var(--muted); }
 	.add { min-height: 52px; border-radius: 16px; color: var(--green-ink); }

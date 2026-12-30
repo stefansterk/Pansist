@@ -17,7 +17,7 @@
 	<span>{product.name}{product.brand ? ` · ${product.brand}` : ''}</span>
 	<span class="how">{s.packs > 1 ? `${s.packs} × ` : ''}{fmtQty(product.unit, product.pack)}{#if s.price && at}{elsewhere ? ` · prijs van ${at}` : ` · ${at}`}{/if}{#if s.price?.is_offer}{' · '}<span class="deal">aanbieding</span>{/if}</span>
 </span>
-{#if s.price}<span class="cost">{elsewhere || s.price.seen ? '± ' : ''}{fmtEuro(s.price.price * s.packs)}</span>{:else}<span class="none">geen prijs</span>{/if}
+{#if s.price}<span class="cost">{elsewhere || s.price.seen ? '± ' : ''}{fmtEuro(s.price.price * s.packs)}{#if pantry.unitSay(product, s.price.price)}<span class="unit">{pantry.unitSay(product, s.price.price)}</span>{/if}</span>{:else}<span class="none">geen prijs</span>{/if}
 
 <style>
 	.what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 8px 0; text-align: left; overflow-wrap: anywhere; font-weight: inherit; }
@@ -25,5 +25,7 @@
 	.deal { font-weight: 700; color: #b06a00; }
 	@media (prefers-color-scheme: dark) { .deal { color: var(--yellow); } }
 	.cost { flex-shrink: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+	.cost { text-align: right; }
+	.unit { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
 	.none { flex-shrink: 0; font-size: 13px; font-weight: 400; color: var(--muted); }
 </style>

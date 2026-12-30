@@ -102,7 +102,6 @@
 			const same = sharedName(s.options);
 			return {
 				id: s.id,
-				name: same || 'Variant',
 				ask: same ? `Welke ${same.charAt(0).toLowerCase()}${same.slice(1)}?` : 'Welke variant?',
 				options: s.options.map((o, i) => {
 					const p = o.product_id ? pantry.product(o.product_id) : undefined;
@@ -300,10 +299,10 @@
 	}
 </script>
 
-<!-- Dieet, in huis of niet, en het prijsverschil. after: er staat al iets voor. -->
-{#snippet facts(x: (typeof slotRows)[number]['options'][number], after: boolean)}
+<!-- Dieet, in huis of niet, en het prijsverschil. -->
+{#snippet facts(x: (typeof slotRows)[number]['options'][number])}
 	{const text = $derived([x.stock, x.more].filter(Boolean).join(' · '))}
-	{#if x.diet}{after ? ' · ' : ''}<DishFacts minutes={null} diets={[x.diet]} />{/if}{text ? `${x.diet ? ' ' : after ? ' · ' : ''}${text}` : ''}
+	{#if x.diet}<DishFacts minutes={null} diets={[x.diet]} />{/if}{text ? `${x.diet ? ' ' : ''}${text}` : ''}
 {/snippet}
 {#snippet more()}
 	<span>Extra porties<br /><span class="sub" style="margin: 0">voor restjes</span></span>
@@ -426,7 +425,8 @@
 				</ul>
 				<button class="btn" onclick={() => (making = true)}>+ Nieuw recept voor {MEAL_NAMES[meal].toLowerCase()}</button>
 			{:else}
-				<div class="chosen card">
+				<div class="card dish">
+				<div class="chosen">
 					<div>
 						<div class="name">{recipe.name}</div>
 						<div class="sub" style="margin: 0"><DishFacts minutes={recipe.prep_minutes} diets={[kitchen.dietOf(recipe, choices)].filter((d) => d !== null)} /></div>
@@ -435,13 +435,14 @@
 				</div>
 				{#if slotRows.length}
 					<!-- Per keuze één regel met wat er gekozen is. Tikken klapt de andere mogelijkheden open. -->
-					<div class="card slots">
+					<div class="slots">
 						{#each slotRows as s (s.id)}
 							{const now = $derived(s.options.find((x) => x.on))}
 							{const isOpen = $derived(openSlot === s.id)}
 							<div class="slot">
 								<button class="slotrow" data-slot={s.id} aria-expanded={isOpen} aria-label={`${s.ask} ${now ? `Nu ${now.o.label}.` : ''}`} onclick={() => (openSlot = isOpen ? '' : s.id)}>
-									<span class="opt">{now?.hits.allergy.length ? '⚠ ' : ''}{now?.o.label ?? s.ask}<span class="facts">{#if now}{const own = $derived(s.name.toLowerCase() === now.o.label.toLowerCase())}{own ? '' : s.name}{@render facts(now, !own)}{/if}</span></span>
+									<span class="now">{now?.hits.allergy.length ? '⚠ ' : ''}{now?.o.label ?? s.ask}</span>
+									{#if now}<span class="brief">{#if now.diet}<DishFacts minutes={null} diets={[now.diet]} />{/if}{[now.stock === 'nog halen' ? 'halen' : '', now.more].filter(Boolean).join(' · ')}</span>{/if}
 									<svg class={{ up: isOpen }} aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
 								</button>
 								{#if isOpen}
@@ -449,7 +450,7 @@
 										{#each s.options as x (x.o.id)}
 											<button role="radio" aria-checked={x.on} class={{ on: x.on }} onclick={() => pickOption(s.id, x.o.label)}>
 												<span class="ring" aria-hidden="true"></span>
-												<span class="opt">{x.hits.allergy.length ? '⚠ ' : ''}{x.o.label}{#if x.diet || x.stock || x.more}<span class="facts">{@render facts(x, false)}</span>{/if}</span>
+												<span class="opt">{x.hits.allergy.length ? '⚠ ' : ''}{x.o.label}{#if x.diet || x.stock || x.more}<span class="facts">{@render facts(x)}</span>{/if}</span>
 											</button>
 										{/each}
 									</div>
@@ -458,6 +459,7 @@
 						{/each}
 					</div>
 				{/if}
+				</div>
 				{#if slotAllergy.length}<div class="note warnnote" role="alert">Let op: allergie voor {slotAllergy.join(', ')}</div>{/if}
 				{#if bioExtra !== null && Math.abs(bioExtra) >= 0.01}
 					<label class="biorow"><span><strong>Biologisch</strong><br /><span class="sub" style="margin: 0">{bioOn ? `zonder bio ${bioExtra > 0 ? 'scheelt het' : 'is het duurder:'} ${fmtEuro(Math.abs(bioExtra) * cookN)}` : `${bioExtra > 0 ? 'kost' : 'scheelt'} ${fmtEuro(Math.abs(bioExtra) * cookN)}${bioExtra > 0 ? ' meer' : ''}`}</span></span><input type="checkbox" checked={bioOn} onchange={(e) => (bio = e.currentTarget.checked)} /></label>
@@ -611,9 +613,11 @@
 	@media (prefers-color-scheme: dark) { .warnnote { background: #3d3214; color: var(--yellow); } }
 	fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 	legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 8px; }
-	.slots { padding: 0 14px; }
-	.slot + .slot { border-top: 1px solid var(--line); }
-	.slotrow { width: 100%; min-height: 58px; padding: 8px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: none; background: none; color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+	.slots { margin: 10px 0 -8px; }
+	.slot { border-top: 1px solid var(--line); }
+	.slotrow { width: 100%; min-height: 44px; padding: 0; display: flex; align-items: center; gap: 8px; border: none; background: none; color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+	.now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.brief { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 400; color: var(--muted); }
 	.slotrow svg { flex-shrink: 0; color: var(--muted); transition: transform 0.15s; }
 	.slotrow svg.up { transform: rotate(180deg); }
 	@media (prefers-reduced-motion: reduce) { .slotrow svg { transition: none; } }

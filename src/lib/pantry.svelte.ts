@@ -16,6 +16,7 @@ import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
 import { isWeighed } from './weighed';
+import { isTerra } from './terra';
 import { asPrice, plausible, type SharedPrice } from './sharedPrices';
 import { changeOf, type PriceChange } from './priceChange';
 
@@ -962,5 +963,4 @@ export const pantry = new Pantry();
 export const kitchenPrefs: { bio_mode: 'niet' | 'vers' | 'altijd'; allergies: string[]; /** Sporen tellen mee als allergie. */ traces: boolean } = $state({ bio_mode: 'niet', allergies: [], traces: false });
 
 export const isAH = (s: Pick<Store, 'name'>) => /^(ah|albert heijn)$/i.test(s.name.trim());
-/** AH Terra, het plantaardige merk van Albert Heijn. */
-export const isTerra = (p: Pick<Product, 'name' | 'brand'>) => /^(ah )?terra$/i.test(p.brand?.trim() ?? '') || /^(ah )?terra\b/i.test(p.name.trim());
+export { isTerra } from './terra';

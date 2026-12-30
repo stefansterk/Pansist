@@ -18,6 +18,7 @@
 	import { tabsFor } from '#lib/tabs.js';
 	import { watchSwipe } from '#lib/swipe.svelte.js';
 	import { forget, outdated, pane, prepare, watchTouch } from '#lib/peek.js';
+	import { forgetPlaces, places } from '#lib/places.js';
 	import { newVersion, watchVersion } from '#lib/fresh.js';
 	import { clock } from '#lib/clock.svelte.js';
 	import { controls } from '#lib/controls.svelte.js';
@@ -32,6 +33,12 @@
 
 	// Een nieuwe versie staat klaar: de volgende pagina opent daar meteen in.
 	beforeNavigate(({ to, willUnload, cancel }) => {
+		if (tabAt >= 0 && !willUnload) {
+			// Onthouden waar je was. Zocht je iets, dan hoort de plek bij die zoekopdracht en telt hij niet.
+			const searching = [...document.querySelectorAll<HTMLInputElement>('input[type=search]')].some((i) => !i.closest('.naast') && i.value);
+			places.scroll[tabs[tabAt].href] = searching ? 0 : window.scrollY;
+			outdated(tabs[tabAt].href);
+		}
 		if (!newVersion() || willUnload || !to?.url) return;
 		cancel();
 		location.href = to.url.href;
@@ -64,6 +71,7 @@
 		auth.onSwitch = () => {
 			resetStores();
 			forget();
+			forgetPlaces();
 		};
 		auth.init();
 		// Bij wegklikken de laatste stand bewaren, voor gebruik zonder internet.
@@ -92,10 +100,19 @@
 		const stopSwipe = watchSwipe(
 			() => {
 				if (tabAt < 0 || !auth.member) return null;
-				const side = (t: (typeof tabs)[number] | undefined) => (t ? { href: t.href, pane: () => pane(t.href, t.label) } : null);
-				return { prev: side(tabs[tabAt - 1]), next: side(tabs[tabAt + 1]) };
+				return { at: tabAt, sides: tabs.map((t) => ({ href: t.href, pane: () => pane(t.href, t.head) })) };
 			},
-			(href) => goto(resolve(href as '/week'))
+			async (href) => {
+				const to = resolve(href as '/week');
+				if (newVersion()) {
+					// Herlaadt de app; tot die er is, blijft de laag staan.
+					location.href = to;
+					return new Promise(() => {});
+				}
+				const y = places.scroll[href as '/week'] ?? 0;
+				await goto(to);
+				if (y) window.scrollTo(0, y);
+			}
 		);
 		const stopTouch = watchTouch();
 		// iPhones negeren het verbod op zoomen soms; dit houdt knijpen ook daar tegen.

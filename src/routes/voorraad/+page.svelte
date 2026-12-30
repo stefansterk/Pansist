@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Scanned } from '#lib/haul.js';
 	import { resolve } from '$app/paths';
+	import { places } from '#lib/places.js';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import Dock from '#lib/components/Dock.svelte';
 	import SearchDock from '#lib/components/SearchDock.svelte';
@@ -50,7 +51,8 @@
 	let q = $state('');
 	type Filter = 'alles' | 'standaard' | 'bijna' | 'datum' | 'inhuis';
 	const FILTERS: { id: Filter; name: string }[] = [{ id: 'alles', name: 'Alles' }, { id: 'standaard', name: 'Standaard in huis' }, { id: 'inhuis', name: 'In huis' }, { id: 'bijna', name: 'Bijna op' }, { id: 'datum', name: 'Datum' }];
-	let filter = $state<Filter>('alles');
+	let filter = $state<Filter>(places.stock as Filter);
+	$effect(() => { places.stock = filter; });
 	let filterOpen = $state(false);
 	let listTop: HTMLElement | undefined = $state();
 	const filterN = (id: Filter) => { const n = id === 'standaard' ? counts.standaard : id === 'bijna' ? counts.bijna : id === 'datum' ? counts.datum : 0; return n ? ` (${n})` : ''; };

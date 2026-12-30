@@ -19,6 +19,7 @@
 	import type { Category, Product } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { resolve } from '$app/paths';
+	import { places } from '#lib/places.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
@@ -45,7 +46,8 @@
 	});
 
 	// Via een melding kom je direct bij de juiste winkel uit.
-	let store = $state<string>(page.url.searchParams.get('winkel') ?? 'alle');
+	let store = $state<string>(page.url.searchParams.get('winkel') ?? (places.store === 'geen' || pantry.store(places.store) ? places.store : 'alle'));
+	$effect(() => { places.store = store; });
 	afterNavigate(() => {
 		const w = page.url.searchParams.get('winkel');
 		if (w) store = w;

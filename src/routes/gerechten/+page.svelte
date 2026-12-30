@@ -6,6 +6,7 @@
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { places } from '#lib/places.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
@@ -35,9 +36,10 @@
 	});
 
 	let q = $state('');
-	let diet = $state<Diet | 'alle'>('alle');
-	let type = $state<MealType | 'alle'>('alle');
-	let group = $state<DishGroup | null>(null);
+	let diet = $state<Diet | 'alle'>(places.diet as Diet | 'alle');
+	let type = $state<MealType | 'alle'>(places.type as MealType | 'alle');
+	let group = $state<DishGroup | null>(places.group as DishGroup | null);
+	$effect(() => { Object.assign(places, { diet, type, group }); });
 	const nOf = (t: MealType) => kitchen.recipes.filter((r) => (r.meal_type ?? 'diner') === t).length;
 	const inType = $derived(kitchen.recipes.filter((r) => type === 'alle' || (r.meal_type ?? 'diner') === type));
 	/** Alleen groepen waar ook iets in zit. */

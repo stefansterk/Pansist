@@ -41,12 +41,14 @@
 /* Wel schuiven, niet in- of uitzoomen. */
 :where(*) { touch-action: pan-x pan-y; }
 html { overscroll-behavior-x: none; }
-html.veegt { overflow-x: clip; }
-/* De pagina ernaast tijdens een veeg: een laag over het scherm, onder de tabbalk. */
-.naast { position: fixed; inset: 0; z-index: 9; overflow: hidden; background: var(--bg); box-shadow: 0 0 24px rgb(0 0 0 / 0.14); will-change: transform; transform: translate3d(100vw, 0, 0); }
+html { overflow-x: clip; }
+/* Een hoofdpagina als laag, voor vegen en tikken op de tabbalk. In rust hangt hij klaar naast het scherm. */
+.naast { position: fixed; inset: 0; z-index: 9; overflow: hidden; contain: strict; background: var(--bg); will-change: transform; transform: translate3d(110vw, 0, 0); }
+.naast.mee { box-shadow: 0 0 28px rgb(0 0 0 / 0.22); }
 .naast .leeg { opacity: 0.6; }
-html.veegt main > * { will-change: transform; }
-html.veegt main { user-select: none; }
+/* Over de pagina die je verlaat; deelt de tik ook niet door aan wat eronder ligt. */
+.schaduw { position: fixed; inset: 0; z-index: 9; background: rgb(0 0 0 / 0.16); opacity: 0; will-change: opacity; }
+@media (prefers-color-scheme: dark) { .schaduw { background: rgb(0 0 0 / 0.4); } }
 html, body { margin: 0; min-height: 100%; }
 body { min-height: 100dvh; }
 h1 { font-size: 28px; line-height: 1.15; letter-spacing: -0.02em; margin: 0; }

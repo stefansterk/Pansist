@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { getContext, onMount, type Snippet } from 'svelte';
+	import { PEEK } from '#lib/peek.js';
 	import { controls } from '#lib/controls.svelte.js';
 
 	/**
@@ -7,7 +8,10 @@
 	 * Zet de belangrijkste knop als laatste; wie de telefoon links vasthoudt, krijgt de volgorde omgekeerd.
 	 */
 	let { label, away = false, children }: { label: string; /** Even weg, bijvoorbeeld tijdens het slepen. */ away?: boolean; children: Snippet } = $props();
+	// Voor een kopie van de pagina ernaast telt de balk niet mee.
+	const copy = getContext(PEEK);
 	onMount(() => {
+		if (copy) return;
 		controls.docks++;
 		return () => controls.docks--;
 	});

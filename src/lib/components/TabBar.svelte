@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { heading } from '#lib/swipe.svelte.js';
 	import { tabsFor, type TabHref } from '#lib/tabs.js';
 	import { resolve } from '$app/paths';
 	import { shopping } from '#lib/shopping.svelte.js';
@@ -9,7 +10,7 @@
 	const listCount = $derived(pantry.loaded && kitchen.loaded && shopping.loaded ? shopping.lines.filter((l) => !l.later).length : 0);
 
 	const tabs = $derived(tabsFor(auth.canEdit));
-	const isActive = (href: TabHref) => page.url.pathname.startsWith(resolve(href)) || (href === '/meer' && [resolve('/statistieken'), resolve('/beheer')].some((x) => page.url.pathname.startsWith(x)));
+	const isActive = (href: TabHref) => heading.to ? heading.to === href : page.url.pathname.startsWith(resolve(href)) || (href === '/meer' && [resolve('/statistieken'), resolve('/beheer')].some((x) => page.url.pathname.startsWith(x)));
 </script>
 
 <nav aria-label="Hoofdmenu" style={`grid-template-columns: repeat(${tabs.length}, 1fr)`}>

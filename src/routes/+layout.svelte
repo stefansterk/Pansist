@@ -16,7 +16,8 @@
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
 	import { tabsFor } from '#lib/tabs.js';
-	import { watchSwipe } from '#lib/swipe.js';
+	import { watchSwipe } from '#lib/swipe.svelte.js';
+	import { forget, outdated, pane, prepare, watchTouch } from '#lib/peek.js';
 	import { newVersion, watchVersion } from '#lib/fresh.js';
 	import { clock } from '#lib/clock.svelte.js';
 	import { controls } from '#lib/controls.svelte.js';
@@ -46,8 +47,24 @@
 		return () => clearTimeout(timer);
 	});
 
+	// De pagina's ernaast klaarzetten voor het vegen, en verversen als er iets verandert.
+	const data = $derived([pantry.products, pantry.batches, pantry.prices, pantry.stores, kitchen.plans, kitchen.ingredients, kitchen.recipes, kitchen.leftovers, kitchen.settings, shopping.items, shopping.trips, shopping.pending, controls.low, controls.left, auth.member]);
+	$effect(() => {
+		void data;
+		outdated();
+	});
+	$effect(() => {
+		void data;
+		if (!auth.member || tabAt < 0 || !(pantry.loaded && kitchen.loaded)) return;
+		const near = [tabs[tabAt + 1], tabs[tabAt - 1]].filter((t) => !!t).map((t) => t.href);
+		prepare(near, tabs.filter((t, i) => i !== tabAt && !near.includes(t.href)).map((t) => t.href));
+	});
+
 	onMount(() => {
-		auth.onSwitch = resetStores;
+		auth.onSwitch = () => {
+			resetStores();
+			forget();
+		};
 		auth.init();
 		// Bij wegklikken de laatste stand bewaren, voor gebruik zonder internet.
 		let away = 0;
@@ -73,9 +90,14 @@
 		const stopClock = clock.start();
 		const stopVersion = watchVersion(version, resolve('/'));
 		const stopSwipe = watchSwipe(
-			() => (tabAt < 0 || !auth.member ? null : { prev: tabAt > 0, next: tabAt < tabs.length - 1 }),
-			(step) => goto(resolve(tabs[tabAt + step].href))
+			() => {
+				if (tabAt < 0 || !auth.member) return null;
+				const side = (t: (typeof tabs)[number] | undefined) => (t ? { href: t.href, pane: () => pane(t.href, t.label) } : null);
+				return { prev: side(tabs[tabAt - 1]), next: side(tabs[tabAt + 1]) };
+			},
+			(href) => goto(resolve(href as '/week'))
 		);
+		const stopTouch = watchTouch();
 		// iPhones negeren het verbod op zoomen soms; dit houdt knijpen ook daar tegen.
 		const noZoom = (e: Event) => e.preventDefault();
 		document.addEventListener('gesturestart', noZoom);
@@ -85,6 +107,7 @@
 			stopClock();
 			stopVersion();
 			stopSwipe();
+			stopTouch();
 			document.removeEventListener('gesturestart', noZoom);
 		};
 	});

@@ -42,6 +42,10 @@
 :where(*) { touch-action: pan-x pan-y; }
 html { overscroll-behavior-x: none; }
 html.veegt { overflow-x: clip; }
+/* De pagina ernaast tijdens een veeg: een laag over het scherm, onder de tabbalk. */
+.naast { position: fixed; inset: 0; z-index: 9; overflow: hidden; background: var(--bg); box-shadow: 0 0 24px rgb(0 0 0 / 0.14); will-change: transform; transform: translate3d(100vw, 0, 0); }
+.naast .leeg { opacity: 0.6; }
+html.veegt main > * { will-change: transform; }
 html.veegt main { user-select: none; }
 html, body { margin: 0; min-height: 100%; }
 body { min-height: 100dvh; }

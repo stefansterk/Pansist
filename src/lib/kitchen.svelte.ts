@@ -12,6 +12,7 @@ import { onDeleted, without } from './live';
 import { groupBy } from './group';
 import { awayDays, awayOn, RHYTHM_DAYS, type Away, type PastDinner } from './awayDays';
 import { readSnapshot, saveSnapshot } from './snapshot';
+import { allRows } from './allRows';
 import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating, type Product } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
@@ -93,13 +94,14 @@ class Kitchen {
 		if (!supabase || !hh) return;
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
+		this.error = '';
 		const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
 		// Niet wachten op internet: meteen de laatste stand laten zien, en daarna bijwerken.
 		if (!this.loaded) this.restore(hh);
 		const [r, i, p, m, st, lo, rt] = await settled(() => Promise.all([
-			supabase!.from('recipes').select('*').order('name'),
-			supabase!.from('recipe_ingredients').select('*').order('sort'),
-			supabase!.from('meal_plans').select('*').gte('date', from).order('date'),
+			allRows<Recipe>(() => supabase!.from('recipes').select('*').order('name')),
+			allRows<Ingredient>(() => supabase!.from('recipe_ingredients').select('*').order('sort')),
+			allRows<MealPlan>(() => supabase!.from('meal_plans').select('*').gte('date', from).order('date')),
 			supabase!.from('members').select('id, name, role, user_id, auto_pick').eq('household_id', hh).order('created_at'),
 			supabase!.from('household_settings').select('*').maybeSingle(),
 			supabase!.from('leftovers').select('*').order('until'),
@@ -113,9 +115,9 @@ class Kitchen {
 			this.household = '';
 			return;
 		}
-		this.allRecipes = r.data as Recipe[];
-		this.ingredients = (i.data as Ingredient[]).map(toIngredient);
-		this.plans = p.data as MealPlan[];
+		this.allRecipes = r.data!;
+		this.ingredients = i.data!.map(toIngredient);
+		this.plans = p.data!;
 		this.people = m.data as HouseholdMember[];
 		this.applySettings((st.data as HouseholdSettings | null) ?? null);
 		this.leftovers = (lo.data as Leftover[] | null) ?? [];
@@ -855,8 +857,8 @@ class Kitchen {
 	private async loadPast() {
 		const hh = this.household;
 		if (!supabase || !hh) return;
-		const { data, error } = await supabase.from('meal_plans').select('date, kind, skipped').eq('meal', 'diner').gte('date', addDaysISO(todayISO(), -RHYTHM_DAYS)).lt('date', todayISO());
-		if (this.household === hh && !error) this.past = (data ?? []) as PastDinner[];
+		const { data } = await allRows<PastDinner & { id: string }>(() => supabase!.from('meal_plans').select('id, date, kind, skipped').eq('meal', 'diner').gte('date', addDaysISO(todayISO(), -RHYTHM_DAYS)).lt('date', todayISO()));
+		if (this.household === hh && data) this.past = data;
 	}
 	private ritme = $derived(awayDays(this.past));
 	/** Eten jullie op deze weekdag meestal niet thuis? Dan hoeveel van de keren. */

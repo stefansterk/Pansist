@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Loading from '#lib/components/Loading.svelte';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import Dock from '#lib/components/Dock.svelte';
 	import SearchDock from '#lib/components/SearchDock.svelte';
@@ -146,7 +147,7 @@
 	{#if !isConfigured || !auth.member}
 		<Empty title="Nog geen gerechten" text="Log in om je gerechten bij te houden." />
 	{:else if !kitchen.loaded}
-		<p class="sub">Laden…</p>
+		<Loading />
 	{:else if kitchen.recipes.length === 0}
 		<div class="card stack">
 			<h2>Je eerste gerecht</h2>

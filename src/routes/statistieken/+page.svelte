@@ -6,6 +6,7 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { supabase } from '#lib/supabase.js';
+	import { allRows } from '#lib/allRows.js';
 	import { addDaysISO, dayOf, fmtEuro, todayISO, fmtQty } from '#lib/format.js';
 
 	import { bestOffer, packsFor } from '#lib/offers.js';
@@ -23,8 +24,10 @@
 	let days = $state(30);
 	let spent = $state<{ total: number; n: number; perStore: Map<string | null, number> } | null>(null);
 	let offCount = $state(0);
+	/** Niet alles kwam binnen: dan liever geen cijfers dan verkeerde. */
+	let failed = $state(false);
 	// Voordeel door aanbiedingen: wat het gewoon had gekost min de aanbiedingsprijs die toen gold.
-	let bought = $state<{ product_id: string | null; qty: number | null; store_id: string | null; checked_at: string }[]>([]);
+	let bought = $state<{ product_id: string | null; qty: number | null; store_id: string | null; checked_at: string; price_paid: number | null }[]>([]);
 	const saved = $derived(
 		bought.reduce((sum, i) => {
 			const p = pantry.product(i.product_id ?? '');
@@ -45,16 +48,24 @@
 		if (!supabase || !auth.member) return;
 		const since = new Date(Date.now() - days * 86400000).toISOString();
 		const asked = days;
-		supabase.from('meal_plans').select('*').gte('date', addDaysISO(todayISO(), -days)).lte('date', todayISO()).order('date').then(({ data }) => { if (asked === days) history = (data ?? []) as MealPlan[]; });
-		supabase.from('shopping_trips').select('*').gte('started_at', since).not('finished_at', 'is', null).then(({ data }) => { if (asked === days) trips = ((data ?? []) as Trip[]).filter((t) => t.items > 0); });
-		supabase.from('waste_log').select('name, unit, qty').gte('created_at', since).then(({ data }) => { if (asked === days) waste = (data ?? []) as typeof waste; });
-		supabase.from('shopping_items').select('price_paid, store_id').gte('checked_at', since).not('price_paid', 'is', null).then(({ data }) => {
-			const rows = ((data as { price_paid: number | null; store_id: string | null }[] | null) ?? []).filter((r) => r.price_paid != null && isFinite(Number(r.price_paid))) as { price_paid: number; store_id: string | null }[];
+		failed = false;
+		Promise.all([
+			allRows<MealPlan>(() => supabase!.from('meal_plans').select('*').gte('date', addDaysISO(todayISO(), -asked)).lte('date', todayISO()).order('date')),
+			allRows<Trip>(() => supabase!.from('shopping_trips').select('*').gte('started_at', since).not('finished_at', 'is', null)),
+			allRows<(typeof waste)[number] & { id: string }>(() => supabase!.from('waste_log').select('id, name, unit, qty').gte('created_at', since)),
+			allRows<(typeof bought)[number] & { id: string; price_paid: number | null }>(() => supabase!.from('shopping_items').select('id, product_id, qty, store_id, checked_at, price_paid').gte('checked_at', since))
+		]).then(([h, t, w, b]) => {
+			if (asked !== days) return; // intussen een andere periode gekozen
+			if (h.error || t.error || w.error || b.error) return void (failed = true);
+			history = h.data;
+			trips = t.data.filter((x) => x.items > 0);
+			waste = w.data;
+			bought = b.data.filter((i) => i.checked_at);
+			const rows = bought.flatMap((r) => (r.price_paid != null && isFinite(Number(r.price_paid)) ? [{ store_id: r.store_id, paid: Number(r.price_paid) }] : []));
 			const perStore = new Map<string | null, number>();
-			for (const r of rows) perStore.set(r.store_id, (perStore.get(r.store_id) ?? 0) + Number(r.price_paid));
-			spent = { total: rows.reduce((s, r) => s + Number(r.price_paid), 0), n: rows.length, perStore };
+			for (const r of rows) perStore.set(r.store_id, (perStore.get(r.store_id) ?? 0) + r.paid);
+			spent = { total: rows.reduce((s, r) => s + r.paid, 0), n: rows.length, perStore };
 		});
-		supabase.from('shopping_items').select('product_id, qty, store_id, checked_at').gte('checked_at', since).then(({ data }) => { if (asked === days) bought = ((data ?? []) as typeof bought).filter((i) => i.checked_at); });
 		supabase.from('off_contributions').select('id', { count: 'exact', head: true }).eq('status', 'toegevoegd').then(({ count }) => (offCount = count ?? 0));
 	});
 
@@ -115,6 +126,9 @@
 	<BackLink href={resolve('/meer')} label="Meer" children={controls.low ? period : undefined} />
 	<h1>Statistieken</h1>
 	{#if !controls.low}{@render period()}{/if}
+	{#if failed}
+		<div class="error" role="alert">De cijfers konden niet worden opgehaald. Controleer je verbinding en open deze pagina opnieuw.</div>
+	{:else}
 	<div class="tiles">
 		<div class="tile"><span class="big">{home.length}</span><span class="lbl">keer thuis gegeten</span></div>
 		<div class="tile"><span class="big">{veg}</span><span class="lbl">vega-dagen</span></div>
@@ -208,6 +222,8 @@
 			{/each}
 			<p class="sub" style="margin: 0">Vul na het afvinken de prijs in om je uitgaven bij te houden.</p>
 		</section>
+	{/if}
+
 	{/if}
 
 	<section class="card stack">

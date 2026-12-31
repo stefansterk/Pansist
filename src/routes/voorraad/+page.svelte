@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Loading from '#lib/components/Loading.svelte';
 	import type { Scanned } from '#lib/haul.js';
 	import { getContext, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
@@ -247,7 +248,7 @@
 	{#if !isConfigured || !auth.member}
 		<Empty title="Nog geen producten" text="Log in om je voorraad bij te houden." />
 	{:else if !pantry.loaded}
-		<p class="sub">Laden…</p>
+		<Loading />
 	{:else if pantry.products.length === 0}
 		<div class="card empty stack">
 			<h2>Begin met je voorraad</h2>

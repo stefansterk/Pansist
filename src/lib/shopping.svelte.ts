@@ -9,6 +9,7 @@ import { kitchen } from './kitchen.svelte';
 import { addDaysISO, daysUntil, todayISO } from './format';
 import { clock } from './clock.svelte';
 import { readSnapshot, saveSnapshot } from './snapshot';
+import { allRows } from './allRows';
 import { onDeleted, without } from './live';
 import { rhythmOf, type Rhythm } from './rhythm';
 import { CHEAPEST, isActive, onlyElsewhere, type ListPlan } from './listPlan';
@@ -100,6 +101,7 @@ type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product
 
 class Shopping {
 	loaded = $state(false);
+	error = $state('');
 	items = $state<ShoppingItem[]>([]);
 	pending = $state<Pending[]>([]);
 	trips = $state<Trip[]>([]);
@@ -134,6 +136,7 @@ class Shopping {
 		if (!supabase || !hh) return;
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
+		this.error = '';
 		this.pending = this.readPending();
 		this.snoozed = readLocal(`pansist-overslaan-${hh}`, {});
 		this.hiddenUntil = readLocal(`pansist-afgevinkt-${hh}`, '');
@@ -142,18 +145,18 @@ class Shopping {
 		// Niet wachten op internet: meteen de laatste stand laten zien, en daarna bijwerken.
 		if (!this.loaded) this.restore(hh);
 		const [{ data, error }, tr] = await settled(() => Promise.all([
-			supabase!.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at'),
+			allRows<ShoppingItem>(() => supabase!.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at')),
 			supabase!.from('shopping_trips').select('*').gte('started_at', since).order('started_at')
 		]));
 		if (this.household !== hh) return; // intussen gewisseld
 		if (tr.data) this.trips = tr.data as Trip[];
 		if (error) {
-			if (!this.loaded) this.restore(hh);
-			this.loaded = true;
+			// Geen lege lijst laten zien alsof er niets nodig is.
+			if (!this.loaded && !this.restore(hh)) this.error = error.message;
 			this.household = '';
 			return;
 		}
-		this.items = (data as ShoppingItem[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
+		this.items = data.map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
@@ -163,8 +166,8 @@ class Shopping {
 	/** Los van de lijst zelf: lukt dit niet, dan zijn er alleen geen voorstellen. */
 	private async loadHistory(hh: string) {
 		const from = new Date(Date.now() - 180 * 86400000).toISOString();
-		const { data } = await supabase!.from('shopping_items').select('id, product_id, name, qty, unit, store_id, source, checked_at, alt_for_store').eq('source', 'handmatig').gte('checked_at', from).order('checked_at', { ascending: false }).limit(1000);
-		if (data && this.household === hh) this.history = data as Bought[];
+		const { data } = await allRows<Bought>(() => supabase!.from('shopping_items').select('id, product_id, name, qty, unit, store_id, source, checked_at, alt_for_store').eq('source', 'handmatig').gte('checked_at', from).order('checked_at', { ascending: false }));
+		if (data && this.household === hh) this.history = data;
 	}
 
 	private subscribe(hh: string) {

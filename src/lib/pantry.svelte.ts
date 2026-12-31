@@ -12,6 +12,7 @@ import { groupBy } from './group';
 import { habitOf, WASTE_DAYS, type Habit, type Tossed } from './waste';
 import { unitPrice } from './unitPrice';
 import { readSnapshot, saveSnapshot } from './snapshot';
+import { allRows } from './allRows';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
@@ -56,14 +57,15 @@ class Pantry {
 		if (!supabase || !hh) return;
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
+		this.error = '';
 		const since = new Date(Date.now() - 365 * 86400000).toISOString();
 		// Niet wachten op internet: meteen de laatste stand laten zien, en daarna bijwerken.
 		if (!this.loaded) this.restore(hh);
 		const [s, p, b, pr] = await settled(() => Promise.all([
 			supabase!.from('stores').select('*').order('sort').order('name'),
-			supabase!.from('products').select('*').order('name'),
-			supabase!.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false }),
-			this.fetchPrices(since)
+			allRows<Product>(() => supabase!.from('products').select('*').order('name')),
+			allRows<Batch>(() => supabase!.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false })),
+			allRows<Price>(() => supabase!.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false }))
 		]));
 		if (this.household !== hh) return; // intussen gewisseld
 		const err = s.error ?? p.error ?? b.error;
@@ -73,9 +75,10 @@ class Pantry {
 			return;
 		}
 		this.stores = s.data as Store[];
-		this.products = (p.data as Product[]).map((x) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) }));
-		this.batches = (b.data as Batch[]).map((x) => ({ ...x, qty: Number(x.qty) }));
-		this.prices = ((pr.data as Price[] | null) ?? []).map((x) => ({ ...x, price: Number(x.price) }));
+		this.products = p.data!.map((x) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) }));
+		this.batches = b.data!.map((x) => ({ ...x, qty: Number(x.qty) }));
+		// Prijzen los van de rest: lukt dat niet, dan blijven de prijzen staan die er al waren.
+		if (pr.data) this.prices = pr.data.map((x) => ({ ...x, price: Number(x.price) }));
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
@@ -84,16 +87,6 @@ class Pantry {
 		if (!force) this.fillNutriScores().then(() => this.fillFacts()).catch(() => {});
 	}
 
-	/** De server geeft hooguit duizend regels per keer. Na een paar maanden zijn het er meer, dus per duizend ophalen. */
-	private async fetchPrices(since: string): Promise<{ data: Price[] | null }> {
-		const data: Price[] = [];
-		for (let n = 0; ; n += 1000) {
-			const r = await supabase!.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false }).order('id').range(n, n + 999);
-			if (r.error) return { data: n ? data : null };
-			data.push(...(r.data as Price[]));
-			if (r.data.length < 1000) return { data };
-		}
-	}
 	/** Prijzen van meer dan een jaar terug, per product pas opgehaald als je het verloop bekijkt. */
 	private older = $state.raw<Record<string, Price[]>>({});
 	async loadOlder(pid: string) {
@@ -886,8 +879,9 @@ class Pantry {
 	private async loadWaste() {
 		const hh = this.household;
 		if (!supabase || !hh) return;
-		const { data, error } = await supabase.from('waste_log').select('product_id, qty, unit').gte('created_at', new Date(Date.now() - WASTE_DAYS * 86400000).toISOString());
-		if (this.household === hh && !error) this.waste = (data ?? []) as Tossed[];
+		const since = new Date(Date.now() - WASTE_DAYS * 86400000).toISOString();
+		const { data } = await allRows<Tossed & { id: string }>(() => supabase!.from('waste_log').select('id, product_id, qty, unit').gte('created_at', since));
+		if (this.household === hh && data) this.waste = data;
 	}
 	private habits = $derived(new Map(this.products.flatMap((p) => { const h = habitOf(this.waste, p); return h ? [[p.id, h] as const] : []; })));
 	/** Gooien jullie dit vaak (deels) weg? */

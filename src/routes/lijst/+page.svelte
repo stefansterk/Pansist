@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Loading from '#lib/components/Loading.svelte';
 	import { flushSync, getContext, untrack } from 'svelte';
 	import { afterNavigate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -539,7 +540,7 @@
 	{#if !isConfigured || !auth.member}
 		<Empty title="Je lijst is leeg" text="Log in om je boodschappenlijst te gebruiken." />
 	{:else if !ready}
-		<p class="sub">Laden…</p>
+		<Loading />
 	{:else}
 		{#if pantry.stores.length && !controls.low}
 			<div class="chips" role="tablist" aria-label="Winkel">

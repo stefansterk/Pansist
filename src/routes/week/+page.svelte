@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Loading from '#lib/components/Loading.svelte';
 	import Nutri from '#lib/components/Nutri.svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -383,7 +384,7 @@
 	{#if !isConfigured || !auth.member}
 		<Empty title="Nog niets gepland" text="Log in om je week te plannen." />
 	{:else if !ready}
-		<p class="sub">Laden…</p>
+		<Loading />
 	{:else}
 		<div class="sumrow">
 		<button class="sum" onclick={() => (sumOpen = !sumOpen)} aria-expanded={sumOpen}>

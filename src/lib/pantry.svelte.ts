@@ -19,6 +19,7 @@ import { isWeighed } from './weighed';
 import { isTerra } from './terra';
 import { asPrice, plausible, type SharedPrice } from './sharedPrices';
 import { changeOf, type PriceChange } from './priceChange';
+import { judge } from './priceHistory';
 
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
 
@@ -62,7 +63,7 @@ class Pantry {
 			supabase!.from('stores').select('*').order('sort').order('name'),
 			supabase!.from('products').select('*').order('name'),
 			supabase!.from('pantry_batches').select('*').order('expires_on', { nullsFirst: false }),
-			supabase!.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false })
+			this.fetchPrices(since)
 		]));
 		if (this.household !== hh) return; // intussen gewisseld
 		const err = s.error ?? p.error ?? b.error;
@@ -81,6 +82,55 @@ class Pantry {
 		this.loadShared().catch(() => {});
 		this.loadWaste().catch(() => {});
 		if (!force) this.fillNutriScores().then(() => this.fillFacts()).catch(() => {});
+	}
+
+	/** De server geeft hooguit duizend regels per keer. Na een paar maanden zijn het er meer, dus per duizend ophalen. */
+	private async fetchPrices(since: string): Promise<{ data: Price[] | null }> {
+		const data: Price[] = [];
+		for (let n = 0; ; n += 1000) {
+			const r = await supabase!.from('product_prices').select('*').gte('recorded_at', since).order('recorded_at', { ascending: false }).order('id').range(n, n + 999);
+			if (r.error) return { data: n ? data : null };
+			data.push(...(r.data as Price[]));
+			if (r.data.length < 1000) return { data };
+		}
+	}
+	/** Prijzen van meer dan een jaar terug, per product pas opgehaald als je het verloop bekijkt. */
+	private older = $state.raw<Record<string, Price[]>>({});
+	async loadOlder(pid: string) {
+		const hh = this.household;
+		if (!supabase || !hh || this.older[pid]) return;
+		const { data, error } = await supabase.from('product_prices').select('*').eq('product_id', pid).lt('recorded_at', new Date(Date.now() - 365 * 86400000).toISOString()).order('recorded_at', { ascending: false }).limit(1000);
+		if (error || this.household !== hh) return;
+		this.older = { ...this.older, [pid]: (data as Price[]).filter((x) => x.product_id === pid).map((x) => ({ ...x, price: Number(x.price) })) };
+	}
+	/** Alle eigen prijzen van een product, nieuwste eerst, met wat er van vroeger is opgehaald. */
+	historyOf(pid: string): Price[] {
+		const own = this.ownOf(pid);
+		const old = this.older[pid];
+		if (!old?.length) return own;
+		const ids = new Set(own.map((x) => x.id));
+		return [...own, ...old.filter((x) => !ids.has(x.id))];
+	}
+	/** Een verkeerd ingevulde prijs weghalen. Geeft de weg terug voor ongedaan maken. */
+	async removePrice(pr: Price): Promise<() => Promise<void>> {
+		this.hh();
+		const { error } = await supabase!.from('product_prices').delete().eq('id', pr.id);
+		if (error) throw error;
+		this.prices = without(this.prices, pr.id);
+		const { [pr.product_id]: old, ...rest } = this.older;
+		if (old) this.older = { ...rest, [pr.product_id]: without(old, pr.id) };
+		return async () => {
+			const { error } = await supabase!.from('product_prices').insert(pr);
+			if (error) throw error;
+			if (!this.prices.some((x) => x.id === pr.id)) this.prices = [...this.prices, pr].sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
+		};
+	}
+	/** Of een aanbieding echt goedkoop is, voor zover we dat weten. */
+	judge(pr: Price): { text: string; good: boolean } | null {
+		const p = this.product(pr.product_id);
+		if (!p) return null;
+		const now = this.pricesOf(p.id, !!pr.organic).find((x) => x.store_id !== pr.store_id && !x.seen);
+		return judge(pr, this.historyOf(p.id), todayISO(), now ? { price: now.price, store: this.store(now.store_id)?.name ?? 'een andere winkel' } : null, (n) => this.priceSay(p, n), (id) => this.store(id)?.name ?? '');
 	}
 
 	/** Haalt op de achtergrond de Nutri-Score op voor producten met een barcode die nog niet opgezocht zijn. */
@@ -162,6 +212,7 @@ class Pantry {
 		this.products = [];
 		this.batches = [];
 		this.prices = [];
+		this.older = {};
 		this.shared = [];
 		this.sharing = null;
 		this.waste = [];
@@ -648,7 +699,8 @@ class Pantry {
 		const own = this.prices.filter((x) => x.product_id === p.id && !x.is_offer);
 		const at = storeId ?? p.store_id ?? own.find((x) => x.store_id)?.store_id ?? null;
 		const old = own.find((x) => x.store_id === at);
-		if (old && Math.abs((old.price / p.pack) * 1000 - kilo) < 0.005) return;
+		// Gelijk gebleven is ook goed om te weten, maar één keer per dag is genoeg.
+		if (old && Math.abs((old.price / p.pack) * 1000 - kilo) < 0.005 && dayOf(old.recorded_at) === todayISO()) return;
 		await this.addPrice(p.id, at, this.packPrice(p, kilo));
 	}
 	/** Gewogen stuk in de voorraad, met de kiloprijs voor de volgende keer. */
@@ -660,12 +712,15 @@ class Pantry {
 	}
 	/** Ander gewicht als gewone verpakking: de kiloprijs blijft gelijk, dus alle bewaarde prijzen gaan mee. */
 	private async rescale(p: Product, was: number) {
-		for (const x of this.prices.filter((x) => x.product_id === p.id)) {
+		await this.loadOlder(p.id);
+		for (const x of this.historyOf(p.id)) {
 			const price = Math.round(((x.price * p.pack) / was) * 100000) / 100000;
 			const { error } = await supabase!.from('product_prices').update({ price }).eq('id', x.id);
 			if (error) throw error;
 			this.prices = this.prices.map((y) => (y.id === x.id ? { ...y, price } : y));
 		}
+		const { [p.id]: _, ...rest } = this.older;
+		this.older = rest;
 	}
 
 	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. */

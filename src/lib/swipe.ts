@@ -13,8 +13,9 @@ export function outcome(dx: number, ms: number, hasPrev: boolean, hasNext: boole
 	return dx < 0 ? (hasNext ? 1 : 0) : hasPrev ? -1 : 0;
 }
 
-export function blocked(el: Element | null): boolean {
-	if (document.querySelector('dialog[open]')) return true;
+export const blocked = (el: Element | null): boolean => !!document.querySelector('dialog[open]') || ownMove(el);
+/** Doet dit onderdeel zelf iets met een veeg, zoals een invoerveld of een rij die schuift? */
+export function ownMove(el: Element | null): boolean {
 	for (let e = el; e && e !== document.body; e = e.parentElement) {
 		if (e.matches('input, textarea, select, .grip, nav, [data-geen-veeg]')) return true;
 		if (e.scrollWidth > e.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(e).overflowX)) return true;

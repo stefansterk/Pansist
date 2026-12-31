@@ -24,8 +24,9 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { piecesText } from '#lib/weighed.js';
 	import type { Scanned } from '#lib/haul.js';
+	import type { WalkTo } from './Pager.svelte';
 
-	let { productId, view = $bindable('hoofd'), scan = null, newPiece = false, onClose, onNext }: { productId: string; view?: View; /** Net gescand: winkel en prijs aanvullen, en door naar het volgende product. */ scan?: Scanned | null; /** Meteen een nieuw gewogen stuk invullen. */ newPiece?: boolean; onClose: () => void; onNext?: () => void } = $props();
+	let { productId, view = $bindable('hoofd'), scan = null, newPiece = false, walkTo = null, onClose, onNext }: { productId: string; view?: View; /** Net gescand: winkel en prijs aanvullen, en door naar het volgende product. */ scan?: Scanned | null; /** Meteen een nieuw gewogen stuk invullen. */ newPiece?: boolean; /** Naar het vorige en volgende product in de lijst. */ walkTo?: WalkTo | null; onClose: () => void; onNext?: () => void } = $props();
 
 	const TITLES: Record<View, string> = { hoofd: '', datum: 'Houdbaar tot', prijs: 'Prijs', vervanger: 'Groep', zoeken: 'Product kiezen', wijzigen: 'Wijzigen' };
 	const FRACTIONS: { label: string; f: number; say: string; text: string }[] = [
@@ -288,6 +289,12 @@
 {#snippet minusIcon(size: number)}<svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M5 12h14" /></svg>{/snippet}
 {#snippet plusIcon(size: number)}<svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>{/snippet}
 {#snippet chevron(kind: 'right' | 'down', up = false)}<svg class={['chev', up && 'up']} aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d={kind === 'right' ? 'M9 5l7 7-7 7' : 'M5 9l7 7 7-7'} /></svg>{/snippet}
+{#snippet step(dir: -1 | 1)}
+	{#if walkTo}
+		{const to = $derived(pantry.product((dir === 1 ? walkTo.next : walkTo.prev) ?? ''))}
+		<button class="step" data-step={dir} disabled={!to} onclick={() => walkTo?.go(dir)} title={to ? `${to.name} (${dir === 1 ? '→' : '←'})` : undefined} aria-label={`${dir === 1 ? 'Volgend' : 'Vorig'} product${to ? `: ${to.name}` : ''}`}><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d={dir === 1 ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'} /></svg></button>
+	{/if}
+{/snippet}
 {#snippet row(label: string, value: string, to: View, cls = '')}
 	<button class="row" onclick={() => go(to)}><span class="lab">{label}</span><span class={['val', cls]}>{value || 'Toevoegen'}</span>{@render chevron('right')}</button>
 {/snippet}
@@ -371,7 +378,7 @@
 
 	<div class={['dock', scan && 'scan']}>
 		{@render melding()}
-		<button class="fold" onclick={() => { openPack = !openPack; tell(null); }} aria-expanded={openPack}>{openText}{@render chevron('down', openPack)}</button>
+		<div class="foldrow">{#if !controls.low}{@render step(-1)}{/if}<button class="fold" onclick={() => { openPack = !openPack; tell(null); }} aria-expanded={openPack}>{openText}{@render chevron('down', openPack)}</button>{#if !controls.low}{@render step(1)}{/if}</div>
 		{#if openPack}
 			<div class="open">
 				{#if weighed}
@@ -412,7 +419,7 @@
 				{#if !added && !weighed}<button class="go" onclick={() => next(p, true)} aria-label={`${single ? 'Eén' : 'Eén pak'} erbij en volgende scannen`}>+1 en volgende</button>{/if}
 			</div>
 		{/if}
-		{#if controls.low}<div class="low"><button onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen">Wijzigen</button><button onclick={onClose}>Sluiten</button></div>{/if}
+		{#if controls.low}<div class="lowrow">{@render step(-1)}<div class="low"><button onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen">Wijzigen</button><button onclick={onClose}>Sluiten</button></div>{@render step(1)}</div>{/if}
 	</div>
 {:else}
 	<div class="head sub-head">
@@ -460,7 +467,7 @@
 	{:else if view !== 'wijzigen'}
 		<div class="dock plain">
 			{@render melding()}
-			<button class="done" onclick={() => go('hoofd')}>Klaar</button>
+			<div class="lowrow end">{@render step(-1)}<button class="done" onclick={() => go('hoofd')}>Klaar</button>{@render step(1)}</div>
 		</div>
 	{/if}
 {/if}
@@ -511,10 +518,15 @@
 	.next button { min-height: 50px; padding: 0 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 15px; font-weight: 600; }
 	.next .go { border-color: var(--green); background: var(--green); color: #fff; }
 	:global(.left) .next .go { order: -1; }
-	.low { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+	.low { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+	.lowrow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+	.lowrow.end { margin-top: 0; }
+	.step { width: 46px; height: 46px; flex-shrink: 0; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
+	.step:disabled { opacity: 0.35; }
+	.foldrow { display: flex; align-items: center; margin-bottom: 10px; }
 	.low button { min-height: 46px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 15px; font-weight: 600; }
 	:global(.left) .low button:last-child { order: -1; }
-	.body { display: flex; flex-direction: column; gap: 18px; padding: 6px 20px 18px; }
+	.body { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 6px 20px 18px; }
 	.why { margin: 0; font-size: 14px; color: var(--muted); }
 	.nowrap { white-space: nowrap; }
 
@@ -552,7 +564,7 @@
 
 	.dock { position: sticky; bottom: 0; z-index: 2; padding: 8px 20px calc(env(safe-area-inset-bottom) + 20px); background: var(--bg); border-top: 1px solid var(--line); }
 	.dock.plain { border-top: none; padding-top: 6px; }
-	.fold { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 auto 6px; padding: 0 12px; border: none; background: none; font-size: 15px; font-weight: 600; color: var(--green-ink); }
+	.fold { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 auto; padding: 0 12px; border: none; background: none; font-size: 15px; font-weight: 600; color: var(--green-ink); }
 	.fold .chev, .fold :global(.chev) { color: inherit; }
 	.open { display: grid; gap: 8px; padding-bottom: 12px; }
 	.grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; }

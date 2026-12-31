@@ -29,6 +29,7 @@
 	import KindCheck, { kindsToCheck } from '#lib/components/KindCheck.svelte';
 	import LeftoverForm from '#lib/components/LeftoverForm.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
+	import Pager from '#lib/components/Pager.svelte';
 	import ProductDetail, { backOf, type View } from '#lib/components/ProductDetail.svelte';
 
 	$effect(() => {
@@ -119,12 +120,18 @@
 		CATEGORIES.map((c) => ({ ...c, items: units.filter((u) => u.items[0].p.category === c.id) })).filter((g) => g.items.length)
 	);
 
+	/** De producten zoals ze nu op het scherm staan, van boven naar beneden, ook die in een dichtgeklapte groep. */
+	const inOrder = () => groups.flatMap((g) => g.items.flatMap((u) => (u.items.length === 1 ? [u.items[0].p.id] : sorter.order(u.items.map((x) => x.p)).map((p) => p.id))));
+	/** Vastgelegd bij het openen: wijzig je iets waardoor een product uit het filter valt, dan blader je gewoon door. */
+	let walk = $state.raw<string[]>([]);
+
 	const checkedLast = $derived(pantry.products.map((p) => (p.checked_at ? dayOf(p.checked_at) : '')).sort().at(-1) ?? '');
 	/** Net gescand: dan kun je de winkel en prijs aanvullen, en meteen door naar het volgende product. */
 	let scan = $state<Scanned | null>(null);
 	/** Bij een gewogen product vraagt + om het gewicht: elk stuk is anders. */
 	let newPiece = $state(false);
-	function open(p: Product, view: View = 'hoofd', from: Scanned | null = null, piece = false) {
+	function open(p: Product, view: View = 'hoofd', from: Scanned | null = null, piece = false, along: string[] = inOrder()) {
+		walk = along;
 		newPiece = piece;
 		scan = from;
 		detailId = p.id;
@@ -133,6 +140,8 @@
 		detailOpen = true;
 	}
 
+	/** Uit de melding bovenaan: dan blader je door wat over datum is of bijna. */
+	const dated = () => [...expired, ...soonList].map((p) => p.id);
 	const openGroup = (p: Product) => open(p, 'vervanger');
 	type Unit = (typeof units)[number];
 	/** Het laatst met + toegevoegde product per groep: een tik op − haalt juist dat er weer af. */
@@ -230,8 +239,8 @@
 	{:else}
 		{#if expired.length || soonList.length}
 			<div class="card expcard">
-				{#if expired.length}<div><strong class="exp">Over datum:</strong> {#each expired as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum')}>{p.name.toLowerCase()}</button>{/each}</div>{/if}
-				{#if soonList.length}<div><strong class="soon">Bijna over datum:</strong> {#each soonList as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum')}>{p.name.toLowerCase()}</button> ({fmtDate(pantry.nextExpiry(p.id)!)}){/each}</div>{/if}
+				{#if expired.length}<div><strong class="exp">Over datum:</strong> {#each expired as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum', null, false, dated())}>{p.name.toLowerCase()}</button>{/each}</div>{/if}
+				{#if soonList.length}<div><strong class="soon">Bijna over datum:</strong> {#each soonList as p, i (p.id)}{i ? ', ' : ''}<button class="pl" onclick={() => open(p, 'datum', null, false, dated())}>{p.name.toLowerCase()}</button> ({fmtDate(pantry.nextExpiry(p.id)!)}){/each}</div>{/if}
 				{#if expired.length}
 					<p class="sub" style="margin: 0">Over datum telt niet mee als voorraad.</p>
 					<div class="two">
@@ -358,7 +367,12 @@
 </Sheet>
 
 <Sheet bind:open={detailOpen} bare title={pantry.product(detailId)?.name ?? 'Product'} onBack={() => { const to = backOf(detailView); if (to) detailView = to; return !!to; }}>
-	<ProductDetail productId={detailId} {scan} {newPiece} bind:view={detailView} onClose={() => (detailOpen = false)} onNext={() => { detailOpen = false; openAdd('product', true); }} />
+	<Pager ids={scan ? [] : walk.filter((id) => pantry.product(id))} id={detailId} still={detailView === 'wijzigen' || detailView === 'zoeken'} onGo={(id) => { newPiece = false; detailId = id; }}>
+		{#snippet page(id, walkTo, copy)}
+			{#if copy}<ProductDetail productId={id} view={detailView} {walkTo} onClose={() => {}} />
+			{:else}<ProductDetail productId={id} {scan} {newPiece} bind:view={detailView} {walkTo} onClose={() => (detailOpen = false)} onNext={() => { detailOpen = false; openAdd('product', true); }} />{/if}
+		{/snippet}
+	</Pager>
 </Sheet>
 
 <style>

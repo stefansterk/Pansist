@@ -1128,6 +1128,52 @@ class Kitchen {
 		await this.savePlan({ ...p, cooked_at: new Date().toISOString(), cooking_at: null, skipped: false, used: used.length ? used : null });
 	}
 
+	/**
+	 * Gekookt zoals het gepland stond, met de gangen van die avond en de extra porties als restjes. Geeft terug hoeveel producten
+	 * er afgeboekt zijn, van hoeveel er te weinig was, en hoe alles weer terug kan.
+	 */
+	async cookAsPlanned(p: MealPlan): Promise<{ count: number; short: number; undo: () => Promise<void> }> {
+		const list = [p, ...(p.meal === 'diner' ? this.openCourses(p.date).filter((c) => c.recipe_id) : [])];
+		const done: string[] = [];
+		let rest: Leftover | null = null;
+		const undo = async () => {
+			for (const id of [...done].reverse()) {
+				const x = this.plans.find((q) => q.id === id);
+				if (x?.cooked_at) await this.undoCooked(x);
+			}
+			if (rest && this.leftovers.some((l) => l.id === rest!.id)) await this.removeLeftover(rest.id);
+		};
+		const all = list.map((x) => ({ x, needs: this.needs(x.recipe_id!, this.cookPortions(x), x.choices).needs }));
+		const short = this.deduction(all.flatMap((a) => a.needs)).filter((n) => n.short).length;
+		for (const { x, needs } of all) {
+			await this.markCooked(x, needs);
+			done.push(x.id);
+		}
+		const r = this.recipe(p.recipe_id);
+		const variant = this.variantOf(p.recipe_id, p.choices);
+		if (r && (p.extra_portions ?? 0) > 0) rest = await this.addLeftover(variant ? `${r.name} (${variant})` : r.name, r.id, p.extra_portions!);
+		return { count: new Set(done.flatMap((id) => (this.plans.find((q) => q.id === id)?.used ?? []).map((u) => u.product_id))).size, short, undo };
+	}
+
+	/** De eerste dagen waarop een gerecht past: een lege avond, bij een gang een avond waarop gekookt wordt, anders gewoon de eerste. */
+	daysFor(rid: string, n = 3): string[] {
+		const type = this.recipe(rid)?.meal_type ?? 'diner';
+		const days = Array.from({ length: 14 }, (_, i) => addDaysISO(todayISO(), i));
+		const ok = (d: string) => {
+			const p = this.plan(d);
+			if (type === 'diner') return !p;
+			if (isCourse(type)) return p?.kind === 'recept' && !p.cooked_at && !p.skipped && !this.courses(d).some((c) => c.recipe_id === rid);
+			return !this.extras(d).some((x) => x.recipe_id === rid);
+		};
+		return days.filter(ok).slice(0, n);
+	}
+	/** Meteen op een dag zetten, met de varianten die daar het best passen. */
+	planOn(rid: string, date: string): Promise<MealPlan> {
+		const r = this.recipe(rid)!;
+		const choices = this.autoChoices(rid, date);
+		return this.savePlan({ date, meal: r.meal_type ?? 'diner', kind: 'recept', recipe_id: rid, choices: Object.keys(choices).length ? choices : null, cooks: [], eaters: null, guests: 0, servings: r.meal_type === 'bakken' ? r.servings : null });
+	}
+
 	/** Toch niet gekookt: de ingrediënten gaan terug in de voorraad, met hun oude houdbaarheidsdatum. */
 	async undoCooked(p: MealPlan) {
 		await this.savePlan({ ...p, cooked_at: null, used: null });

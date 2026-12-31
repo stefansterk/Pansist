@@ -13,5 +13,10 @@
 		{ "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
 		{ "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
 		{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+	],
+	"shortcuts": [
+		{"name": "Op de lijst zetten", "short_name": "Toevoegen", "url": "./?doe=toevoegen", "icons": [{"src": "icons/snel-toevoegen.png", "sizes": "192x192", "type": "image/png"}]},
+		{"name": "Barcode scannen", "short_name": "Scannen", "url": "./?doe=scan", "icons": [{"src": "icons/snel-scan.png", "sizes": "192x192", "type": "image/png"}]},
+		{"name": "Boodschappen", "short_name": "Lijst", "url": "./?doe=lijst", "icons": [{"src": "icons/snel-lijst.png", "sizes": "192x192", "type": "image/png"}]}
 	]
 }

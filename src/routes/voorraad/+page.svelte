@@ -1,6 +1,10 @@
 <script lang="ts">
 	import type { Scanned } from '#lib/haul.js';
+	import { getContext, untrack } from 'svelte';
+	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { PEEK } from '#lib/peek.js';
 	import { places } from '#lib/places.js';
 	import { piecesText } from '#lib/weighed.js';
 	import AddButton from '#lib/components/AddButton.svelte';
@@ -65,6 +69,17 @@
 	let addKind = $state<'product' | 'restjes'>('product');
 	let scanNow = $state(false);
 	const openAdd = (k: typeof addKind = 'product', camera = false) => { addKind = k; scanNow = camera; addOpen = true; };
+	// Vanaf het app-icoon: meteen de camera aan.
+	const copy = !!getContext(PEEK);
+	let begun = false;
+	$effect(() => {
+		if (begun || copy || !pantry.loaded || !auth.canEdit || page.url.searchParams.get('doe') !== 'scan') return;
+		untrack(() => {
+			begun = true;
+			replaceState(resolve('/voorraad'), {});
+			openAdd('product', true);
+		});
+	});
 	let restOpen = $state(false);
 	let restId = $state('');
 	const rest = $derived(kitchen.leftovers.find((l) => l.id === restId));

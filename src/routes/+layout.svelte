@@ -22,6 +22,7 @@
 	import { forgetPlaces, places } from '#lib/places.js';
 	import { newVersion, watchVersion } from '#lib/fresh.js';
 	import { clock } from '#lib/clock.svelte.js';
+	import { keepRound } from '#lib/round.js';
 	import { controls } from '#lib/controls.svelte.js';
 	import { watchKeyboard } from '#lib/keyboard.js';
 
@@ -44,6 +45,10 @@
 		cancel();
 		location.href = to.url.href;
 	});
+
+	// Onthouden bij welke winkel je bezig bent: sluit de telefoon de app, dan opent hij weer op die lijst.
+	const mine = $derived(shopping.loaded ? shopping.openTrips.find((t) => !!auth.member && t.shoppers.includes(auth.member.id)) : undefined);
+	$effect(() => { if (shopping.loaded && auth.member) keepRound(mine ?? null); });
 
 	const tabs = $derived(tabsFor(auth.canEdit));
 	const tabAt = $derived(tabs.findIndex((t) => page.url.pathname.replace(/\/$/, '') === resolve(t.href)));

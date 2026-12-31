@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { flushSync } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { flushSync, getContext, untrack } from 'svelte';
+	import { afterNavigate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import DeliveryAlerts from '#lib/components/DeliveryAlerts.svelte';
 	import RouteOrder from '#lib/components/RouteOrder.svelte';
@@ -8,6 +8,10 @@
 	import PlanDelivery from '#lib/components/PlanDelivery.svelte';
 	import AskPrice from '#lib/components/AskPrice.svelte';
 	import QuickAdd from '#lib/components/QuickAdd.svelte';
+	import GearButton from '#lib/components/GearButton.svelte';
+	import QuickSettings from '#lib/components/QuickSettings.svelte';
+	import { canStayAwake, stayAwake } from '#lib/awake.js';
+	import { PEEK } from '#lib/peek.js';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import Dock from '#lib/components/Dock.svelte';
@@ -58,6 +62,10 @@
 	let showDone = $state(false);
 
 	const ready = $derived(pantry.loaded && kitchen.loaded && shopping.loaded);
+	/** Alleen getekend als plaatje voor het vegen: dan niets starten. */
+	const copy = !!getContext(PEEK);
+	// Een winkel die niet meer bestaat, bijvoorbeeld uit een oude link.
+	$effect(() => { if (ready && store !== 'alle' && store !== 'geen' && !pantry.store(store)) store = 'alle'; });
 	const all = $derived(ready ? shopping.lines : []);
 	const now = $derived(all.filter((l) => !l.later));
 	const later = $derived(all.filter((l) => l.later));
@@ -90,6 +98,17 @@
 		whereOpen = false;
 		window.scrollTo(0, 0);
 	}
+
+	// Vanaf het app-icoon: meteen iets toevoegen.
+	let begun = false;
+	$effect(() => {
+		if (begun || copy || !ready || page.url.searchParams.get('doe') !== 'toevoegen') return;
+		untrack(() => {
+			begun = true;
+			replaceState(resolve('/lijst'), {});
+			openAdd();
+		});
+	});
 
 	const inStore = (l: Line) => store === 'alle' || (store === 'geen' ? !l.store_id || !pantry.store(l.store_id) : l.store_id === store);
 	const activeStore = $derived(store !== 'alle' && store !== 'geen' ? pantry.store(store) : undefined);
@@ -362,6 +381,8 @@
 	const others = $derived(shopping.openTrips.filter((t) => t.id !== trip?.id && t.shoppers.some((m) => m !== auth.member?.id)));
 	const who = (t: Trip) => { const n = [...t.shoppers].sort((a, b) => Number(b === auth.member?.id) - Number(a === auth.member?.id)).map((m) => (m === auth.member?.id ? 'Jij' : (kitchen.member(m)?.name ?? ''))).filter(Boolean); return n.length > 1 ? `${n.slice(0, -1).join(', ')} en ${n.at(-1)}` : (n[0] ?? 'Iemand'); };
 	const iShop = $derived(!!trip?.shoppers.includes(auth.member?.id ?? ''));
+	$effect(() => { if (iShop && !copy) return stayAwake(); });
+	let gearOpen = $state(false);
 	async function finish(t: Trip) {
 		const left = now.filter((l) => l.store_id === t.store_id && l.state !== 'weg').length;
 		await run('trip', async () => {
@@ -501,9 +522,12 @@
 <svelte:head><title>Boodschappen · Pansist</title></svelte:head>
 
 <main class="page stack">
-	<div>
+	<div class="head">
+		<div>
 		<h1>Boodschappen</h1>
 		<div class="sub">{ready ? `${now.length} op de lijst${later.length ? ` · ${later.length} voor later` : ''}${total > 0 ? ` · ± ${fmtEuro(total)}` : ''}` : (auth.household?.name ?? '')}</div>
+		</div>
+		{#if ready && auth.canEdit}<GearButton label="Instellingen voor de lijst" onclick={() => (gearOpen = true)} />{/if}
 	</div>
 
 	{#if !shopping.online}
@@ -574,7 +598,7 @@
 		{/each}
 		{#if trip}
 			<div class="card trip on">
-				<div><strong>{who(trip)} {trip.shoppers.length > 1 ? 'zijn' : iShop ? 'bent' : 'is'} aan het winkelen</strong><div class="sub" style="margin: 0">De lijst blijft staan zoals hij is. Wat erbij komt, krijgt het label nieuw.</div></div>
+				<div><strong>{who(trip)} {trip.shoppers.length > 1 ? 'zijn' : iShop ? 'bent' : 'is'} aan het winkelen</strong><div class="sub" style="margin: 0">De lijst blijft staan zoals hij is. Wat erbij komt, krijgt het label nieuw.{iShop && canStayAwake() ? ' Je scherm blijft aan.' : ''}</div></div>
 				<div class="tripbtns">
 					{#if !iShop}<button class="btn small" onclick={() => run('trip', () => shopping.startTrip(trip.store_id))} disabled={busy === 'trip'}>Doe mee</button>{/if}
 					{#if !controls.low}<button class="btn primary small" onclick={() => finish(trip)} disabled={busy === 'trip'}>Afronden</button>{/if}
@@ -810,6 +834,8 @@
 	{:else if ready}<AddButton label="Iets toevoegen" onclick={openAdd} />{/if}
 </main>
 
+<Sheet bind:open={gearOpen} title="Instellingen voor de lijst">{#if gearOpen}<QuickSettings kind="lijst" />{/if}</Sheet>
+
 <Sheet bind:open={deliverOpen} title="Bestelling bezorgd?">
 	<div class="stack">
 		{#if deliverDate > todayISO()}<div class="note">De bezorging staat pas op {fmtDate(deliverDate)}. Is hij echt al binnen?</div>{/if}
@@ -939,6 +965,7 @@
 </Sheet>
 
 <style>
+	.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 	.whoget { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
 	.whoget > span:first-child { font-weight: 600; }
 	.whoget button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }

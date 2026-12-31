@@ -4,6 +4,7 @@
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
 	import type { Choices } from '#lib/types.js';
 	import SpareTip from './SpareTip.svelte';
+	import { stayAwake } from '#lib/awake.js';
 
 	/** Tijdens het koken: ingrediënten klaarzetten en stappen afvinken. Het scherm blijft aan. */
 	let { rid, portions, choices, spare = [], allIn = [], onAll, onBack, onCooked, onStop }: { rid: string; portions: number; choices: Choices; /** Wat er overblijft en daarna niet meer opgaat. */ spare?: ReturnType<typeof kitchen.finishUp>; allIn?: string[]; onAll?: (id: string) => void; onBack: () => void; onCooked: () => void; onStop: () => void } = $props();
@@ -23,21 +24,7 @@
 	let gotI = $state<string[]>([]);
 	let doneS = $state<number[]>([]);
 
-	$effect(() => {
-		let lock: WakeLockSentinel | null = null;
-		let gone = false;
-		const ask = () => {
-			if (document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
-			navigator.wakeLock.request('screen').then((l) => { if (gone) l.release(); else lock = l; }).catch(() => {});
-		};
-		ask();
-		document.addEventListener('visibilitychange', ask);
-		return () => {
-			gone = true;
-			document.removeEventListener('visibilitychange', ask);
-			lock?.release().catch(() => {});
-		};
-	});
+	$effect(() => stayAwake());
 </script>
 
 <div class="stack">

@@ -31,7 +31,7 @@
 </script>
 
 <div bind:this={el} popover="manual" class="wrap" aria-live="polite">
-	{#if toast.message}<div class={['toast', toast.kind]} role="status"><span>{toast.message}</span>{#if toast.action}<button onclick={() => { const a = toast.action; toast.message = ''; a?.run(); }}>{toast.action.label}</button>{/if}</div>{/if}
+	{#if toast.message}<div class={['toast', toast.kind]} role="status"><span>{toast.message}</span>{#each [toast.action, toast.second] as a, i (i)}{#if a}<button onclick={() => { toast.message = ''; a.run(); }}>{a.label}</button>{/if}{/each}</div>{/if}
 </div>
 
 <style>

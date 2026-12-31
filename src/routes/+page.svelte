@@ -2,5 +2,6 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	onMount(() => goto(resolve('/week'), { replaceState: true }));
+	import { roundStore, startAt } from '#lib/round.js';
+	onMount(() => goto(resolve('/') + startAt(new URLSearchParams(location.search).get('doe'), roundStore()).slice(1), { replaceState: true }));
 </script>

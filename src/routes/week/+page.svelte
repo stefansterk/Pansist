@@ -32,7 +32,9 @@
 	import StockCheck from '#lib/components/StockCheck.svelte';
 	import FillIn from '#lib/components/FillIn.svelte';
 	import { fillIn } from '#lib/fillIn.svelte.js';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
+	import GearButton from '#lib/components/GearButton.svelte';
+	import QuickSettings from '#lib/components/QuickSettings.svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -55,6 +57,7 @@
 	let aiOpen = $state(false);
 	let checkOpen = $state(false);
 	let fillGaps = $state(false);
+	let gearOpen = $state(false);
 	let shopDate = $state('');
 	let shopOpen = $state(false);
 	let recipeOpen = $state(false);
@@ -205,8 +208,46 @@
 	}
 	function confirmYes(p: MealPlan) {
 		if (p.kind === 'restjes') return act('ask', () => kitchen.eatLeftover(p));
-		openDay(p.date, p.meal, true, p.id);
+		return cookNow(p, 'ask');
 	}
+
+	// ---------- gekookt in één tik ----------
+	/** Hoe de laatste keer weer terug kan, met de gangen en restjes die erbij hoorden. */
+	let lastCook = $state.raw<{ id: string; undo: () => Promise<void> } | null>(null);
+	/** Teruggezet om aan te passen. Sluit je het venster zonder iets te doen, dan boeken we het weer af zoals gepland. */
+	let adjusting: MealPlan | null = null;
+	function cookNow(p: MealPlan, key: string, again = false) {
+		// Van een taart of brood blijft bijna altijd over: dan eerst vragen hoeveel.
+		if (p.meal === 'bakken') return openDay(p.date, p.meal, true, p.id);
+		return act(key, async () => {
+			const { count, short, undo } = await kitchen.cookAsPlanned(p);
+			lastCook = { id: p.id, undo };
+			const said = `${again ? 'Weer afgeboekt zoals gepland' : `${p.meal === 'diner' || isCourse(p.meal) ? 'Gekookt' : 'Gemaakt'}, ${count} ${count === 1 ? 'product' : 'producten'} afgeboekt`}${short ? `. Van ${short} was er te weinig in je voorraad` : ''}`;
+			toast.show(said, 'ok', 9000, { label: 'Aanpassen', run: () => adjust(p.id) }, { label: 'Ongedaan', run: () => uncook(p.id) });
+		});
+	}
+	const putBack = async (id: string) => {
+		const p = kitchen.plans.find((x) => x.id === id);
+		if (lastCook?.id === id) await lastCook.undo();
+		else if (p?.cooked_at) await kitchen.undoCooked(p);
+		lastCook = null;
+	};
+	const uncook = (id: string) => act(`k-${id}`, () => putBack(id), 'Teruggezet; je voorraad klopt weer');
+	const adjust = (id: string) =>
+		act(`k-${id}`, async () => {
+			await putBack(id);
+			const p = kitchen.plans.find((x) => x.id === id);
+			if (!p) return;
+			openDay(p.date, p.meal, true, p.id);
+			adjusting = p;
+		});
+	$effect(() => {
+		if (dayOpen || !adjusting) return;
+		const was = adjusting;
+		adjusting = null;
+		const p = untrack(() => kitchen.plans.find((x) => x.id === was.id));
+		if (p && !p.cooked_at && !p.skipped && p.date === was.date && p.recipe_id === was.recipe_id) untrack(() => cookNow(p, `k-${p.id}`, true));
+	});
 
 	// ---------- slepen ----------
 	let drag = $state<{ from: string; name: string; x: number; y: number; over: string; gap: string } | null>(null);
@@ -321,10 +362,13 @@
 	{:else if !ready}
 		<p class="sub">Laden…</p>
 	{:else}
+		<div class="sumrow">
 		<button class="sum" onclick={() => (sumOpen = !sumOpen)} aria-expanded={sumOpen}>
 			<span>{plansInView.length >= 7 ? 'Alles gepland' : `${plansInView.length} van 7 gepland`} · <span class={veg >= kitchen.prefs.veg_target ? 'good' : 'amber'}>{veg >= kitchen.prefs.veg_target ? `${veg}× vega` : `${veg}/${kitchen.prefs.veg_target} vega`}</span></span>
 			<span class="tot">{#if weekCost > 0}Totaal <b>± {fmtEuro(weekCost)}</b>{:else}Overzicht{/if}{@render arrow(sumOpen)}</span>
 		</button>
+		{#if auth.canEdit}<GearButton label="Instellingen voor de week" onclick={() => (gearOpen = true)} />{/if}
+		</div>
 		{#if sumOpen}
 			<div class="card box">
 				{#if weekCost - extraCost > 0.005}<div class="line"><span>Avondeten</span><b>± {fmtEuro(weekCost - extraCost)}</b></div>{/if}
@@ -406,6 +450,8 @@
 	<StockCheck onClose={() => (checkOpen = false)} />
 </Sheet>
 
+<Sheet bind:open={gearOpen} title="Instellingen voor de week">{#if gearOpen}<QuickSettings kind="week" />{/if}</Sheet>
+
 <Sheet bind:open={fillGaps} title="Gegevens aanvullen">
 	{#if fillGaps}<FillIn onClose={() => (fillGaps = false)} />{/if}
 </Sheet>
@@ -464,7 +510,7 @@
 				<span class="grow">{kitchen.recipe(x.recipe_id)?.name ?? 'Gerecht verwijderd'}<span class="muted">{[x.meal === 'bakken' || (course && row.p) ? '' : kitchen.amountOf(x), x.cooked_at ? '✓ gemaakt' : x.skipped ? 'niet gemaakt' : ''].filter(Boolean).map((t) => ` · ${t}`).join('')}{#if toGet(x)}{' · '}<CartMark n={toGet(x)} />{/if}</span></span>
 				{#if cost}<b>{fmtEuro(cost.now)}</b>{/if}
 			</button>
-			{#if d <= todayISO() && !x.cooked_at && !x.skipped && x.recipe_id && !planRecipe && !(course && row.p?.kind === 'recept' && !row.p.cooked_at && !row.p.skipped)}<button class="btn small" onclick={() => openDay(d, x.meal, true, x.id)}>Gemaakt</button>{/if}
+			{#if d <= todayISO() && !x.cooked_at && !x.skipped && x.recipe_id && !planRecipe && !(course && row.p?.kind === 'recept' && !row.p.cooked_at && !row.p.skipped)}<button class="btn small" onclick={() => cookNow(x, `k-${x.id}`)} disabled={busy === `k-${x.id}`}>Gemaakt</button>{/if}
 		</div>
 	{/each}
 	{#if missingOf(row).length}
@@ -517,12 +563,12 @@
 		{@render extras(row)}
 		{#if p && !planRecipe}
 			{#if p.cooked_at}
-				<div class="doneline"><span class="good">✓ Gekookt</span><button class="link" onclick={() => act(`k-${d}`, () => kitchen.undoCooked(p), 'Teruggezet; je voorraad klopt weer')} disabled={busy === `k-${d}`}>Ongedaan maken</button></div>
+				<div class="doneline"><span class="good">✓ Gekookt</span><span class="links">{#if p.kind === 'recept' && r}<button class="link" onclick={() => adjust(p.id)} disabled={busy === `k-${p.id}`}>Restjes of aanpassen</button>{/if}<button class="link" onclick={() => uncook(p.id)} disabled={busy === `k-${p.id}`}>Ongedaan</button></span></div>
 			{:else if p.skipped}
 				<div class="doneline"><span class="muted">Niet gekookt</span></div>
 			{:else if p.kind === 'recept' && r}
 				<div class="two">
-					<button class="btn small primary" onclick={() => openDay(d, 'diner', true)}>Gekookt</button>
+					<button class="btn small primary" onclick={() => cookNow(p, `k-${p.id}`)} disabled={busy === `k-${p.id}`}>Gekookt</button>
 					{#if p.cooking_at}<button class="btn small" onclick={() => openDay(d, 'diner', false, null, true)}>Verder koken</button>{:else}<button class="btn small" onclick={() => { recipeId = r.id; recipeOpen = true; }}>Recept bekijken</button>{/if}
 				</div>
 			{/if}
@@ -621,6 +667,9 @@
 	.today .price > span { font-size: 17px; font-weight: 700; }
 	.who { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0; border: none; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
 	.doneline { min-height: 44px; margin: 6px 0 -8px; padding-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); font-size: 15px; }
+	.links { display: flex; gap: 14px; }
+	.sumrow { display: flex; align-items: center; gap: 4px; margin: -8px 0 -6px; }
+	.sumrow .sum { flex: 1; min-width: 0; margin: 0; }
 	.link { min-height: 44px; padding: 0; border: none; background: none; color: var(--green); font-size: 14px; font-weight: 600; cursor: pointer; }
 
 	.openbar { min-height: 44px; margin: -4px 0 -10px; padding: 0 2px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; }

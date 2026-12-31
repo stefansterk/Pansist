@@ -8,7 +8,7 @@
 	import { allergyText, kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
-	import { fmtDate, fmtEuro } from '#lib/format.js';
+	import { cap, daysUntil, fmtDate, fmtEuro } from '#lib/format.js';
 	import { MEAL_TYPES } from '#lib/types.js';
 	import { ALLERGENS, allergyHits } from '#lib/allergens.js';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
@@ -37,6 +37,25 @@
 		})
 	);
 	let editing = $state(false);
+
+	// ---------- inplannen ----------
+	const days = $derived(kitchen.daysFor(recipeId));
+	const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' });
+	const shortDay = (d: string) => { const n = daysUntil(d); return n === 0 ? 'Vandaag' : n === 1 ? 'Morgen' : cap(new Date(d + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric' })); };
+	const soon = $derived(kitchen.upcomingOf(recipeId).slice(0, 2).map((p) => shortDay(p.date).toLowerCase()));
+	let planning = $state('');
+	async function planOn(d: string) {
+		planning = d;
+		try {
+			const p = await kitchen.planOn(recipeId, d);
+			toast.show(`${kitchen.recipe(recipeId)?.name} staat op ${longDay(d)}`, 'ok', 7000, { label: 'Ongedaan', run: () => { kitchen.clearPlan(p.id).catch((e) => toast.show(friendlyError(e), 'warn')); } });
+			onClose();
+		} catch (e) {
+			toast.show(friendlyError(e), 'warn');
+		} finally {
+			planning = '';
+		}
+	}
 	// Voor hoeveel personen: standaard het hele huishouden, bij bakken het recept zelf.
 	// svelte-ignore state_referenced_locally
 	let persons = $state((kitchen.recipe(recipeId)?.meal_type ?? 'diner') === 'bakken' ? (kitchen.recipe(recipeId)?.servings ?? 1) : Math.max(1, kitchen.members.length));
@@ -88,9 +107,17 @@
 		<div class="sub" style="margin: 0">
 			{[r.yield_label ? `levert ${r.yield_label}` : `${r.servings} ${baking ? (r.servings === 1 ? 'portie' : 'porties') : r.servings === 1 ? 'persoon' : 'personen'}`, r.prep_minutes ? `${r.prep_minutes} min` : null].filter(Boolean).join(' · ')}{#each kitchen.dietsOf(r) as d, i (d)}{i ? ' of ' : ' · '}<DietMark diet={d} />{/each}{[cost ? `${cost.complete ? '' : '± '}${baking ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}` : null, kitchen.isWholegrain(r.id) ? 'volkoren' : kitchen.canWholegrain(r.id) ? 'kan volkoren' : null, last ? `laatst ${fmtDate(last)}` : null].filter(Boolean).map((t) => ` · ${t}`).join('')}
 		</div>
-		{#snippet planBtn()}<button class="btn primary" onclick={() => onPlan?.(r.id)}>Inplannen{r.meal_type && r.meal_type !== 'diner' ? ` bij ${MEAL_TYPES.find((t) => t.id === r.meal_type)!.name.toLowerCase()}` : ''}</button>{/snippet}
-		<div class={{ row3: onPlan && !controls.low }}>
-			{#if onPlan && !controls.low}{@render planBtn()}{/if}
+		{#snippet planRow()}
+			<div class="plan" role="group" aria-label="Inplannen">
+				<span class="pl">Inplannen{r.meal_type && r.meal_type !== 'diner' ? ` bij ${MEAL_TYPES.find((t) => t.id === r.meal_type)!.name.toLowerCase()}` : ''} op{#if soon.length}<span class="sub">staat al op {soon.join(' en ')}</span>{/if}</span>
+				<div class="days">
+					{#each days as d (d)}<button class="btn" onclick={() => planOn(d)} disabled={!!planning} aria-label={`Inplannen op ${longDay(d)}`}>{shortDay(d)}</button>{/each}
+					<button class="btn" onclick={() => onPlan?.(r.id)} disabled={!!planning}>Anders</button>
+				</div>
+			</div>
+		{/snippet}
+		{#if onPlan && !controls.low}{@render planRow()}{/if}
+		<div>
 			<button class="btn" onclick={() => kitchen.toggleFavorite(r)} aria-pressed={r.favorite}><span class={{ liked: r.favorite }}><Heart on={r.favorite} /></span>Favoriet</button>
 		</div>
 		{#if bad && (bad.allergy.length || bad.avoid.length)}
@@ -167,7 +194,7 @@
 			<button class="btn" onclick={() => (editing = true)}>Wijzigen</button>
 			<button class="btn del" onclick={() => (confirmDelete = true)}>Verwijderen</button>
 		</div>
-		{#if onPlan && controls.low}<div class="savebar"><button class="closes btn" onclick={onClose}>Sluiten</button>{@render planBtn()}</div>{/if}
+		{#if onPlan && controls.low}<div class="savebar one">{@render planRow()}<button class="closes btn" onclick={onClose}>Sluiten</button></div>{/if}
 	</div>
 	<Confirm bind:open={confirmDelete} title={`${r.name} verwijderen?`} text={deleteText} confirmLabel="Verwijderen" danger onConfirm={async () => { await kitchen.archiveRecipe(r.id); onClose(); }} />
 {/if}
@@ -180,6 +207,13 @@
 	.step { display: flex; align-items: center; gap: 6px; }
 	.step output { min-width: 66px; text-align: center; font-weight: 600; }
 	.deal { margin-left: 6px; font-size: 12px; font-weight: 700; background: #fdf0d2; color: #8a5300; padding: 2px 7px; border-radius: 999px; }
+	.plan { display: grid; gap: 6px; }
+	.pl { font-size: 14px; font-weight: 600; }
+	.pl .sub { margin: 0 0 0 8px; font-weight: 400; }
+	.days { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+	.days .btn { padding: 0 4px; font-size: 15px; white-space: nowrap; color: var(--green-ink); }
+	.days .btn:last-child { color: var(--ink); font-weight: 400; }
+	.savebar.one { grid-template-columns: 1fr; }
 	.row3 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 	h3 { margin: 0 0 8px; font-size: 15px; }
 	.ings { list-style: none; margin: 0; padding: 0; }

@@ -715,12 +715,12 @@ class Shopping {
 		return h;
 	}
 
-	async addManual(name: string, product_id: string | null, qty: number | null, store_id: string | null) {
+	async addManual(name: string, product_id: string | null, qty: number | null, store_id: string | null, unit: string | null = null) {
 		const household_id = this.hh();
 		const p = product_id ? pantry.product(product_id) : undefined;
 		const { data, error } = await supabase!
 			.from('shopping_items')
-			.insert({ household_id, product_id, name: (p?.name ?? name).trim().slice(0, 80), qty, unit: p ? p.unit : null, store_id: store_id ?? p?.store_id ?? null, source: 'handmatig', added_by: auth.session?.user.id })
+			.insert({ household_id, product_id, name: (p?.name ?? name).trim().slice(0, 80), qty, unit: p ? p.unit : qty ? unit : null, store_id: store_id ?? p?.store_id ?? null, source: 'handmatig', added_by: auth.session?.user.id })
 			.select()
 			.single();
 		if (error) throw error;

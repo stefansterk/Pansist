@@ -7,6 +7,7 @@
 	import FillOrder from '#lib/components/FillOrder.svelte';
 	import PlanDelivery from '#lib/components/PlanDelivery.svelte';
 	import AskPrice from '#lib/components/AskPrice.svelte';
+	import QuickAdd from '#lib/components/QuickAdd.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import Dock from '#lib/components/Dock.svelte';
@@ -30,7 +31,6 @@
 	import { CHEAPEST, planSum } from '#lib/listPlan.js';
 	import { minPacks, offerTerms, packsFor } from '#lib/offers.js';
 	import { fmtIngredientQty } from '#lib/ingredients.js';
-	import { matching } from '#lib/matchOrder.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import UsualCard from '#lib/components/UsualCard.svelte';
@@ -52,7 +52,6 @@
 		const w = page.url.searchParams.get('winkel');
 		if (w) store = w;
 	});
-	let text = $state('');
 	let error = $state('');
 	let busy = $state('');
 	let showLater = $state(false);
@@ -102,8 +101,6 @@
 	let routeOpen = $state(false);
 	const routeLearned = $derived(activeStore?.kind === 'winkel' && routes.learned(activeStore.id));
 
-	const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-	const suggestions = $derived(text.trim().length < 2 ? [] : matching(pantry.products, text, (p) => p.name).slice(0, 5));
 
 	const qtyText = (l: Line) => {
 		const p = l.product_id ? pantry.product(l.product_id) : undefined;
@@ -123,32 +120,15 @@
 		}
 	}
 
-	async function add(e?: SubmitEvent, productId?: string) {
-		e?.preventDefault();
-		const name = text.trim();
-		if (!name && !productId) return;
-		const match = productId ?? pantry.products.find((p) => norm(p.name) === norm(name))?.id ?? null;
-		error = '';
-		await run('add', () => shopping.addManual(name, match, null, store !== 'alle' && store !== 'geen' ? store : null));
-		// Na het toevoegen meteen verder kunnen typen; bij een fout blijft de tekst staan.
-		if (!error) {
-			added = [pantry.product(match ?? '')?.name ?? name, ...added];
-			text = '';
-		}
-		addInput?.focus();
-	}
-
 	let addOpen = $state(false);
-	let addInput = $state<HTMLInputElement>();
-	let added = $state<string[]>([]);
+	let quick = $state<{ focus: () => void }>();
+	let addRound = $state(0);
 	function openAdd() {
-		added = [];
-		text = '';
-		error = '';
+		addRound++;
 		addOpen = true;
 		// Meteen tekenen en focussen binnen de tik, anders opent het toetsenbord op de telefoon niet.
 		flushSync();
-		addInput?.focus();
+		quick?.focus();
 	}
 
 	// Kosten: per regel de prijs bij de winkel van die regel, anders de goedkoopste bekende
@@ -905,21 +885,7 @@
 </Sheet>
 
 <Sheet bind:open={addOpen} title={activeStore ? `Toevoegen aan ${activeStore.name}` : 'Toevoegen aan je lijst'}>
-	<div class="stack">
-		{#if added.length}<p class="sub" style="margin: 0" role="status">Toegevoegd: {added.join(', ')}</p>{/if}
-		{#if error}<div class="error" role="alert">{error}</div>{/if}
-		{#if suggestions.length}
-			<div class="sugg">
-				{#each suggestions as p (p.id)}
-					<button onclick={() => add(undefined, p.id)} disabled={busy === 'add'}>+ {p.name}</button>
-				{/each}
-			</div>
-		{/if}
-		<form class="addrow" onsubmit={add}>
-			<input class="input" placeholder="Bijv. koffie" bind:value={text} bind:this={addInput} aria-label="Iets toevoegen aan de lijst" autocomplete="off" enterkeyhint="done" />
-			<button class="btn primary" disabled={busy === 'add' || !text.trim()}>Voeg toe</button>
-		</form>
-	</div>
+	{#key addRound}<QuickAdd bind:this={quick} store={store !== 'alle' && store !== 'geen' ? store : null} />{/key}
 </Sheet>
 
 <Confirm bind:open={rmOpen} title="Van de lijst halen?" text={`Er wordt nu gewinkeld bij ${pantry.store(rmLine?.store_id ?? '')?.name ?? 'deze winkel'}. Misschien ligt ${rmLine?.name ?? 'dit'} al in de kar.`} confirmLabel="Toch weghalen" danger onConfirm={() => run('rm', () => removeNow(rmLine!))} />
@@ -979,9 +945,6 @@
 	.whoget button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.whoget .fair { padding: 0 13px; border-style: dashed; }
 	.offline { background: var(--yellow); color: #13251d; border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; }
-	.addrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-	.sugg { display: flex; flex-wrap: wrap; gap: 8px; }
-	.sugg button { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
 	.chips button.on { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }

@@ -7,7 +7,7 @@
 	import { addDaysISO, agoText, fmtEuro, fmtPack, todayISO } from '#lib/format.js';
 
 	/** Wat kost het? Na het afvinken (item), of los voor een product op de lijst. */
-	let { item, product, storeId = null, onDone }: { item?: ShoppingItem; product?: string | null; storeId?: string | null; onDone: () => void } = $props();
+	let { item, product, storeId = null, onDone, onSkip }: { item?: ShoppingItem; product?: string | null; storeId?: string | null; onDone: () => void; /** Bij een reeks vragen: overslaan is iets anders dan opslaan. */ onSkip?: () => void } = $props();
 
 	// svelte-ignore state_referenced_locally
 	const p = pantry.product(item?.product_id ?? product ?? '');
@@ -65,7 +65,7 @@
 		{#if elsewhere}<p class="note" style="margin: 0">Goedkoper bij {pantry.store(elsewhere.store_id)?.name ?? 'een andere winkel'}: {fmtEuro(elsewhere.price)}{elsewhere.seen ? `, ${agoText(elsewhere.seen.on)} gezien door een ander` : ''}</p>{/if}
 		{#if error}<div class="error" role="alert">{error}</div>{/if}
 		<div class="two">
-			<button type="button" class="btn" onclick={onDone}>{item ? 'Overslaan' : 'Annuleren'}</button>
+			<button type="button" class="btn" onclick={onSkip ?? onDone}>{onSkip || item ? 'Overslaan' : 'Annuleren'}</button>
 			<button class="btn primary" disabled={busy}>{busy ? 'Opslaan…' : 'Opslaan'}</button>
 		</div>
 	</form>

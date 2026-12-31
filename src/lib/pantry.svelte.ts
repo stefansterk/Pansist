@@ -240,6 +240,10 @@ class Pantry {
 		if (!on) this.shared = [];
 		await this.loadShared();
 	}
+	/** Is er zelf al eens een prijs ingevuld? */
+	priced(pid: string): boolean {
+		return this.ownOf(pid).length > 0;
+	}
 	private ownOf(pid: string) {
 		return this.priceBy.get(pid) ?? [];
 	}

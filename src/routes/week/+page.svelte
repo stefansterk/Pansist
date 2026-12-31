@@ -30,6 +30,9 @@
 	import DishFacts from '#lib/components/DishFacts.svelte';
 	import QuickShop from '#lib/components/QuickShop.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
+	import FillIn from '#lib/components/FillIn.svelte';
+	import { fillIn } from '#lib/fillIn.svelte.js';
+	import { tick } from 'svelte';
 
 	$effect(() => {
 		if (auth.member) {
@@ -51,6 +54,7 @@
 	let cooksOpen = $state(false);
 	let aiOpen = $state(false);
 	let checkOpen = $state(false);
+	let fillGaps = $state(false);
 	let shopDate = $state('');
 	let shopOpen = $state(false);
 	let recipeOpen = $state(false);
@@ -167,13 +171,38 @@
 	// ---------- nog niet duidelijk of het gekookt is ----------
 	const ask = $derived(ready && offset === 0 ? kitchen.toConfirm[0] : undefined);
 	const askName = $derived(ask ? (ask.kind === 'restjes' ? `Restjes${ask.note ? `: ${ask.note}` : ''}` : (kitchen.recipe(ask.recipe_id)?.name ?? 'Gerecht')) : '');
-	// Meldingen in één regel; pas na een tik staan ze onder elkaar.
-	const doubts = $derived(offset === 0 && ready ? pantry.doubts.length : 0);
-	const noteCount = $derived(offset === 0 ? [expired.length, soon.length, doubts, ask ? 1 : 0].filter(Boolean).length : 0);
-	const noteText = $derived.by(() => {
-		const rest = noteCount - 1;
-		return expired.length || soon.length ? (rest ? `en nog ${rest} ${rest === 1 ? 'melding' : 'meldingen'}` : '') : `${noteCount} meldingen`;
+	/** Een lege dag waarop een van de voorstellen dit product opmaakt. */
+	const dayFor = (pid: string, until: string): string => {
+		const p = pantry.product(pid);
+		const same = p ? pantry.setOf(p).map((x) => x.id) : [pid];
+		return dates.find((d) => d >= todayISO() && d <= until && !kitchen.plan(d) && kitchen.suggestions(d).some(({ r, choices }) => kitchen.needs(r.id, r.servings, choices).needs.some((n) => same.includes(n.product_id)))) ?? '';
+	};
+	const list = (names: string[]) => (names.length > 2 ? `${names.slice(0, 2).join(', ')} en nog ${names.length - 2}` : names.join(' en '));
+	type Todo = { id: string; text: string; sub?: string; tone?: 'exp' | 'soon'; label: string; run: () => void; no?: () => void };
+	/** Wat nu aandacht vraagt, belangrijkste eerst: elk met één knop. */
+	const todos = $derived.by<Todo[]>(() => {
+		if (offset !== 0 || !ready || planRecipe) return [];
+		const out: Todo[] = [];
+		if (expired.length) out.push({ id: 'over', text: list(expired.map((p) => p.name)), sub: 'over datum', tone: 'exp', label: 'Nakijken', run: () => goto(resolve('/voorraad')) });
+		for (const u of soon.slice(0, 2)) {
+			const left = daysUntil(u.expires);
+			const d = dayFor(u.product_id, u.expires);
+			out.push({ id: `op-${u.product_id}`, text: pantry.product(u.product_id)?.name ?? '', sub: left <= 0 ? 'moet vandaag op' : left === 1 ? 'moet uiterlijk morgen op' : `moet op voor ${fmtDate(addDaysISO(u.expires, 1))}`, tone: 'soon', label: d ? 'Kies gerecht' : 'Bekijk', run: () => (d ? showDay(d) : goto(resolve('/voorraad'))) });
+		}
+		const row = rows.find((x) => x.d === addDaysISO(todayISO(), 1));
+		const get = row ? missingOf(row) : [];
+		if (row && get.length) out.push({ id: 'halen', text: `Nog ${row.c!.missing.length} halen voor morgen`, sub: list(get), label: 'Bekijk', run: () => { shopDate = row.d; shopOpen = true; } });
+		const doubts = pantry.doubts.filter((x) => !expired.includes(x.p)).length;
+		if (doubts) out.push({ id: 'check', text: 'Klopt de voorraad nog?', sub: `${doubts} ${doubts === 1 ? 'product' : 'producten'} om na te kijken`, label: 'Nakijken', run: () => (checkOpen = true) });
+		// Alleen als er verder niet veel is, en na een ronde een week niet.
+		if (auth.canEdit && shopping.loaded && out.length + (ask ? 1 : 0) < 3 && fillIn.products > 2 && !fillIn.hidden) out.push({ id: 'vul', text: 'Gegevens aanvullen', sub: `van ${fillIn.products} producten mist iets, zoals een prijs`, label: 'Begin', run: () => (fillGaps = true), no: () => fillIn.hide() });
+		return out;
 	});
+	const shown = $derived(notesOpen ? todos : todos.slice(0, ask ? 2 : 3));
+	function showDay(d: string) {
+		pickDay = d;
+		tick().then(() => document.querySelector(`[data-day="${d}"]`)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+	}
 	function confirmYes(p: MealPlan) {
 		if (p.kind === 'restjes') return act('ask', () => kitchen.eatLeftover(p));
 		openDay(p.date, p.meal, true, p.id);
@@ -310,29 +339,27 @@
 		{/if}
 
 		{#if offset === 0 && shopping.loaded}<DeliveryAlerts />{/if}
-		{#if noteCount && !planRecipe}
-			<div class="card box">
-				{#if noteCount > 1}
-					<button class="line notes" onclick={() => (notesOpen = !notesOpen)} aria-expanded={notesOpen}>
-						{#if expired.length}<span class="bd exp">{expired.length} over datum</span>{:else if soon.length}<span class="bd soon">{soon.length} bijna over datum</span>{/if}
-						<span class="grow muted">{noteText}</span>{@render arrow(notesOpen)}
-					</button>
+		{#if (ask || todos.length) && !planRecipe}
+			<section class="card box todo" aria-labelledby="nu-te-doen">
+				<h2 id="nu-te-doen">Nu te doen</h2>
+				{#if ask}
+				<div class="ask" role="group" aria-label="Gekookt?">
+					<div><strong>{askName}</strong>, {weekday(ask.date)} {dayNum(ask.date)}{ask.meal !== 'diner' ? ` (${MEAL_NAMES[ask.meal].toLowerCase()})` : ''}. {ask.kind === 'restjes' ? 'Zijn deze restjes opgegeten?' : ask.meal === 'diner' ? 'Is dit gekookt?' : 'Is dit gemaakt?'}</div>
+					<div class="two">
+						<button class="btn small primary" onclick={() => confirmYes(ask)} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Ja, op' : ask.meal === 'diner' ? 'Gekookt' : 'Gemaakt'}</button>
+						<button class="btn small" onclick={() => act('ask', () => kitchen.skip(ask), ask.kind === 'restjes' ? 'De restjes blijven bewaard' : 'Niet gekookt; je voorraad blijft zoals hij is')} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Nee' : ask.meal === 'diner' ? 'Niet gekookt' : 'Niet gemaakt'}</button>
+					</div>
+				</div>
 				{/if}
-				{#if noteCount === 1 || notesOpen}
-					{#if ask}
-						<div class="ask" role="group" aria-label="Gekookt?">
-							<div><strong>{askName}</strong>, {weekday(ask.date)} {dayNum(ask.date)}{ask.meal !== 'diner' ? ` (${MEAL_NAMES[ask.meal].toLowerCase()})` : ''}. {ask.kind === 'restjes' ? 'Zijn deze restjes opgegeten?' : ask.meal === 'diner' ? 'Is dit gekookt?' : 'Is dit gemaakt?'}</div>
-							<div class="two">
-								<button class="btn small primary" onclick={() => confirmYes(ask)} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Ja, op' : ask.meal === 'diner' ? 'Gekookt' : 'Gemaakt'}</button>
-								<button class="btn small" onclick={() => act('ask', () => kitchen.skip(ask), ask.kind === 'restjes' ? 'De restjes blijven bewaard' : 'Niet gekookt; je voorraad blijft zoals hij is')} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Nee' : ask.meal === 'diner' ? 'Niet gekookt' : 'Niet gemaakt'}</button>
-							</div>
-						</div>
-					{/if}
-					{#if expired.length}<a class="line" href={resolve('/voorraad')}><span class="bd exp">Over datum</span><span class="grow">{expired.map((p) => p.name).join(', ')}</span><span class="muted" aria-hidden="true">›</span></a>{/if}
-					{#if soon.length}<a class="line" href={resolve('/voorraad')}><span class="bd soon">Bijna</span><span class="grow">{soon.map((u) => `${pantry.product(u.product_id)?.name} (${fmtDate(u.expires)})`).join(', ')}</span><span class="muted" aria-hidden="true">›</span></a>{/if}
-					{#if doubts}<button class="line" onclick={() => (checkOpen = true)}><span class="grow">Snelle voorraadcheck, {doubts} {doubts === 1 ? 'product' : 'producten'}</span><span class="muted" aria-hidden="true">›</span></button>{/if}
-				{/if}
-			</div>
+				{#each shown as t (t.id)}
+					<div class="do">
+						<span class="tx"><strong>{t.text}</strong>{#if t.sub}<span class={['s', t.tone]}>{t.sub}</span>{/if}</span>
+						{#if t.no}<button class="no" onclick={t.no}>Later</button>{/if}
+						<button class="btn small" onclick={t.run} aria-label={`${t.label}: ${t.text}`}>{t.label}</button>
+					</div>
+				{/each}
+				{#if todos.length > shown.length || notesOpen}<button class="line notes" onclick={() => (notesOpen = !notesOpen)} aria-expanded={notesOpen}><span class="grow muted">{notesOpen ? 'Minder tonen' : `Nog ${todos.length - shown.length} ${todos.length - shown.length === 1 ? 'ding' : 'dingen'}`}</span>{@render arrow(notesOpen)}</button>{/if}
+			</section>
 		{/if}
 
 		{#if offset !== 0}<button class="btn link" onclick={() => (offset = 0)}>Terug naar vandaag</button>{/if}
@@ -377,6 +404,10 @@
 
 <Sheet bind:open={checkOpen} title="Voorraad nalopen">
 	<StockCheck onClose={() => (checkOpen = false)} />
+</Sheet>
+
+<Sheet bind:open={fillGaps} title="Gegevens aanvullen">
+	{#if fillGaps}<FillIn onClose={() => (fillGaps = false)} />{/if}
 </Sheet>
 
 <Sheet bind:open={aiOpen} title="Vraag je AI">
@@ -556,13 +587,23 @@
 	.arrow.up { transform: rotate(180deg); }
 	.box { padding: 0 16px; }
 	.line { width: 100%; min-height: 46px; padding: 6px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: none; background: none; color: var(--ink); font-size: 15px; line-height: 1.35; text-align: left; text-decoration: none; }
-	button.line, a.line { cursor: pointer; }
+	button.line { cursor: pointer; }
 	.box > * + * { border-top: 1px solid var(--line); }
 	.notes { font-size: 14px; }
 	.bd { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
 	.bd.exp { background: var(--danger-soft); color: var(--danger); }
 	.bd.soon { background: #fdf0d2; color: #8a5300; }
 	@media (prefers-color-scheme: dark) { .bd.soon { background: #3d3214; color: var(--yellow); } }
+	.todo { padding-top: 12px; padding-bottom: 4px; }
+	.todo h2 { margin: 0; padding-bottom: 6px; font-size: 16px; }
+	.do { min-height: 56px; padding: 8px 0; display: flex; align-items: center; gap: 10px; font-size: 15px; line-height: 1.35; }
+	.do .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+	.do strong { font-weight: 600; }
+	.do .s { display: block; font-size: 14px; color: var(--muted); }
+	.do .s.exp { color: var(--danger); }
+	.do .s.soon { color: var(--amber); }
+	.do .btn { flex-shrink: 0; }
+	.no { min-height: 44px; padding: 0 4px; border: none; background: none; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
 	.ask { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; font-size: 15px; line-height: 1.4; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 	.small { min-height: 44px; padding: 0 12px; font-size: 15px; }

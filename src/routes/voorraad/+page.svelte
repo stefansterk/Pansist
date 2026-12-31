@@ -26,6 +26,8 @@
 	import Grip from '#lib/components/Grip.svelte';
 	import { sorter } from '#lib/sorter.svelte.js';
 	import MergeCheck, { mergesToCheck } from '#lib/components/MergeCheck.svelte';
+	import FillIn from '#lib/components/FillIn.svelte';
+	import { fillIn } from '#lib/fillIn.svelte.js';
 	import KindCheck, { kindsToCheck } from '#lib/components/KindCheck.svelte';
 	import LeftoverForm from '#lib/components/LeftoverForm.svelte';
 	import StockCheck from '#lib/components/StockCheck.svelte';
@@ -69,6 +71,7 @@
 	let detailOpen = $state(false);
 	let checkOpen = $state(false);
 	let kindOpen = $state(false);
+	let fillOpen = $state(false);
 	let mergeOpen = $state(false);
 	const merges = $derived(auth.canEdit ? mergesToCheck() : []);
 	const kinds = $derived(auth.canEdit ? kindsToCheck().length : 0);
@@ -270,6 +273,7 @@
 		{/if}
 
 		{#if counts.inhuis > 0}<button class="card check" onclick={() => (checkOpen = true)}><span>{pantry.doubts.length ? `Snelle voorraadcheck, ${pantry.doubts.length} ${pantry.doubts.length === 1 ? 'product' : 'producten'}` : 'Voorraad nalopen'}{#if checkedLast}<span class="last">{' · '}laatst {fmtDate(checkedLast)}</span>{/if}</span><span class="last" aria-hidden="true">›</span></button>{/if}
+		{#if auth.canEdit && kitchen.loaded && fillIn.products}<button class="card check" onclick={() => (fillOpen = true)}><span>Gegevens aanvullen, {fillIn.products} {fillIn.products === 1 ? 'product' : 'producten'}</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		{#if kinds}<button class="card check" onclick={() => (kindOpen = true)}><span>{kinds} {kinds === 1 ? 'product' : 'producten'} beter indelen</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		{#if merges.length}<button class="card check" onclick={() => (mergeOpen = true)}><span>{merges.length === 1 ? `${merges[0].length} producten lijken` : `${merges.length} keer lijken producten`} hetzelfde</span><span class="last" aria-hidden="true">›</span></button>{/if}
 		{#if controls.low}
@@ -342,6 +346,8 @@
 </Sheet>
 
 <Sheet bind:open={mergeOpen} title="Samenvoegen?"><MergeCheck onClose={() => (mergeOpen = false)} /></Sheet>
+
+<Sheet bind:open={fillOpen} title="Gegevens aanvullen">{#if fillOpen}<FillIn onClose={() => (fillOpen = false)} />{/if}</Sheet>
 
 <Sheet bind:open={kindOpen} title="Andere soort?"><KindCheck onClose={() => (kindOpen = false)} /></Sheet>
 

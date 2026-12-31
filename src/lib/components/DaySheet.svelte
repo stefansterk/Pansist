@@ -2,6 +2,7 @@
 	import { controls } from '#lib/controls.svelte.js';
 	import { kitchen, AWAY, awayName, EXTRAS, MEAL_NAMES, type Need } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
+	import SpareTip from './SpareTip.svelte';
 	import RecipeForm from './RecipeForm.svelte';
 	import { stick, toTop } from '#lib/stick.js';
 	import { inProductUnit } from '#lib/ingredients.js';
@@ -166,6 +167,12 @@
 		kitchen.deduction(allUse).map((n) => ({ ...n, p: pantry.product(n.product_id), uses: n.uses.map((u) => ({ u, q: pantry.product(u.product_id)! })) }))
 	);
 
+	// Vandaag aan het koken: wat blijft er over dat daarna niet meer opgaat?
+	const spare = $derived(date === todayISO() && recipeId && (cooking || cookStep) ? kitchen.finishUp(allUse, [...(existing ? [existing.id] : []), ...made.map((m) => m.p.id)]) : []);
+	/** Producten waarvan de rest er ook in gaat. */
+	let allIn = $state<string[]>([]);
+	const extraOf = (id: string) => (allIn.includes(id) ? (spare.find((s) => s.product_id === id)?.rest ?? 0) : 0);
+
 	const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
 	const row = () => {
@@ -306,10 +313,11 @@
 		// Vastzetten wat op het scherm staat: tijdens het opslaan mag het voorstel niet meer veranderen.
 		const use = needs.needs;
 		const also = made;
+		const rest = spare.filter((s) => allIn.includes(s.product_id)).map((s) => ({ product_id: s.product_id, qty: s.rest }));
 		const left = recipe && variant ? `${recipe.name} (${variant})` : (recipe?.name ?? '');
 		try {
 			const plan = await kitchen.savePlan({ ...row(), cooks: cooks.length || !cooking || !auth.member ? cooks : [auth.member.id] });
-			await kitchen.markCooked(plan as MealPlan, use);
+			await kitchen.markCooked(plan as MealPlan, use, rest);
 			for (const m of also) await kitchen.markCooked(m.p, m.use);
 			if (leftPortions > 0 && recipe) await kitchen.addLeftover(left, recipe.id, leftPortions, leftIn);
 			onDone();
@@ -353,7 +361,7 @@
 		<button class="btn" onclick={() => (moving = false)}>Terug</button>
 	</div>
 {:else if cooking && !cookStep && recipe}
-	<CookMode rid={recipe.id} portions={cookN} {choices} onStop={stopCooking} onBack={() => (cooking = false)} onCooked={() => (cookStep = true)} />
+	<CookMode rid={recipe.id} portions={cookN} {choices} {spare} {allIn} onAll={(id) => (allIn = toggle(allIn, id))} onStop={stopCooking} onBack={() => (cooking = false)} onCooked={() => (cookStep = true)} />
 {:else if cookStep && recipe}
 	<div class="stack" {@attach toTop}>
 		{#if open.length}
@@ -368,7 +376,8 @@
 		<ul class="card plain">
 			{#each deductRows as { product_id, p, uses, short } (product_id)}
 				{#each uses as { u, q } (u.product_id)}
-					<li><span>{q.id !== p?.id ? nameNextTo(q, p) : q.name}{#if q.id !== p?.id}<br /><span class="sub" style="margin: 0">in plaats van {p ? nameNextTo(p, q) : ''}</span>{/if}</span><span class="sub">{fmtAmount(q, u.qty)}{short ? ' (alles wat er was)' : ''}</span></li>
+					<li><span>{q.id !== p?.id ? nameNextTo(q, p) : q.name}{#if q.id !== p?.id}<br /><span class="sub" style="margin: 0">in plaats van {p ? nameNextTo(p, q) : ''}</span>{/if}</span><span class="sub">{fmtAmount(q, u.qty + extraOf(u.product_id))}{short ? ' (alles wat er was)' : ''}</span></li>
+					{#each spare.filter((s) => s.product_id === u.product_id) as s (s.product_id)}<li class="tip"><SpareTip {s} on={allIn.includes(s.product_id)} after onToggle={() => (allIn = toggle(allIn, s.product_id))} /></li>{/each}
 				{:else}
 					<li><span>{p?.name}</span><span class="sub">niet in huis</span></li>
 				{/each}
@@ -612,6 +621,7 @@
 {/if}
 
 <style>
+	.plain li.tip { display: block; border-top: none; padding-top: 0; }
 	.three { grid-template-columns: 50px 1fr 1.4fr; }
 	:global(.left) .three { grid-template-columns: 1.4fr 1fr 50px; }
 	:global(.left) .three .shut { order: 1; }

@@ -17,6 +17,7 @@ import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, typ
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
 import { isLoose } from './packs';
+import { keeps, openDays, surplus, type Surplus } from './finishUp';
 import { addDaysISO, daysUntil, fmtQty } from './format';
 import { allergyHits, mentions, counted } from './allergens';
 
@@ -1090,11 +1091,40 @@ class Kitchen {
 		});
 	}
 
-	/** Gekookt: haalt de ingrediënten van de voorraad af en markeert de dag. */
-	async markCooked(p: MealPlan, deduct: Need[]) {
+	/**
+	 * Wat er na dit gerecht overblijft en daarna niet meer opgaat voordat het over datum is. now = de maaltijden die nu gemaakt worden.
+	 * Wat jullie altijd in huis willen hebben slaan we over: dat gaat ook buiten de gerechten om op.
+	 */
+	finishUp(use: Need[], now: string[]): (Surplus & { product_id: string; /** Het ingrediënt waarvoor het gebruikt wordt. */ need_id: string })[] {
+		const today = todayISO();
+		const left = new Map<string, number>();
+		const taken = new Map<string, { qty: number; need_id: string }>();
+		for (const n of this.deduction(use)) for (const u of n.uses) taken.set(u.product_id, { qty: (taken.get(u.product_id)?.qty ?? 0) + u.qty, need_id: taken.get(u.product_id)?.need_id ?? n.product_id });
+		const have = (id: string) => left.get(id) ?? Math.max(0, pantry.usableOf(id) - (taken.get(id)?.qty ?? 0));
+		const later = new Map<string, { date: string; qty: number }[]>();
+		const plans = this.plans
+			.filter((p) => p.kind === 'recept' && p.recipe_id && !p.cooked_at && !p.skipped && p.date >= today && !now.includes(p.id))
+			.sort((a, b) => a.date.localeCompare(b.date));
+		for (const p of plans)
+			for (const n of this.needs(p.recipe_id!, this.cookPortions(p), p.choices).needs)
+				for (const u of pantry.allocate(n.product_id, n.qty, have, n.exact).uses) {
+					left.set(u.product_id, have(u.product_id) - u.qty);
+					later.set(u.product_id, [...(later.get(u.product_id) ?? []), { date: p.date, qty: u.qty }]);
+				}
+		return [...taken].flatMap(([product_id, t]) => {
+			const p = pantry.product(product_id);
+			if (!p || p.min_qty > 0 || keeps(p)) return [];
+			const s = surplus({ lots: pantry.batchesOf(product_id), pack: p.pack, use: t.qty, open: pantry.isWeighed(p) ? null : openDays(p), later: later.get(product_id) ?? [], today });
+			return s ? [{ ...s, product_id, need_id: t.need_id }] : [];
+		});
+	}
+
+	/** Gekookt: haalt de ingrediënten van de voorraad af en markeert de dag. extra = wat er van een product nog bij ging om het op te maken. */
+	async markCooked(p: MealPlan, deduct: Need[], extra: { product_id: string; qty: number }[] = []) {
 		const used: Used[] = [];
 		for (const n of this.deduction(deduct))
 			for (const u of n.uses) used.push(...(await pantry.use(u.product_id, Math.min(u.qty, pantry.stockOf(u.product_id)))));
+		for (const x of extra) if (pantry.stockOf(x.product_id) > 0) used.push(...(await pantry.use(x.product_id, Math.min(x.qty, pantry.stockOf(x.product_id)))));
 		await this.savePlan({ ...p, cooked_at: new Date().toISOString(), cooking_at: null, skipped: false, used: used.length ? used : null });
 	}
 

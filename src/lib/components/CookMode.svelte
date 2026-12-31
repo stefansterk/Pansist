@@ -3,9 +3,10 @@
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
 	import type { Choices } from '#lib/types.js';
+	import SpareTip from './SpareTip.svelte';
 
 	/** Tijdens het koken: ingrediënten klaarzetten en stappen afvinken. Het scherm blijft aan. */
-	let { rid, portions, choices, onBack, onCooked, onStop }: { rid: string; portions: number; choices: Choices; onBack: () => void; onCooked: () => void; onStop: () => void } = $props();
+	let { rid, portions, choices, spare = [], allIn = [], onAll, onBack, onCooked, onStop }: { rid: string; portions: number; choices: Choices; /** Wat er overblijft en daarna niet meer opgaat. */ spare?: ReturnType<typeof kitchen.finishUp>; allIn?: string[]; onAll?: (id: string) => void; onBack: () => void; onCooked: () => void; onStop: () => void } = $props();
 
 	const recipe = $derived(kitchen.recipe(rid));
 	const factor = $derived(portions / (recipe?.servings || 1));
@@ -16,6 +17,8 @@
 			return { i, q: i.qty === null ? '' : fmtIngredientQty(i.qty * factor, i.unit), short: !!p && need !== null && !pantry.covered(p.id, need) };
 		})
 	);
+	/** Staat een product er twee keer in, dan hoort de tip bij de eerste. */
+	const tipsOf = (id: string, pid: string | null) => (rows.find((r) => r.i.product_id === pid)?.i.id === id ? spare.filter((s) => s.need_id === pid) : []);
 	const steps = $derived((recipe?.steps ?? '').split('\n').map((s) => s.trim()).filter(Boolean));
 	let gotI = $state<string[]>([]);
 	let doneS = $state<number[]>([]);
@@ -44,7 +47,8 @@
 			<li><label class={{ done: gotI.includes(i.id) }}>
 				<input type="checkbox" checked={gotI.includes(i.id)} onchange={() => (gotI = gotI.includes(i.id) ? gotI.filter((x) => x !== i.id) : [...gotI, i.id])} />
 				<span class="t"><strong>{q}</strong> {i.name}{#if short}<span class="short">niet genoeg in huis</span>{/if}</span>
-			</label></li>
+			</label>
+			{#each tipsOf(i.id, i.product_id) as s (s.product_id)}<div class="tip"><SpareTip {s} on={allIn.includes(s.product_id)} other={s.product_id !== i.product_id} onToggle={() => onAll?.(s.product_id)} /></div>{/each}</li>
 		{:else}
 			<li class="sub">Dit gerecht heeft nog geen ingrediënten.</li>
 		{/each}
@@ -75,6 +79,7 @@
 	label { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; line-height: 1.45; cursor: pointer; }
 	input { width: 24px; height: 24px; accent-color: var(--green); flex-shrink: 0; margin: 0; }
 	.t { flex: 1; min-width: 0; }
+	.tip { padding: 0 0 12px 36px; }
 	.done .t { color: var(--muted); text-decoration: line-through; }
 	.short { display: block; font-size: 13px; font-weight: 600; color: #b06a00; }
 	@media (prefers-color-scheme: dark) { .short { color: var(--yellow); } }

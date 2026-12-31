@@ -1132,7 +1132,7 @@ class Kitchen {
 	 * Gekookt zoals het gepland stond, met de gangen van die avond en de extra porties als restjes. Geeft terug hoeveel producten
 	 * er afgeboekt zijn, van hoeveel er te weinig was, en hoe alles weer terug kan.
 	 */
-	async cookAsPlanned(p: MealPlan): Promise<{ count: number; short: number; undo: () => Promise<void> }> {
+	async cookAsPlanned(p: MealPlan): Promise<{ count: number; short: number; rest: Leftover | null; undo: () => Promise<void> }> {
 		const list = [p, ...(p.meal === 'diner' ? this.openCourses(p.date).filter((c) => c.recipe_id) : [])];
 		const done: string[] = [];
 		let rest: Leftover | null = null;
@@ -1149,10 +1149,20 @@ class Kitchen {
 			await this.markCooked(x, needs);
 			done.push(x.id);
 		}
+		if ((p.extra_portions ?? 0) > 0) rest = await this.keepLeftover(p, p.extra_portions!);
+		return { count: new Set(done.flatMap((id) => (this.plans.find((q) => q.id === id)?.used ?? []).map((u) => u.product_id))).size, short, rest, undo };
+	}
+	/** Tot en met welke dag restjes van een maaltijd in de koelkast goed zijn, gerekend vanaf de dag dat hij gekookt is. */
+	leftUntil(p: Pick<MealPlan, 'date'>) {
+		return addDaysISO(p.date, this.prefs.fridge_days);
+	}
+	/** Bewaart restjes van een geplande maaltijd in de koelkast; null als ze al over datum zouden zijn. */
+	async keepLeftover(p: MealPlan, portions: number): Promise<Leftover | null> {
 		const r = this.recipe(p.recipe_id);
-		const variant = this.variantOf(p.recipe_id, p.choices);
-		if (r && (p.extra_portions ?? 0) > 0) rest = await this.addLeftover(variant ? `${r.name} (${variant})` : r.name, r.id, p.extra_portions!);
-		return { count: new Set(done.flatMap((id) => (this.plans.find((q) => q.id === id)?.used ?? []).map((u) => u.product_id))).size, short, undo };
+		const until = this.leftUntil(p);
+		if (!r || until < todayISO()) return null;
+		const variant = this.variantOf(r.id, p.choices);
+		return this.addLeftover(variant ? `${r.name} (${variant})` : r.name, r.id, portions, 'koelkast', until);
 	}
 
 	/** De eerste dagen waarop een gerecht past: een lege avond, bij een gang een avond waarop gekookt wordt, anders gewoon de eerste. */

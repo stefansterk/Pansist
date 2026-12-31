@@ -9,7 +9,7 @@
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { addDaysISO, cap, daysUntil, fmtDate, fmtEuro, inText, todayISO } from '#lib/format.js';
-	import { isCourse, type Meal, type MealPlan, type Recipe, type Choices, type Diet } from '#lib/types.js';
+	import { isCourse, type Meal, type MealPlan, type Recipe, type Choices, type Diet, type Leftover } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -33,6 +33,8 @@
 	import FillIn from '#lib/components/FillIn.svelte';
 	import { fillIn } from '#lib/fillIn.svelte.js';
 	import { tick, untrack } from 'svelte';
+	import { leftAsks } from '#lib/leftAsk.svelte.js';
+	import { leftChoices } from '#lib/leftAsk.js';
 	import GearButton from '#lib/components/GearButton.svelte';
 	import QuickSettings from '#lib/components/QuickSettings.svelte';
 
@@ -220,7 +222,9 @@
 		// Van een taart of brood blijft bijna altijd over: dan eerst vragen hoeveel.
 		if (p.meal === 'bakken') return openDay(p.date, p.meal, true, p.id);
 		return act(key, async () => {
-			const { count, short, undo } = await kitchen.cookAsPlanned(p);
+			const { count, short, rest, undo } = await kitchen.cookAsPlanned(p);
+			// Of er echt iets over is, weet je pas na het eten: de vraag blijft staan tot je hem beantwoordt.
+			if (kitchen.leftUntil(p) >= todayISO()) leftAsks.put({ id: p.id, date: p.date, left: rest?.id ?? null, done: false });
 			lastCook = { id: p.id, undo };
 			const said = `${again ? 'Weer afgeboekt zoals gepland' : `${p.meal === 'diner' || isCourse(p.meal) ? 'Gekookt' : 'Gemaakt'}, ${count} ${count === 1 ? 'product' : 'producten'} afgeboekt`}${short ? `. Van ${short} was er te weinig in je voorraad` : ''}`;
 			toast.show(said, 'ok', 9000, { label: 'Aanpassen', run: () => adjust(p.id) }, { label: 'Ongedaan', run: () => uncook(p.id) });
@@ -228,10 +232,29 @@
 	}
 	const putBack = async (id: string) => {
 		const p = kitchen.plans.find((x) => x.id === id);
+		const a = leftAsks.get(id);
+		if (a?.left && kitchen.leftovers.some((l) => l.id === a.left)) await kitchen.removeLeftover(a.left);
+		leftAsks.drop(id);
 		if (lastCook?.id === id) await lastCook.undo();
 		else if (p?.cooked_at) await kitchen.undoCooked(p);
 		lastCook = null;
 	};
+	// ---------- restjes over? ----------
+	/** Openstaande vragen: vandaag op de kaart zelf, eerdere dagen bij Nu te doen. */
+	const asked = $derived(leftAsks.list.flatMap((a) => { const p = a.done ? undefined : kitchen.plans.find((x) => x.id === a.id); return p?.cooked_at && kitchen.leftUntil(p) >= todayISO() ? [{ a, p, now: kitchen.leftovers.find((l) => l.id === a.left)?.portions ?? 0 }] : []; }));
+	const askedOld = $derived(offset === 0 && !planRecipe ? asked.filter((x) => x.p.date < todayISO()) : []);
+	const keepRest = ({ a, p }: (typeof asked)[number], n: number) =>
+		act(`r-${a.id}`, async () => {
+			const old = kitchen.leftovers.find((l) => l.id === a.left);
+			let l: Leftover | null = null;
+			if (n && old) l = await kitchen.updateLeftover(old.id, { ...old, portions: n });
+			else if (n) l = await kitchen.keepLeftover(p, n);
+			else if (old) await kitchen.removeLeftover(old.id);
+			leftAsks.put({ ...a, left: l?.id ?? null, done: true });
+			if (!l) return;
+			const rest = l;
+			toast.show(`${n} ${n === 1 ? 'portie' : 'porties'} in de koelkast, goed t/m ${fmtDate(rest.until)}`, 'ok', 7000, { label: 'Naar vriezer', run: () => act(`r-${a.id}`, () => kitchen.moveLeftover(rest, 'vriezer'), 'Restjes staan in de vriezer') });
+		});
 	const uncook = (id: string) => act(`k-${id}`, () => putBack(id), 'Teruggezet; je voorraad klopt weer');
 	const adjust = (id: string) =>
 		act(`k-${id}`, async () => {
@@ -383,9 +406,10 @@
 		{/if}
 
 		{#if offset === 0 && shopping.loaded}<DeliveryAlerts />{/if}
-		{#if (ask || todos.length) && !planRecipe}
+		{#if (ask || todos.length || askedOld.length) && !planRecipe}
 			<section class="card box todo" aria-labelledby="nu-te-doen">
 				<h2 id="nu-te-doen">Nu te doen</h2>
+				{#each askedOld as x (x.a.id)}{@render rests(x)}{/each}
 				{#if ask}
 				<div class="ask" role="group" aria-label="Gekookt?">
 					<div><strong>{askName}</strong>, {weekday(ask.date)} {dayNum(ask.date)}{ask.meal !== 'diner' ? ` (${MEAL_NAMES[ask.meal].toLowerCase()})` : ''}. {ask.kind === 'restjes' ? 'Zijn deze restjes opgegeten?' : ask.meal === 'diner' ? 'Is dit gekookt?' : 'Is dit gemaakt?'}</div>
@@ -537,6 +561,13 @@
 	</div>
 {/snippet}
 
+{#snippet rests(x: (typeof asked)[number])}
+	<div class="rests" role="group" aria-label={`Restjes over van ${kitchen.recipe(x.p.recipe_id)?.name ?? 'dit gerecht'}?`}>
+		<span>Restjes over{x.p.date < todayISO() || x.p.meal !== 'diner' ? ` van ${kitchen.recipe(x.p.recipe_id)?.name ?? 'dit gerecht'}` : ''}? <span class="muted">In porties</span></span>
+		<div class="nums">{#each leftChoices(x.now) as n (n)}<button class={{ on: n > 0 && n === x.now }} aria-pressed={n > 0 && n === x.now} onclick={() => keepRest(x, n)} disabled={busy === `r-${x.a.id}`} aria-label={n ? `${n} ${n === 1 ? 'portie' : 'porties'} over` : 'Niets over'}>{n || 'Nee'}</button>{/each}</div>
+	</div>
+{/snippet}
+
 {#snippet todayCard(row: Row)}
 	{const { d, p, r } = $derived(row)}
 	{const done = $derived(!!p && (!!p.cooked_at || !!p.skipped))}
@@ -561,9 +592,10 @@
 			{#if pickDay === d && !planRecipe}{@render picks(d)}{/if}
 		{/if}
 		{@render extras(row)}
+		{#if !planRecipe}{#each asked.filter((x) => x.p.date === d) as x (x.a.id)}{@render rests(x)}{/each}{/if}
 		{#if p && !planRecipe}
 			{#if p.cooked_at}
-				<div class="doneline"><span class="good">✓ Gekookt</span><span class="links">{#if p.kind === 'recept' && r}<button class="link" onclick={() => adjust(p.id)} disabled={busy === `k-${p.id}`}>Restjes of aanpassen</button>{/if}<button class="link" onclick={() => uncook(p.id)} disabled={busy === `k-${p.id}`}>Ongedaan</button></span></div>
+				<div class="doneline"><span class="good">✓ Gekookt</span><span class="links">{#if p.kind === 'recept' && r}<button class="link" onclick={() => adjust(p.id)} disabled={busy === `k-${p.id}`}>Aanpassen</button>{/if}<button class="link" onclick={() => uncook(p.id)} disabled={busy === `k-${p.id}`}>Ongedaan</button></span></div>
 			{:else if p.skipped}
 				<div class="doneline"><span class="muted">Niet gekookt</span></div>
 			{:else if p.kind === 'recept' && r}
@@ -667,6 +699,11 @@
 	.today .price > span { font-size: 17px; font-weight: 700; }
 	.who { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0; border: none; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
 	.doneline { min-height: 44px; margin: 6px 0 -8px; padding-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); font-size: 15px; }
+	.rests { padding: 10px 0; display: grid; gap: 8px; border-top: 1px solid var(--line); font-size: 15px; }
+	.nums { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+	.nums button { min-height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+	.nums button.on { background: var(--green); border-color: var(--green); color: #fff; }
+	@media (prefers-color-scheme: dark) { .nums button.on { color: #0d1f16; } }
 	.links { display: flex; gap: 14px; }
 	.sumrow { display: flex; align-items: center; gap: 4px; margin: -8px 0 -6px; }
 	.sumrow .sum { flex: 1; min-width: 0; margin: 0; }

@@ -88,3 +88,25 @@ test('zo staat het op de knop', () => {
 	assert.equal(say('kook 45 seconden'), '45 sec');
 	assert.equal(say('wacht 2 tot 3 uur'), '2-3 uur');
 });
+
+test('achter ⏱ staat de tijd die telt', () => {
+	const t = (line, ing = []) => cookTimes([line], ing).map((x) => [x.name, sayTime(x)]);
+	assert.deepEqual(t('Kook de rijst gaar. ⏱ 10 min', ['Rijst']), [['Rijst', '10 min']]);
+	assert.deepEqual(t('Bak de ui glazig. ⏱ 3 min 30 sec', ['Ui']), [['Ui', '3 min 30 sec']]);
+	assert.deepEqual(t('Bak de ui glazig. ⏱️ 3 minuten en 30 seconden', ['Ui']), [['Ui', '3 min 30 sec']]);
+	assert.deepEqual(t('Stoof het vlees. ⏱ 1 uur 15 min', ['Vlees']), [['Vlees', '75 min']]);
+	assert.deepEqual(t('Zet in de oven. ⏱ ca. 20-25 min'), [['Oven', '20-25 min']]);
+	// Staat de tijd ook in de zin, dan komt er toch maar één timer.
+	assert.deepEqual(t('Kook de rijst 10 minuten op laag vuur. ⏱ 10 min', ['Rijst']), [['Rijst', '10 min']]);
+	assert.deepEqual(t('Roer elke 5 minuten door de rijst. ⏱ 30 min', ['Rijst']), [['Rijst', '30 min']]);
+	assert.deepEqual(t('Kook de rijst. ⏱ 10 min. Bak de ui. ⏱ 5 min', ['Rijst', 'Ui']), [['Rijst', '10 min'], ['Ui', '5 min']]);
+	// Zonder bruikbare tijd erachter telt de gewone tekst.
+	assert.deepEqual(t('Kook de rijst 12 minuten ⏱', ['Rijst']), [['Rijst', '12 min']]);
+	assert.deepEqual(t('Bereidingstijd: ⏱ 30 min'), []);
+	assert.deepEqual(t('Verwarm het tweede bakje op 500 W. ⏱ 3 min 30 sec'), [['Warmen', '3 min 30 sec']]);
+});
+
+test('rusten met ⏱ volgt op de stap met hetzelfde ingrediënt', () => {
+	const t = cookTimes(['Breng de rijst aan de kook. Zet het vuur laag en laat met deksel garen. ⏱ 10 min', 'Kook intussen de eieren. ⏱ 8 min', 'Zet het vuur onder de rijst uit en laat met deksel rusten. ⏱ 10 min'], ['Basmati rijst', 'Eieren']);
+	assert.deepEqual(t.map((x) => [x.name, x.rest, x.after]), [['Rijst', false, null], ['Eieren', false, null], ['Rusten', true, 0]]);
+});

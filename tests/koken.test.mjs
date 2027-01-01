@@ -21,7 +21,34 @@ test('timers tijdens het koken', async (k) => {
 		assert.deepEqual(names(), ['Kip', 'Rusten']);
 		assert.equal(timers.goal(RID, TIMES, TIMES[1]).name, 'Kip');
 	});
-	await k.test('afvinken stopt de timer en het rusten begint; ongedaan maken draait beide terug', () => {
+	await k.test('afvinken terwijl de timer loopt: hij telt gewoon door', () => {
+		const end = timers.get(`${RID}|0|0`).end;
+		timers.done(RID, 0);
+		assert.deepEqual(timers.marksOf(RID).done, [0]);
+		assert.deepEqual(names(), ['Kip', 'Rusten']);
+		assert.equal(timers.get(`${RID}|0|0`).end, end);
+		assert.equal(timers.undo, null, 'er is niets weggehaald, dus ook niets terug te draaien');
+		// Gepauzeerd blijft gepauzeerd, en het vinkje weghalen doet niets met de timer.
+		timers.pause(`${RID}|0|0`);
+		timers.done(RID, 0);
+		timers.done(RID, 0);
+		assert.ok(timers.get(`${RID}|0|0`).left);
+		timers.pause(`${RID}|0|0`);
+		timers.done(RID, 0);
+		assert.deepEqual(timers.marksOf(RID).done, []);
+	});
+	await k.test('klaar melden na het afvinken zet het rusten in gang', () => {
+		timers.done(RID, 0);
+		const was = timers.list;
+		timers.stop(`${RID}|0|0`);
+		assert.deepEqual(names(), ['Rusten']);
+		assert.ok(timers.list[0].end);
+		timers.back();
+		assert.equal(timers.list.length, was.length);
+		timers.done(RID, 0);
+	});
+	await k.test('is de tijd om, dan is de timer klaar bij afvinken en begint het rusten; ongedaan maken draait beide terug', () => {
+		timers.shift(`${RID}|0|0`, -35 * 60);
 		timers.done(RID, 0);
 		assert.deepEqual(names(), ['Rusten']);
 		assert.ok(timers.list[0].end);
@@ -37,8 +64,19 @@ test('timers tijdens het koken', async (k) => {
 		timers.clear(RID);
 		assert.deepEqual(timers.marksOf(RID).done, []);
 	});
-	await k.test('rusten in dezelfde stap begint bij afvinken', () => {
+	await k.test('een timer die alleen gepland staat, vervalt bij afvinken', () => {
+		timers.start(RID, TIMES, TIMES[0]);
+		timers.plan(RID, TIMES, TIMES[1], `${RID}|0|0`);
+		timers.done(RID, 1);
+		assert.deepEqual(names(), ['Kip', 'Rusten']);
+		timers.clear(RID);
+	});
+	await k.test('rusten in dezelfde stap begint als de tijd om is en je afvinkt', () => {
 		timers.start(RID, TIMES, TIMES[3]);
+		timers.done(RID, 3);
+		assert.equal(timers.list.length, 2);
+		timers.done(RID, 3);
+		timers.shift(`${RID}|3|0`, -10 * 60);
 		timers.done(RID, 3);
 		assert.deepEqual(timers.list.map((x) => [x.name, x.end !== null]), [['Rusten', true]]);
 		timers.clear(RID);

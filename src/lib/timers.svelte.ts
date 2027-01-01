@@ -206,15 +206,17 @@ class Timers {
 		this.marks = { ...this.marks, [rid]: { ...m, day: todayISO(), got: m.got.includes(id) ? m.got.filter((x) => x !== id) : [...m.got, id] } };
 		this.save();
 	}
-	/** Een stap afvinken: de timer van die stap is dan ook klaar, en het rusten daarna begint. */
+	/**
+	 * Een stap afvinken. Een timer die nog loopt, telt gewoon door: je hebt de stap gedaan, maar het eten staat er nog op.
+	 * Is zijn tijd al om, dan is hij klaar en begint het rusten daarna. Was hij alleen nog gepland, dan vervalt hij.
+	 */
 	done(rid: string, step: number) {
 		const m = this.marksOf(rid);
 		const was = m.done.includes(step);
 		const marks = { ...this.marks, [rid]: { ...m, day: todayISO(), done: was ? m.done.filter((x) => x !== step) : [...m.done, step] } };
 		const mine = this.list.filter((t) => t.rid === rid && t.step === step);
-		// Rust in dezelfde stap begint juist nu: "bak 30 minuten en laat 15 minuten afkoelen".
-		const ends = was ? [] : mine.filter((t) => !mine.some((x) => x.id === t.after));
 		const now = Date.now();
+		const ends = was ? [] : mine.filter((t) => overdue(t, now) || planned(t));
 		const list = ends.reduce((l, t) => stop(l, t.id, now), this.list);
 		this.set(list, ends.length ? `Stap afgevinkt, ${ends[0].name} ${ends[0].end !== null || ends[0].left !== null ? 'klaar' : 'weggehaald'}` : '', marks);
 	}

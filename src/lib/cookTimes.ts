@@ -1,6 +1,7 @@
 /**
  * Haalt de tijden uit de stappen van een recept: "kook de rijst 12 minuten", "een half uur", "20-25 min", "een minuut of tien".
  * Alleen tijden waar je op wacht. "Elke 5 minuten roeren" of "de laatste 5 minuten" is geen wachttijd, en daar komt dus geen timer bij.
+ * Staat er "⏱ 10 min" in een stap, zoals je eigen AI het opschrijft, dan telt alleen de tijd daarachter.
  */
 export type CookTime = {
 	/** Regel in de bereiding, en de hoeveelste tijd in die regel. */
@@ -96,7 +97,7 @@ const VERBS: [RegExp, string][] = [
 	[/kneed|kneden/i, 'Kneden'],
 	[/fruit\b|fruiten/i, 'Fruiten'],
 	[/braad|braden/i, 'Braden'],
-	[/\bbak|gebakken/i, 'Bakken'],
+	[/\bbak(?!jes?\b)|gebakken/i, 'Bakken'],
 	[/\bkook|koken/i, 'Koken'],
 	[/trekken/i, 'Trekken'],
 	[/warm/i, 'Warmen'],
@@ -104,7 +105,7 @@ const VERBS: [RegExp, string][] = [
 	[/\bstaan\b/i, 'Laten staan']
 ];
 /** Woorden die niets zeggen over wat er in de pan ligt. */
-const DULL = new Set('water olie olijfolie boter zout peper bouillon deksel vuur pan koekenpan schaal ovenschaal mengsel geheel ingredienten ingrediënten rest stuk stukken stukjes blokjes plakjes ringen kant kanten zijde keer beetje scheut snuf eetlepel theelepel graden minuten minuut uur hoog laag middelhoog matig tijd moment porties goudbruin gaar tafel bord bodem rand kom een het dit dat deze ongeveer hier circa minstens nog daarna alles beide andere eerste helft laagje pannetje bovenkant onderkant geheel folie kook bakplaat oven lepel bakpapier grill reepjes in op met nu dan af om zo er al te voor naar uit tot door langzaam rustig zacht'.split(' '));
+const DULL = new Set('water olie olijfolie boter zout peper bouillon deksel vuur pan koekenpan schaal ovenschaal mengsel geheel ingredienten ingrediënten rest stuk stukken stukjes blokjes plakjes ringen kant kanten zijde keer beetje scheut snuf eetlepel theelepel graden minuten minuut uur hoog laag middelhoog matig tijd moment porties goudbruin gaar tafel bord bodem rand kom een het dit dat deze ongeveer hier circa minstens nog daarna alles beide andere eerste tweede derde bakje bakjes helft laagje pannetje bovenkant onderkant geheel folie kook bakplaat oven lepel bakpapier grill reepjes in op met nu dan af om zo er al te voor naar uit tot door langzaam rustig zacht'.split(' '));
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 /** Enkelvoud en meervoud gelijk: aardappels, aardappelen en aardappeltjes zijn allemaal aardappel. */
 export const stemOf = (w: string) => plain(w).replace(/(tjes|jes|tje|je)$/, '').replace(/(en|s)$/, '').replace(/([^aeiou])\1$/, '$1').replace(/([aeou])\1([^aeiou])$/, '$1$2').replace(/v$/, 'f').replace(/z$/, 's');
@@ -161,54 +162,93 @@ function nameOf(before: string, after: string, earlier: string, rest: boolean, w
 	return before2 ? cap(before2.toLowerCase()) : (verb ?? `Stap ${step + 1}`);
 }
 
+/** Hoe lang, in seconden; max alleen bij "20-25 minuten". */
+function spanOf(g: Record<string, string>): { min: number; max: number | null } {
+	let min = 0;
+	let max: number | null = null;
+	if (g.idiom) {
+		const u = secondsOf(g.idiomUnit.replace(/^een /i, ''));
+		const [a, b] = g.idiom.split(new RegExp(TO, 'iu')).map(num);
+		min = a * u;
+		max = b ? b * u : null;
+	} else if (g.quarters) min = 2700;
+	else if (g.onehalf) min = 5400;
+	else if (g.halfmin) min = 30;
+	else if (g.half) {
+		min = 1800;
+		if (g.halfTo) max = /kwart/i.test(g.halfTo) ? 2700 : 3600;
+	} else if (g.b) {
+		const ub = secondsOf(g.ub);
+		min = num(g.a) * (g.u1 ? secondsOf(g.u1) : ub);
+		max = num(g.b) * ub;
+	} else if (g.m) min = num(g.h) * 3600 + (/kwartier/i.test(g.m) ? 900 : num(g.m) * 60);
+	else if (g.quarter) min = 900;
+	else min = num(g.v) * secondsOf(g.u);
+	return { min: Math.round(min), max: max === null || max <= min ? null : Math.round(max) };
+}
+
+/** "Bereidingstijd: 40 minuten" gaat over het hele recept. */
+const WHOLE = /^\W*(totale\s+)?(bereidings|kook|oven|wacht|voorbereidings|rust)\s?-?(tijd|duur)\b|^\W*voorbereiding\s*:/i;
+const MARK = /⏱\uFE0F?\s*(?:(?:ca\.?|circa|ongeveer|±)\s*)?/gu;
+/** "3 min 30 sec" komt alleen achter ⏱ voor; in een gewone zin kunnen dat twee tijden zijn. */
+const MIN_SEC = /^(\d+) ?(?:minuut|minuten|min\.?)(?: en)? ?(\d+) ?(?:seconden?|sec\.?)(?!\p{L})/iu;
+/** De tijden achter ⏱, met de tekst ervoor en erachter. Leeg als er geen ⏱ met een tijd in de stap staat. */
+function marked(line: string): { before: string; after: string; min: number; max: number | null }[] {
+	const signs = [...line.matchAll(MARK)];
+	let from = 0;
+	return signs.flatMap((sign, i) => {
+		const start = sign.index + sign[0].length;
+		const text = line.slice(start, signs[i + 1]?.index);
+		const both = text.match(MIN_SEC);
+		const m = both ? null : text.matchAll(TIME).next().value;
+		if (!both && m?.index !== 0) return [];
+		const length = both ? both[0].length : m![0].length;
+		const before = line.slice(from, sign.index);
+		from = start + length;
+		return [{ before, after: text.slice(length).replace(/[.!?].*$/s, ''), ...(both ? { min: Number(both[1]) * 60 + Number(both[2]), max: null } : spanOf(m!.groups!)) }];
+	});
+}
+
 export function cookTimes(steps: string[], ingredients: string[] = []): CookTime[] {
 	const words = keywords(ingredients);
 	const out: CookTime[] = [];
 	const about: Set<string>[] = [];
 	steps.forEach((line, step) => {
 		let n = 0;
+		const push = (min: number, max: number | null, before: string, after: string, earlier: string, whole = false) => {
+			if (min < 10 || min > LONGEST) return;
+			const mine = around(before, after);
+			const rest = REST.test(mine);
+			const things = (t: string) => new Set(split(t).map((w) => known(w, words)).filter((w): w is string => !!w));
+			let own = things(rest ? mine : `${before} ${after}`);
+			if (rest && !own.size) own = things(before);
+			if ((rest || whole) && !own.size) own = things(earlier);
+			out.push({ step, n: n++, seconds: min, max, name: nameOf(before, after, earlier, rest, words, step), rest, after: null });
+			about.push(own);
+		};
+		const marks = marked(line);
+		if (marks.length) {
+			for (const m of marks) {
+				// Waar de tijd bij hoort, staat in de zin ervoor: "Laat de kip rusten. ⏱ 10 min".
+				const said = sentences(m.before).map((s) => s.text.trim()).filter((s) => /\p{L}/u.test(s));
+				const own = (said.pop() ?? '').replace(/[.!?;]+$/, '');
+				if (WHOLE.test(own)) continue;
+				push(m.min, m.max, own, m.after, said.join(' '), true);
+			}
+			return;
+		}
 		for (const s of sentences(line)) {
 			// "Bereidingstijd: 40 minuten (exclusief 2 uur in de koelkast)" gaat over het hele recept.
-			if (/^\W*(totale\s+)?(bereidings|kook|oven|wacht|voorbereidings|rust)\s?-?(tijd|duur)\b|^\W*voorbereiding\s*:/i.test(s.text)) continue;
+			if (WHOLE.test(s.text)) continue;
 			// Meer tijden in een zin: elke tijd hoort bij zijn eigen stuk.
 			const found = [...s.text.matchAll(TIME)];
 			found.forEach((m, k) => {
-				const g = m.groups!;
 				const start = k ? found[k - 1].index + found[k - 1][0].length : 0;
 				const before = s.text.slice(start, m.index);
 				const after = s.text.slice(m.index + m[0].length, found[k + 1]?.index).replace(/,? (en|dan|daarna|vervolgens) .*$/i, (x) => (found[k + 1] ? '' : x));
-				let min = 0;
-				let max: number | null = null;
-				if (g.idiom) {
-					const u = secondsOf(g.idiomUnit.replace(/^een /i, ''));
-					const [a, b] = g.idiom.split(new RegExp(TO, 'iu')).map(num);
-					min = a * u;
-					max = b ? b * u : null;
-				} else if (g.quarters) min = 2700;
-				else if (g.onehalf) min = 5400;
-				else if (g.halfmin) min = 30;
-				else if (g.half) {
-					min = 1800;
-					if (g.halfTo) max = /kwart/i.test(g.halfTo) ? 2700 : 3600;
-				} else if (g.b) {
-					const ub = secondsOf(g.ub);
-					min = num(g.a) * (g.u1 ? secondsOf(g.u1) : ub);
-					max = num(g.b) * ub;
-				} else if (g.m) min = num(g.h) * 3600 + (/kwartier/i.test(g.m) ? 900 : num(g.m) * 60);
-				else if (g.quarter) min = 900;
-				else min = num(g.v) * secondsOf(g.u);
-				if (max !== null && max <= min) max = null;
-				min = Math.round(min);
-				if (min < 10 || min > LONGEST || !waits(s.text.slice(0, m.index), s.text.slice(m.index + m[0].length))) return;
-				const earlier = line.slice(0, s.from);
-				const mine = around(before, after);
-				const rest = REST.test(mine);
-				const things = (t: string) => new Set(split(t).map((w) => known(w, words)).filter((w): w is string => !!w));
-				let own = things(rest ? mine : `${before} ${after}`);
-				if (rest && !own.size) own = things(before);
-				if (rest && !own.size) own = things(earlier);
-				out.push({ step, n: n++, seconds: min, max: max === null ? null : Math.round(max), name: nameOf(before, after, earlier, rest, words, step), rest, after: null });
-				about.push(own);
+				const { min, max } = spanOf(m.groups!);
+				if (!waits(s.text.slice(0, m.index), s.text.slice(m.index + m[0].length))) return;
+				push(min, max, before, after, line.slice(0, s.from));
 			});
 		}
 	});
@@ -226,10 +266,11 @@ export function cookTimes(steps: string[], ingredients: string[] = []): CookTime
 	return out;
 }
 
-/** "12 min", "1 uur", "1 uur 15 min", "30 sec", en met een bovengrens "20-25 min". */
+/** "12 min", "3 min 30 sec", "1 uur", "1 uur 15 min", "30 sec", en met een bovengrens "20-25 min". */
 export function sayTime(t: Pick<CookTime, 'seconds' | 'max'>): string {
 	const one = (s: number) => {
 		if (s < 60) return `${s} sec`;
+		if (s < 3600 && s % 60) return `${Math.floor(s / 60)} min ${s % 60} sec`;
 		const m = Math.round(s / 60);
 		if (m < 90 && m !== 60) return `${m} min`;
 		const h = Math.floor(m / 60);

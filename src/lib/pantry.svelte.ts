@@ -728,60 +728,42 @@ class Pantry {
 		this.batches = [...this.batches.filter((b) => !now.products.includes(b.product_id)), ...now.batches.map((b) => ({ ...b, qty: Number(b.qty) }))];
 	}
 
-	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. */
-	async add(pid: string, qty: number, expires_on: string | null, how: 'stukken' | 'los' | 'erbij' = 'stukken') {
-		const p = this.product(pid);
-		const apart = !!p && this.isWeighed(p);
-		// Gewogen stukken blijven los van elkaar, ook met dezelfde datum. Van de lijst komt een aantal gewone stukken: elk een eigen partij.
-		const n = apart && how === 'stukken' ? Math.round(qty / p.pack) : 1;
-		if (n > 1 && Math.abs(qty / p!.pack - n) < 1e-6) {
-			for (let i = 0; i < n; i++) await this.add(pid, p!.pack, expires_on, 'los');
-			return;
-		}
-		const household_id = this.hh();
-		if (qty <= 0) return;
-		// Was het op, dan geldt "moet op" niet voor wat er nu nieuw bij komt.
-		if (this.product(pid)?.use_up && this.stockOf(pid) <= 1e-9) await this.patchProduct(pid, { use_up: false });
-		const same = apart && how !== 'erbij' ? undefined : this.batchesOf(pid).find((b) => b.expires_on === expires_on);
-		if (same) {
-			const { error } = await supabase!.from('pantry_batches').update({ qty: same.qty + qty }).eq('id', same.id);
-			if (error) throw error;
-			this.batches = this.batches.map((b) => (b.id === same.id ? { ...b, qty: b.qty + qty } : b));
-			return;
-		}
-		const { data, error } = await supabase!
-			.from('pantry_batches')
-			.insert({ household_id, product_id: pid, qty, expires_on, added_by: auth.session?.user.id })
-			.select()
-			.single();
-		if (error) throw error;
-		if (!this.batches.some((b) => b.id === data.id)) this.batches = [...this.batches, { ...(data as Batch), qty: Number(data.qty) }];
-	}
+	// Erbij en eraf rekent de database uit, zodat twee telefoons elkaar niet overschrijven.
 
+	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. Gewogen stukken blijven los van elkaar, tenzij het erbij hoort. */
+	async add(pid: string, qty: number, expires_on: string | null, how: 'stukken' | 'los' | 'erbij' = 'stukken') {
+		this.hh();
+		if (qty > 0) await this.change('add_stock', { p_product: pid, p_qty: qty, p_expires: expires_on, p_how: how });
+	}
 	/** Verbruiken: haalt eerst weg uit de partij die het eerst over datum gaat. */
 	async use(pid: string, qty: number): Promise<Used[]> {
 		this.hh();
-		const used: Used[] = [];
-		let left = qty;
-		for (const b of this.batchesOf(pid)) {
-			if (left <= 1e-9) break;
-			if (b.qty <= left + 1e-9) {
-				const { error } = await supabase!.from('pantry_batches').delete().eq('id', b.id);
-				if (error) throw error;
-				this.batches = this.batches.filter((x) => x.id !== b.id);
-				used.push({ product_id: pid, qty: b.qty, expires_on: b.expires_on });
-				left -= b.qty;
-			} else {
-				const nq = b.qty - left;
-				const { error } = await supabase!.from('pantry_batches').update({ qty: nq }).eq('id', b.id);
-				if (error) throw error;
-				this.batches = this.batches.map((x) => (x.id === b.id ? { ...x, qty: nq } : x));
-				const p = this.product(pid);
-				used.push({ product_id: pid, qty: left, expires_on: b.expires_on, ...(p && this.isWeighed(p) ? { part: true as const } : {}) });
-				left = 0;
-			}
+		return (await this.change('use_stock', { p_product: pid, p_qty: qty })).used ?? [];
+	}
+	/** Erbij of eraf in één partij; blijft er niets over, dan is hij weg. */
+	private async changeBatch(id: string, delta: number) {
+		this.hh();
+		if (delta) await this.change('change_batch', { p_batch: id, p_delta: delta });
+	}
+	/** Waar een wijziging die ongedaan te maken is van uitging. Wat een huisgenoot intussen deed hoort daar niet bij; zie undoable. */
+	private bases = new Set<{ pid: string; rows: Batch[] }>();
+	private shiftBase(pid: string, before: Batch[]) {
+		const here = this.batchesOf(pid);
+		const at = (l: Batch[], id: string) => Number(l.find((b) => b.id === id)?.qty ?? 0);
+		for (const base of this.bases) {
+			if (base.pid !== pid) continue;
+			const rows = new Map([...base.rows, ...before].map((b) => [b.id, b]));
+			base.rows = [...rows.values()].map((b) => ({ ...b, qty: at(base.rows, b.id) + at(before, b.id) - at(here, b.id) })).filter((b) => b.qty > 1e-9);
 		}
-		return used;
+	}
+	private async change(name: 'add_stock' | 'use_stock' | 'change_batch' | 'count_stock', args: Record<string, unknown>) {
+		const { data, error } = await supabase!.rpc(name, args);
+		if (error) throw error;
+		const now = data as StockNow & { used?: Used[]; gone?: string; before?: Batch[] };
+		if (now.before) this.shiftBase(now.products[0], now.before);
+		if (now.gone) this.batches = this.batches.filter((b) => b.id !== now.gone);
+		this.put(now);
+		return now;
 	}
 
 	/** Het gewicht van één gewogen stuk; 0 is op. */
@@ -801,12 +783,9 @@ class Pantry {
 	}
 	/** Haalt een hoeveelheid uit één partij. */
 	private async takeFrom(id: string, qty: number) {
-		this.hh();
-		const b = this.batches.find((x) => x.id === id);
-		if (!b) return;
-		if (b.qty - qty <= 1e-9) return this.removeBatch(id);
-		await this.setBatchQty(id, b.qty - qty);
+		await this.changeBatch(id, -qty);
 	}
+	/** Vast gewicht, alleen voor wat echt opnieuw gewogen is. */
 	private async setBatchQty(id: string, qty: number) {
 		const { error } = await supabase!.from('pantry_batches').update({ qty }).eq('id', id);
 		if (error) throw error;
@@ -835,7 +814,7 @@ class Pantry {
 		if (open) {
 			const b = this.batches.find((x) => x.id === open.batch)!;
 			if (n < open.qty) await this.takeFrom(b.id, open.qty - n);
-			else if (n > open.qty) await this.setBatchQty(b.id, b.qty + n - open.qty);
+			else if (n > open.qty) await this.changeBatch(b.id, n - open.qty);
 		} else if (n > 0) {
 			const parts = this.partsOf(p);
 			const full = parts.find((x) => !x.expires_on || daysUntil(x.expires_on) >= 0) ?? parts[0];
@@ -909,23 +888,22 @@ class Pantry {
 	 * Alleen de eigen wijziging wordt teruggedraaid; wat een huisgenoot intussen aanpaste blijft staan.
 	 */
 	async undoable(p: Product, fn: () => Promise<unknown>, wasted = false): Promise<() => Promise<void>> {
-		const before = this.batches.filter((b) => b.product_id === p.id);
-		await fn();
-		const after = this.batches.filter((b) => b.product_id === p.id);
+		const base = { pid: p.id, rows: this.batchesOf(p.id) };
+		this.bases.add(base);
+		try {
+			await fn();
+		} finally {
+			this.bases.delete(base);
+		}
+		const before = base.rows;
+		const after = this.batchesOf(p.id);
 		const total = (l: Batch[]) => l.reduce((s, b) => s + b.qty, 0);
 		return async () => {
 			const household_id = this.hh();
 			for (const a of after) {
 				const old = before.find((b) => b.id === a.id);
-				const now = this.batches.find((b) => b.id === a.id);
-				if (!now) continue;
-				if (!old) await this.takeFrom(a.id, a.qty);
-				else {
-					const qty = now.qty + old.qty - a.qty;
-					if (qty <= 1e-9) await this.removeBatch(a.id);
-					else if (qty !== now.qty) await this.setBatchQty(a.id, qty);
-					if (old.expires_on !== a.expires_on && qty > 1e-9) await this.setBatchExpiry(a.id, old.expires_on);
-				}
+				await this.changeBatch(a.id, (old?.qty ?? 0) - a.qty);
+				if (old && old.expires_on !== a.expires_on && this.batches.some((b) => b.id === a.id)) await this.setBatchExpiry(a.id, old.expires_on);
 			}
 			for (const old of before.filter((b) => !after.some((a) => a.id === b.id))) {
 				const { data, error } = await supabase!
@@ -943,13 +921,8 @@ class Pantry {
 
 	/** Zet de totale voorraad op een exact getal (na tellen). */
 	async setStock(p: Product, qty: number) {
-		const cur = this.stockOf(p.id);
-		if (qty > cur) {
-			// Een deel van een verpakking erbij is een correctie: dat hoort bij wat er al ligt, met dezelfde datum.
-			const last = this.batchesOf(p.id).filter((b) => !b.expires_on || daysUntil(b.expires_on) >= 0).at(-1);
-			await this.add(p.id, qty - cur, last && (this.isWeighed(p) || qty - cur < p.pack) ? last.expires_on : this.defaultExpiry(p), last ? 'erbij' : 'los');
-		}
-		else if (qty < cur) await this.use(p.id, cur - qty);
+		this.hh();
+		await this.change('count_stock', { p_product: p.id, p_qty: qty, p_today: todayISO(), p_expires: this.defaultExpiry(p) });
 		await this.markChecked(p.id);
 	}
 

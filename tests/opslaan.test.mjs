@@ -163,3 +163,71 @@ test('een deel van een eigen regel kopen gaat in één keer', async () => {
 	assert.equal(t.shopping.lines.find((x) => x.manual).qty, 1000);
 	assert.deepEqual((await w.sql('select qty::float from shopping_items order by qty')).map((x) => x.qty), [500, 1000]);
 });
+
+// ---------- twee telefoons tegelijk ----------
+
+test('1000 g, huisgenoot -300, ik +500: 1200 g', async () => {
+	const { w, p, t } = await metRijst(1000);
+	const ander = await w.telefoon(await w.lid('Huisgenoot'));
+	await ander.laden();
+	await ander.pantry.use(p, 300);
+	await t.pantry.add(p, 500, null);
+	assert.equal(await w.totaal(p), 1200);
+	assert.equal(t.pantry.stockOf(p), 1200);
+});
+
+test('ook een open pak bijwerken en ongedaan maken laten de wijziging van een huisgenoot staan', async () => {
+	const { w, p, t } = await metRijst(1000);
+	const ander = await w.telefoon(await w.lid('Huisgenoot'));
+	await ander.laden();
+	const prod = t.pantry.product(p);
+	const undo = await t.pantry.undoable(prod, () => t.pantry.takeOne(prod)); // ik: 500 g eraf
+	assert.equal(await w.totaal(p), 500);
+	await ander.pantry.add(p, 250, null);
+	await undo();
+	assert.equal(await w.totaal(p), 1250);
+	// Ik breek een vol pak aan terwijl de huisgenoot er iets bij zet.
+	await t.laden(true);
+	await ander.pantry.add(p, 500, null);
+	await t.pantry.setOpen(prod, 100); // open pak van 250 naar 100: 150 eraf
+	assert.equal(await w.totaal(p), 1600);
+});
+
+test('ongedaan maken draait alleen mijn eigen wijziging terug, ook als de app nog een oud aantal liet zien', async () => {
+	const { w, p, t } = await metRijst(1000);
+	await w.sql('update pantry_batches set qty = 700'); // de huisgenoot, nog niet te zien op deze telefoon
+	const undo = await t.pantry.undoable(t.pantry.product(p), () => t.pantry.add(p, 500, null));
+	assert.equal(await w.totaal(p), 1200);
+	await undo();
+	assert.equal(await w.totaal(p), 700);
+	await w.sql('update pantry_batches set qty = 600');
+	const undo2 = await t.pantry.undoable(t.pantry.product(p), () => t.pantry.takeOne(t.pantry.product(p)));
+	await undo2();
+	assert.equal(await w.totaal(p), 600);
+});
+
+test('ongedaan maken van opmaken en van iets nieuws', async () => {
+	const { w, p, t } = await metRijst(500);
+	const prod = t.pantry.product(p);
+	const terug = await t.pantry.undoable(prod, () => t.pantry.takeOne(prod));
+	assert.equal(await w.totaal(p), 0);
+	await terug();
+	assert.equal(await w.totaal(p), 500);
+	const weg = await t.pantry.undoable(prod, () => t.pantry.add(p, 500, '2027-05-01'));
+	assert.deepEqual(await w.partijen(p), [{ qty: 500, tot: '2027-05-01' }, { qty: 500, tot: null }]);
+	await weg();
+	assert.deepEqual(await w.partijen(p), [{ qty: 500, tot: null }]);
+});
+
+test('zelf tellen zet een vast totaal, ook als de app nog een oud aantal liet zien', async () => {
+	const { w, p, t } = await metRijst(1000);
+	await w.sql('update pantry_batches set qty = 700');
+	await t.pantry.setStock(t.pantry.product(p), 400);
+	assert.equal(await w.totaal(p), 400);
+	assert.equal(t.pantry.stockOf(p), 400);
+	await w.sql('update pantry_batches set qty = 50');
+	await t.pantry.setStock(t.pantry.product(p), 600);
+	assert.equal(await w.totaal(p), 600);
+	await t.pantry.setStock(t.pantry.product(p), 0);
+	assert.equal(await w.totaal(p), 0);
+});

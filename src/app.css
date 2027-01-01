@@ -14,6 +14,7 @@
 	--radius: 16px;
 	--tabbar: 64px;
 	--dock: 0px;
+	--timers: 0px;
 	color-scheme: light dark;
 	font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
 	color: var(--ink);
@@ -37,6 +38,8 @@
 }
 /* Er staat een balk met knoppen boven de tabbalk (Dock.svelte). */
 :root.docked { --dock: 65px; scroll-padding-bottom: calc(var(--tabbar) + var(--dock) + env(safe-area-inset-bottom)); }
+/* Er lopen kooktimers: een smalle strook boven die balken (TimerBar.svelte). */
+:root.timing { --timers: 55px; scroll-padding-bottom: calc(var(--tabbar) + var(--dock) + var(--timers) + env(safe-area-inset-bottom)); }
 * { box-sizing: border-box; }
 /* Wel schuiven, niet in- of uitzoomen. */
 :where(*) { touch-action: pan-x pan-y; }
@@ -63,7 +66,7 @@ a { color: var(--green); }
 button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--green) 55%, transparent); outline-offset: 2px; }
 
-.page { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 20px) 16px calc(var(--tabbar) + var(--dock) + env(safe-area-inset-bottom) + 24px); }
+.page { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 20px) 16px calc(var(--tabbar) + var(--dock) + var(--timers) + env(safe-area-inset-bottom) + 24px); }
 .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }

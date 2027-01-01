@@ -31,7 +31,7 @@
 	button {
 		position: fixed; z-index: 9;
 		right: max(calc(env(safe-area-inset-right) + 16px), calc(50vw - 264px));
-		bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 16px);
+		bottom: calc(var(--tabbar) + var(--timers) + env(safe-area-inset-bottom) + 16px);
 		width: 58px; height: 58px; border-radius: 18px; border: none;
 		display: grid; place-items: center; cursor: pointer;
 		background: var(--green); color: #fff;

@@ -15,6 +15,7 @@
 	import { resetStores } from '#lib/stores.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
+	import TimerBar from '#lib/components/TimerBar.svelte';
 	import { tabsFor } from '#lib/tabs.js';
 	import { watchSwipe } from '#lib/swipe.svelte.js';
 	import { forget, outdated, pane, prepare, watchTouch } from '#lib/peek.js';
@@ -171,6 +172,7 @@
 		</main>
 	{:else}
 		{@render children()}
+		{#if inApp && auth.member}<TimerBar />{/if}
 		{#if inApp}<TabBar />{/if}
 		{#if inApp && auth.member && tabAt >= 0}<PageArrows {tabs} at={tabAt} />{/if}
 		<Toast />

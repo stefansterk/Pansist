@@ -2,6 +2,7 @@ import { aiChanges } from './aiChanges.svelte';
 import { kitchen } from './kitchen.svelte';
 import { pantry } from './pantry.svelte';
 import { shopping } from './shopping.svelte';
+import { timers } from './timers.svelte';
 
 /** Alles van het huidige huishouden uit het geheugen halen, bij wisselen of uitloggen. */
 export function resetStores() {
@@ -9,4 +10,5 @@ export function resetStores() {
 	kitchen.reset();
 	shopping.reset();
 	aiChanges.reset();
+	timers.reset();
 }

@@ -2,6 +2,7 @@
 	import { controls } from '#lib/controls.svelte.js';
 	import { kitchen, AWAY, awayName, EXTRAS, MEAL_NAMES, type Need } from '#lib/kitchen.svelte.js';
 	import CookMode from './CookMode.svelte';
+	import { timers } from '#lib/timers.svelte.js';
 	import SpareTip from './SpareTip.svelte';
 	import RecipeForm from './RecipeForm.svelte';
 	import { stick, toTop } from '#lib/stick.js';
@@ -214,7 +215,7 @@
 			error = friendlyError(e);
 		}
 	}
-	const stopCooking = () => act(() => { const p = dinner ? kitchen.plan(date) : existing; return p ? kitchen.savePlan({ ...p, cooking_at: null }) : Promise.resolve(); });
+	const stopCooking = () => act(() => { if (recipe) timers.clear(recipe.id); const p = dinner ? kitchen.plan(date) : existing; return p ? kitchen.savePlan({ ...p, cooking_at: null }) : Promise.resolve(); });
 
 	/** Naar ontbijt, lunch of bakken op dezelfde dag; wat je hier al koos blijft bewaard. */
 	async function toMeal(m: Meal, id?: string) {
@@ -321,6 +322,7 @@
 		try {
 			const plan = await store({ ...row(), cooks: cooks.length || !cooking || !auth.member ? cooks : [auth.member.id] });
 			await kitchen.cook([{ plan, use, extra: rest }, ...also.map((m) => ({ plan: m.p, use: m.use }))]);
+			if (recipe) timers.clear(recipe.id);
 			if (leftPortions > 0 && recipe) await kitchen.addLeftover(left, recipe.id, leftPortions, leftIn);
 			onDone();
 		} catch (e) {

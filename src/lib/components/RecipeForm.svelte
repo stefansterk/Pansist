@@ -25,6 +25,8 @@
 	let key = 0;
 	// svelte-ignore state_referenced_locally
 	const start = initial;
+	/** Blijft hetzelfde zolang dit scherm open is: nog eens bewaren na een fout geeft dan geen tweede gerecht. */
+	const newId = crypto.randomUUID();
 	let name = $state(start.name ?? '');
 	let servings = $state(start.servings ?? 4);
 	let prep = $state<number | null>(start.prep_minutes ?? null);
@@ -292,7 +294,8 @@
 			const ings = rows.map((r) => ({ product_id: r.product_id, name: ingredientName(r.name, productName(r.product_id)).slice(0, 120), qty: r.qty, unit: r.qty === null ? null : r.unit, choice: r.choice && rows.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null }));
 			const rec = await kitchen.saveRecipe(
 				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite: start.favorite ?? false, meal_type: mealType, groups: grouping ? ownGroups : null, base: base || null, protein: protein || null, yield_label: mealType === 'bakken' ? yields.trim() || null : null },
-				ings
+				ings,
+				newId
 			);
 			onSaved(rec);
 		} catch (err) {

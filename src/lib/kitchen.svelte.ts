@@ -974,30 +974,15 @@ class Kitchen {
 		return h;
 	}
 
-	async saveRecipe(r: Partial<Recipe> & { name: string }, ings: Omit<Ingredient, 'id' | 'household_id' | 'recipe_id' | 'sort'>[]) {
-		const household_id = this.hh();
-		const row = { ...r, household_id, name: r.name.trim() };
-		const { data, error } = r.id
-			? await supabase!.from('recipes').update(row).eq('id', r.id).select().single()
-			: await supabase!.from('recipes').insert({ ...row, created_by: auth.session?.user.id }).select().single();
+	/** Gerecht met al zijn ingrediënten, in één keer of helemaal niet. newId = het id voor een nieuw gerecht; bij een nieuwe poging hetzelfde, dan komt het er nooit dubbel in. */
+	async saveRecipe(r: Partial<Recipe> & { name: string }, ings: Omit<Ingredient, 'id' | 'household_id' | 'recipe_id' | 'sort'>[], newId: string = crypto.randomUUID()) {
+		this.hh();
+		const { id, ...fields } = r;
+		const { data, error } = await supabase!.rpc('save_recipe', { p_id: id ?? newId, p_recipe: fields, p_ingredients: ings, p_new: !id });
 		if (error) throw error;
-		const rec = data as Recipe;
-		// Ingrediënten vervangen
-		if (r.id) {
-			const { error: e1 } = await supabase!.from('recipe_ingredients').delete().eq('recipe_id', rec.id);
-			if (e1) throw e1;
-		}
-		let rows: Ingredient[] = [];
-		if (ings.length) {
-			const { data: d2, error: e2 } = await supabase!
-				.from('recipe_ingredients')
-				.insert(ings.map((i, sort) => ({ ...i, household_id, recipe_id: rec.id, sort })))
-				.select();
-			if (e2) throw e2;
-			rows = (d2 as Ingredient[]).map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
-		}
+		const { recipe: rec, ingredients } = data as { recipe: Recipe; ingredients: Ingredient[] };
 		this.allRecipes = this.allRecipes.some((x) => x.id === rec.id) ? this.allRecipes.map((x) => (x.id === rec.id ? rec : x)) : [...this.allRecipes, rec];
-		this.ingredients = [...this.ingredients.filter((i) => i.recipe_id !== rec.id), ...rows];
+		this.ingredients = [...this.ingredients.filter((i) => i.recipe_id !== rec.id), ...ingredients.map(toIngredient)];
 		return rec;
 	}
 

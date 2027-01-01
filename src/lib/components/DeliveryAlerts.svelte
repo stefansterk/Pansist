@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { fmtDate } from '#lib/format.js';
 
@@ -14,7 +15,7 @@
 	<a class="alert" href={`${resolve('/lijst')}?winkel=${a.store.id}`}>
 		<span class="t">
 			{#if a.kind === 'bezorgd'}
-				<strong>{a.store.name}: bezorgd?</strong> Zet de bestelling van {fmtDate(a.date)} in je voorraad.
+				<strong>{a.store.name}: bezorgd?</strong> {kitchen.stockOn ? `Zet de bestelling van ${fmtDate(a.date)} in je voorraad.` : `Vink de bestelling van ${fmtDate(a.date)} af.`}
 			{:else if a.kind === 'voorbij'}
 				<strong>{a.store.name}: deadline voorbij.</strong> Heb je de bestelling voor {fmtDate(a.date)} toch geplaatst?
 			{:else}

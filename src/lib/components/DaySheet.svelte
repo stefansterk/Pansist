@@ -113,7 +113,7 @@
 					const p = o.product_id ? pantry.product(o.product_id) : undefined;
 					const need = p && o.qty !== null ? inProductUnit(o.qty * (cookN / (recipe?.servings || 1)), o.unit, p) : null;
 					const more = low === null ? 0 : (costs[i] - low) * cookN;
-					return { o, look: look[i], on: o.id === on.id, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null ? '' : pantry.covered(p.id, need, s.set) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '', unit: p ? pantry.unitSay(p, pantry.pick(p.id, undefined, bio)?.price) : '' };
+					return { o, look: look[i], on: o.id === on.id, hits: kitchen.optionHits(o), diet: p?.diet ?? null, stock: !p || need === null || !kitchen.stockOn ? '' : pantry.covered(p.id, need, s.set) ? 'in huis' : 'nog halen', more: more >= 0.01 ? `+ ${fmtEuro(more)}` : '', unit: p ? pantry.unitSay(p, pantry.pick(p.id, undefined, bio)?.price) : '' };
 				})
 			};
 		})
@@ -376,7 +376,7 @@
 				</div>
 			</fieldset>
 		{/if}
-		<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{cookN} {cookN === 1 ? 'portie' : 'porties'}</strong>:</p>
+		{#if kitchen.stockOn}<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{cookN} {cookN === 1 ? 'portie' : 'porties'}</strong>:</p>
 		<ul class="card plain">
 			{#each deductRows as { product_id, exact, p, uses, short } (`${product_id}|${exact}`)}
 				{#each uses as { u, q, first } (u.product_id)}
@@ -388,7 +388,7 @@
 			{:else}
 				<li class="sub">Geen gekoppelde ingrediënten; de voorraad blijft zoals hij is.</li>
 			{/each}
-		</ul>
+		</ul>{/if}
 		<div class="leftover">
 			<span><strong>Restjes over?</strong></span>
 			<div class="lstep">
@@ -406,7 +406,7 @@
 		<div class="savebar">
 			{#if error}<div class="error" role="alert">{error}</div>{/if}
 			<button class="btn" onclick={() => (cookStep = false)} disabled={busy}>Terug</button>
-			<button class="btn primary" onclick={cooked} disabled={busy}>{busy ? 'Bezig…' : 'Klopt, afboeken'}</button>
+			<button class="btn primary" onclick={cooked} disabled={busy}>{busy ? 'Bezig…' : kitchen.stockOn ? 'Klopt, afboeken' : dinner ? 'Gekookt' : 'Gemaakt'}</button>
 		</div>
 	</div>
 {:else if making}
@@ -508,7 +508,7 @@
 				{#if bioAsk}
 					<label class="biorow"><span><strong>Biologisch</strong>{#if bioText}<br /><span class="sub" style="margin: 0">{bioText}</span>{/if}</span><input type="checkbox" checked={bioAsk.on} onchange={(e) => { setBio(e.currentTarget.checked); flushSync(); if (bioAsk) e.currentTarget.checked = bioAsk.on; }} /></label>
 				{/if}
-				{#if needs.needs.length}
+				{#if needs.needs.length && kitchen.stockOn}
 					{#if short.length}
 						<p class="getline"><b>Nog {short.length} halen</b> · {short.map(need).filter(Boolean).join(', ')}</p>
 					{:else}
@@ -602,7 +602,7 @@
 				{#if existing.used?.length}<p class="sub" style="margin: 0">De ingrediënten gaan dan terug in je voorraad.</p>{/if}
 			{:else}
 				{#if date === todayISO()}<button class="btn" onclick={startCooking} disabled={busy}>{existing?.cooking_at ? 'Verder koken' : 'Start koken'}</button>{/if}
-				<button class="btn" onclick={() => (cookStep = true)} disabled={busy}>{dinner ? 'Gekookt' : 'Gemaakt'}: ingrediënten afboeken</button>
+				<button class="btn" onclick={() => (cookStep = true)} disabled={busy}>{dinner ? 'Gekookt' : 'Gemaakt'}{kitchen.stockOn ? ': ingrediënten afboeken' : ''}</button>
 			{/if}
 		{/if}
 		{#if canMove}<button class="btn" onclick={() => (moving = true)} disabled={busy}>Verplaatsen naar een andere dag</button>{/if}

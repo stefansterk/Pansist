@@ -8,6 +8,7 @@
 	import { aiChanges } from '#lib/aiChanges.svelte.js';
 	import { isConfigured } from '#lib/supabase.js';
 	import { addDaysISO, fmtDate, fmtEuro, localISO, todayISO } from '#lib/format.js';
+	import { MODES } from '#lib/useMode.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import { isAppAdmin } from '#lib/admin.js';
 
@@ -45,6 +46,7 @@
 			title: 'Huishouden',
 			items: [
 				{ href: '/meer/huishouden', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3', title: 'Huishouden en account', sub: `${auth.household?.name ?? 'Jouw huishouden'} · ${kitchen.members.length} ${kitchen.members.length === 1 ? 'lid' : 'leden'}` },
+				{ href: '/meer/gebruik', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', title: 'Wat gebruiken jullie?', sub: MODES.find((m) => m.id === kitchen.mode)!.name },
 				{ href: '/meer/planning', icon: 'M4 7h16M4 7v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v1M8 3v4M16 3v4', title: 'Koken, planning en allergieën', sub: `${kitchen.prefs.veg_target} vega-dagen${kitchen.prefs.allergies.length ? ` · allergie: ${kitchen.prefs.allergies.join(', ')}` : ` · niet herhalen binnen ${kitchen.prefs.no_repeat_days} dagen`}` },
 				{ href: '/meer/agenda', icon: 'M12 8v4l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', title: 'Avondeten in je agenda', sub: 'Google, Apple of Outlook' },
 				{ href: '/meer/ai', icon: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z', title: 'Eigen AI koppelen', sub: 'Claude, ChatGPT en andere via MCP' },
@@ -53,11 +55,12 @@
 			]
 		},
 		{
-			title: 'Boodschappen',
+			title: kitchen.listOn ? 'Boodschappen' : 'Gegevens',
 			items: [
-				{ href: '/meer/winkels', icon: 'M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6', title: 'Winkels en bezorging', sub: `${pantry.stores.length} ${pantry.stores.length === 1 ? 'winkel' : 'winkels'}${pantry.stores.some((s) => s.kind === 'bezorg') ? ' · met bezorging' : ''}` },
-				{ href: '/meer/aanbiedingen', icon: 'M20 12l-8 8-9-9V4h7l10 8zM7.5 7.5h.01', title: 'Aanbiedingen', sub: deals },
-				{ href: '/statistieken', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2', title: 'Statistieken', sub: 'Gekookt, vega, winkelrondes, uitgaven' }
+				...(kitchen.stockOn ? [] : [{ href: '/voorraad', icon: 'M4 4h16v16H4zM4 12h16M10 8h4M10 16h4', title: 'Restjes en producten', sub: `${kitchen.leftovers.length} ${kitchen.leftovers.length === 1 ? 'restje' : 'restjes'} · ${pantry.products.length} ${pantry.products.length === 1 ? 'product' : 'producten'}` }]),
+				...(kitchen.listOn ? [{ href: '/meer/winkels', icon: 'M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6', title: 'Winkels en bezorging', sub: `${pantry.stores.length} ${pantry.stores.length === 1 ? 'winkel' : 'winkels'}${pantry.stores.some((s) => s.kind === 'bezorg') ? ' · met bezorging' : ''}` },
+				{ href: '/meer/aanbiedingen', icon: 'M20 12l-8 8-9-9V4h7l10 8zM7.5 7.5h.01', title: 'Aanbiedingen', sub: deals }] : []),
+				{ href: '/statistieken', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2', title: 'Statistieken', sub: kitchen.listOn ? 'Gekookt, vega, winkelrondes, uitgaven' : 'Gekookt, vega, wie kookte' }
 			]
 		}
 	]);

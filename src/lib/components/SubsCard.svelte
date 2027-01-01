@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Grip from './Grip.svelte';
 	import { sorter } from '#lib/sorter.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { fmtQty, fmtStock, piecesIn } from '#lib/format.js';
@@ -64,7 +65,7 @@
 	const rows = $derived(sorted ? sorter.order(pantry.setOf(p)) : members);
 
 	const amount = (x: Product) => (x.unit !== 'st' && piecesIn(x) ? fmtStock(x, pantry.stockOf(x.id)) : fmtQty(x.unit, pantry.stockOf(x.id)));
-	const stockText = (x: Product) => (pantry.stockOf(x.id) > 0 ? `${amount(x)} in huis` : 'niet in huis');
+	const stockText = (x: Product) => (!kitchen.stockOn ? '' : pantry.stockOf(x.id) > 0 ? `${amount(x)} in huis` : 'niet in huis');
 	const sub = (x: Product) => [x.brand, stockText(x)].filter(Boolean).join(', ');
 	const memberSub = (m: Product) => {
 		const no = pantry.whyNot(p, m);

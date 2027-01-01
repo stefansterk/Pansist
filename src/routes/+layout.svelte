@@ -51,7 +51,7 @@
 	const mine = $derived(shopping.loaded ? shopping.openTrips.find((t) => !!auth.member && t.shoppers.includes(auth.member.id)) : undefined);
 	$effect(() => { if (shopping.loaded && auth.member) keepRound(mine ?? null); });
 
-	const tabs = $derived(tabsFor(auth.canEdit));
+	const tabs = $derived(tabsFor(auth.canEdit, kitchen.mode));
 	const tabAt = $derived(tabs.findIndex((t) => page.url.pathname.replace(/\/$/, '') === resolve(t.href)));
 	// Zodra de app er staat de andere pagina's klaarzetten, zodat ze bij de eerste tik of veeg meteen openen.
 	$effect(() => {
@@ -154,6 +154,8 @@
 		if (!auth.session) goto(resolve('/login'), { replaceState: true });
 		// Alleen lijst: de rest van de app is er voor deze persoon niet.
 		else if (!auth.canEdit && !['/lijst', '/meer/huishouden', '/meer/bediening'].some((p) => page.url.pathname.startsWith(resolve(p as '/lijst'))) && page.url.pathname !== resolve('/meer')) goto(resolve('/lijst'), { replaceState: true });
+		// Dit huishouden gebruikt de lijst niet, bijvoorbeeld na een oude link of snelkoppeling.
+		else if (auth.canEdit && kitchen.loaded && !kitchen.listOn && page.url.pathname.startsWith(resolve('/lijst'))) goto(resolve('/week'), { replaceState: true });
 	});
 </script>
 

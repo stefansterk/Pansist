@@ -53,14 +53,14 @@
 			allRows<MealPlan>(() => supabase!.from('meal_plans').select('*').gte('date', addDaysISO(todayISO(), -asked)).lte('date', todayISO()).order('date')),
 			allRows<Trip>(() => supabase!.from('shopping_trips').select('*').gte('started_at', since).not('finished_at', 'is', null)),
 			allRows<(typeof waste)[number] & { id: string }>(() => supabase!.from('waste_log').select('id, name, unit, qty').gte('created_at', since)),
-			allRows<(typeof bought)[number] & { id: string; price_paid: number | null }>(() => supabase!.from('shopping_items').select('id, product_id, qty, store_id, checked_at, price_paid').gte('checked_at', since))
+			allRows<(typeof bought)[number] & { id: string; price_paid: number | null }>(() => supabase!.from('shopping_items').select('id, product_id, qty, store_id, checked_at, price_paid').neq('source', 'thuis').gte('checked_at', since))
 		]).then(([h, t, w, b]) => {
 			if (asked !== days) return; // intussen een andere periode gekozen
 			if (h.error || t.error || w.error || b.error) return void (failed = true);
 			history = h.data;
 			trips = t.data.filter((x) => x.items > 0);
 			waste = w.data;
-			bought = b.data.filter((i) => i.checked_at);
+			bought = b.data.filter((i) => i.checked_at );
 			const rows = bought.flatMap((r) => (r.price_paid != null && isFinite(Number(r.price_paid)) ? [{ store_id: r.store_id, paid: Number(r.price_paid) }] : []));
 			const perStore = new Map<string | null, number>();
 			for (const r of rows) perStore.set(r.store_id, (perStore.get(r.store_id) ?? 0) + r.paid);
@@ -133,7 +133,7 @@
 		<div class="tile"><span class="big">{home.length}</span><span class="lbl">keer thuis gegeten</span></div>
 		<div class="tile"><span class="big">{veg}</span><span class="lbl">vega-dagen</span></div>
 		<div class="tile"><span class="big">{out}</span><span class="lbl">uit eten of besteld</span></div>
-		<div class="tile"><span class="big">{spent ? fmtEuro(spent.total) : '…'}</span><span class="lbl">uitgegeven{spent && spent.n ? ` (${spent.n} items met prijs)` : ''}</span></div>
+		{#if kitchen.listOn}<div class="tile"><span class="big">{spent ? fmtEuro(spent.total) : '…'}</span><span class="lbl">uitgegeven{spent && spent.n ? ` (${spent.n} items met prijs)` : ''}</span></div>{/if}
 	</div>
 
 	{#if cooks.length > 1}
@@ -226,13 +226,13 @@
 
 	{/if}
 
-	<section class="card stack">
+	{#if kitchen.stockOn}<section class="card stack">
 		<h2>Voorraad</h2>
 		<div class="row"><span>Producten</span><strong>{pantry.products.length}</strong></div>
 		<div class="row"><span>In huis</span><strong>{pantry.products.filter((p) => pantry.stockOf(p.id) > 0).length}</strong></div>
 		<div class="row"><span>Bijna op of op</span><strong>{pantry.products.filter((p) => ['op', 'bijna'].includes(pantry.statusOf(p))).length}</strong></div>
 		<div class="row"><span>Gedeeld met Open Food Facts</span><strong>{offCount}</strong></div>
-	</section>
+	</section>{/if}
 </main>
 
 <style>

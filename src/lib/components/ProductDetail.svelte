@@ -341,7 +341,7 @@
 			</div>
 		{/if}
 
-		{#if tossed && !expired.length}<p class="tossed"><strong>{tossed.times}× deels of helemaal weggegooid</strong> in 3 maanden, samen {fmtQty(p.unit, tossed.qty)}{tossedCost ? ` (± ${fmtEuro(tossedCost)})` : ''}. {kitchen.wasteTip(p)}</p>{/if}
+		{#if tossed && !expired.length && kitchen.stockOn}<p class="tossed"><strong>{tossed.times}× deels of helemaal weggegooid</strong> in 3 maanden, samen {fmtQty(p.unit, tossed.qty)}{tossedCost ? ` (± ${fmtEuro(tossedCost)})` : ''}. {kitchen.wasteTip(p)}</p>{/if}
 
 		{#if offerStore}
 			<div class="offer">
@@ -353,7 +353,7 @@
 
 		<div class="rows">
 			{#if stock > 0}{@render row('Houdbaar tot', exp ? fmtDate(exp) : 'lang houdbaar', 'datum', tone(exp))}{/if}
-			<div class="minrow">
+			{#if kitchen.stockOn}<div class="minrow">
 				<button class="row" onclick={() => (openMin = !openMin)} aria-expanded={openMin}><span class="lab">Altijd in huis</span><span class="val">{minText}</span>{@render chevron('down', openMin)}</button>
 				{#if openMin}
 					<div class="minbox">
@@ -365,7 +365,7 @@
 						<p>{p.min_qty > 0 ? 'Heb je minder, dan komt het vanzelf op je lijst.' : 'Komt alleen op je lijst als een gerecht het nodig heeft.'}</p>
 					</div>
 				{/if}
-			</div>
+			</div>{/if}
 			{@render row('Prijs', priceText, 'prijs')}
 			{@render row('Groep', subsText, 'vervanger')}
 		</div>
@@ -378,7 +378,7 @@
 
 	<div class={['dock', scan && 'scan']}>
 		{@render melding()}
-		<div class="foldrow">{#if !controls.low}{@render step(-1)}{/if}<button class="fold" onclick={() => { openPack = !openPack; tell(null); }} aria-expanded={openPack}>{openText}{@render chevron('down', openPack)}</button>{#if !controls.low}{@render step(1)}{/if}</div>
+		{#if kitchen.stockOn}<div class="foldrow">{#if !controls.low}{@render step(-1)}{/if}<button class="fold" onclick={() => { openPack = !openPack; tell(null); }} aria-expanded={openPack}>{openText}{@render chevron('down', openPack)}</button>{#if !controls.low}{@render step(1)}{/if}</div>
 		{#if openPack}
 			<div class="open">
 				{#if weighed}
@@ -413,10 +413,11 @@
 			<div class="now" aria-live="polite"><div class={['big', big.length > 6 && 'long']}>{big}</div><div class="small">{packText(p, parts)}</div></div>
 			<button class="round add" onclick={() => plus(p)} aria-label={weighed ? 'Nieuw stuk erbij' : single ? 'Eén erbij' : 'Eén pak erbij'}>{@render plusIcon(26)}</button>
 		</div>
+		{:else if !controls.low && walkTo}<div class="foldrow">{@render step(-1)}<span></span>{@render step(1)}</div>{/if}
 		{#if scan && onNext}
 			<div class={['next', added && 'one']}>
 				<button onclick={() => next(p, false)} class={{ go: added }}>Volgende scannen</button>
-				{#if !added && !weighed}<button class="go" onclick={() => next(p, true)} aria-label={`${single ? 'Eén' : 'Eén pak'} erbij en volgende scannen`}>+1 en volgende</button>{/if}
+				{#if !added && !weighed && kitchen.stockOn}<button class="go" onclick={() => next(p, true)} aria-label={`${single ? 'Eén' : 'Eén pak'} erbij en volgende scannen`}>+1 en volgende</button>{/if}
 			</div>
 		{/if}
 		{#if controls.low}<div class="lowrow">{@render step(-1)}<div class="low"><button onclick={() => menu?.showModal()} aria-label="Wijzigen of verwijderen">Wijzigen</button><button onclick={onClose}>Sluiten</button></div>{@render step(1)}</div>{/if}

@@ -308,7 +308,7 @@
 			{#each own as p (p.id)}
 				<button class="item" onclick={() => onOpen(p)}>
 					<span class="name">{p.name}</span>
-					<span class="meta">{p.brand ? `${p.brand} · ` : ''}{fmtQty(p.unit, pantry.stockOf(p.id))} in huis</span>
+					<span class="meta">{p.brand ? `${p.brand} · ` : ''}{kitchen.stockOn ? `${fmtQty(p.unit, pantry.stockOf(p.id))} in huis` : fmtQty(p.unit, p.pack)}</span>
 				</button>
 			{/each}
 		{/if}

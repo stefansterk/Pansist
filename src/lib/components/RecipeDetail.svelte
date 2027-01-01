@@ -85,6 +85,7 @@
 	});
 
 	function inStock(i: { product_id: string | null; qty: number | null; unit: string | null }) {
+		if (!kitchen.stockOn) return null;
 		if (!i.product_id) return null;
 		const p = pantry.product(i.product_id);
 		if (!p) return null;
@@ -169,17 +170,17 @@
 			</div>
 			{#if cost}<p class="sub" style="margin: 0 0 8px">{cost.complete ? '' : '± '}{fmtEuro(cost.cost * persons)} voor {baking ? `${Math.round(persons / step)}× ${kitchen.unitOf(r)}`.replace('× keer', '×') : `${persons} ${persons === 1 ? 'persoon' : 'personen'}`}{cost.save * persons >= 0.1 ? `, met ${fmtEuro(cost.save * persons)} voordeel door aanbiedingen` : ''}</p>{/if}
 			{#if ings.length === 0}<p class="sub">Nog geen ingrediënten.</p>{/if}
-			<ul class="ings">
+			<ul class={["ings", !kitchen.stockOn && "nodot"]}>
 				{#each rows as { i, look, prod, or, ok, gap, hits } (i.id)}
 					<li class={{ alt: or }}>
-						<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>
+						{#if kitchen.stockOn}<span class={['dot', ok === true && 'ok', ok === false && 'no']} aria-hidden="true"></span>{/if}
 						<span class="q">{fmtIngredientQty(i.qty === null ? null : i.qty * factor, i.unit)}</span>
 						<span class="n">{#if or}<strong class="or">of{' '}</strong>{/if}{i.name}{#if hits && hits.allergy.length}<span class="allergy">{' · '}allergie: {hits.allergy.join(', ')}</span>{/if}{#if prod}<span class="link">{' · '}{prod}</span>{/if}{#if look}<ProductMarks {look} />{/if}{#if offerOf(i.product_id)}<span class="deal">aanbieding {offerOf(i.product_id)}</span>{/if}{#if gap}{' '}<GapMark kind={gap === 'prijs' ? 'price' : 'link'} label={gap === 'prijs' ? 'nog geen prijs' : gap === 'maat' ? 'hoeveelheid past niet bij het product' : 'nog niet gekoppeld'} />{/if}{#if gap === 'maat'}<span class="fix">Telt nog niet mee: dit product telt in {{ st: 'stuks', g: 'gram', ml: 'ml' }[pantry.product(i.product_id!)!.unit]}. Vul de hoeveelheid zo in, of bijvoorbeeld als “2 pakken”.</span>{/if}</span>
-						<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>
+						{#if kitchen.stockOn}<span class="sr-only">{ok === true ? 'in huis' : ok === false ? 'niet genoeg in huis' : 'niet gekoppeld'}</span>{/if}
 					</li>
 				{/each}
 			</ul>
-			<p class="legend"><span class="dot ok"></span> in huis <span class="dot no"></span> te weinig{#if rows.some((x) => x.gap === 'los' || x.gap === 'maat')}<span class="key"><GapMark kind="link" label="" /> nog niet goed gekoppeld</span>{/if}{#if rows.some((x) => x.gap === 'prijs')}<span class="key"><GapMark kind="price" label="" /> nog geen prijs</span>{/if}</p>
+			<p class="legend">{#if kitchen.stockOn}<span class="dot ok"></span> in huis <span class="dot no"></span> te weinig{/if}{#if rows.some((x) => x.gap === 'los' || x.gap === 'maat')}<span class="key"><GapMark kind="link" label="" /> nog niet goed gekoppeld</span>{/if}{#if rows.some((x) => x.gap === 'prijs')}<span class="key"><GapMark kind="price" label="" /> nog geen prijs</span>{/if}</p>
 		</section>
 
 		{#if stepsList.length}
@@ -218,6 +219,7 @@
 	h3 { margin: 0 0 8px; font-size: 15px; }
 	.ings { list-style: none; margin: 0; padding: 0; }
 	.ings li { display: grid; grid-template-columns: 12px 72px 1fr; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
+	.nodot li { grid-template-columns: 72px 1fr; }
 	.ings li.alt { border-top: none; padding-top: 0; }
 	.or { color: var(--green-ink); }
 	.allergy { color: var(--danger); font-size: 13px; font-weight: 600; }

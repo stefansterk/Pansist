@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { shopping, type Line, type Usual } from '#lib/shopping.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
@@ -50,7 +51,7 @@
 					<div class="t">
 						<span class="nm">{u.name}</span>
 						<span class="meta">{rhythm(u)}</span>
-						{#if u.product_id && u.times >= 4 && auth.canEdit}<button class="always" onclick={() => always(u)} disabled={busy === u.key} aria-label={`${u.name} voortaan vanzelf op de lijst`}>Voortaan vanzelf</button>{/if}
+						{#if u.product_id && u.times >= 4 && auth.canEdit && kitchen.stockOn}<button class="always" onclick={() => always(u)} disabled={busy === u.key} aria-label={`${u.name} voortaan vanzelf op de lijst`}>Voortaan vanzelf</button>{/if}
 					</div>
 					<button class="no" onclick={() => later(u)} disabled={busy === u.key} aria-label={`${u.name} nu niet`}>Nu niet</button>
 					<button class="pm" onclick={() => add(u)} disabled={busy === u.key} aria-label={`${u.name} op de lijst zetten`}>+</button>

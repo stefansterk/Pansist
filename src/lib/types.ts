@@ -200,8 +200,14 @@ export type Nutrition = { fiber?: number; salt?: number; by?: 'off' | 'zelf' };
 /** Sterren van één persoon. */
 export type Rating = { id: string; household_id: string; recipe_id: string; member_id: string; rating: number };
 
+/** koken = gerechten en weekmenu; boodschappen = ook een lijst uit het weekmenu; alles = met voorraad. */
+export type UseMode = 'koken' | 'boodschappen' | 'alles';
 export type HouseholdSettings = {
 	household_id: string;
+	/** Hoe het huishouden Pansist gebruikt. */
+	use_mode?: UseMode;
+	/** Staat altijd in de kast, dus niet vanzelf op de lijst; null = de standaardlijst. */
+	staples?: string[] | null;
 	veg_target: number;
 	no_repeat_days: number;
 	dinner_time: string;

@@ -15,6 +15,12 @@ import { toast } from './toast.svelte';
 import { onDeleted, without } from './live';
 import { rhythmOf, type Rhythm } from './rhythm';
 import { CHEAPEST, isActive, onlyElsewhere, type ListPlan } from './listPlan';
+import { categoryFromName } from './categorize';
+import { fmtIngredientQty } from './ingredients';
+import { nameKey } from './useMode';
+
+/** Voor welk gepland gerecht dit is, en hoeveel daarvan. key = zie kitchen.wishes. Alleen zonder voorraad. */
+export type ForMeal = { plan: string; key: string; qty: number | null };
 
 export type ShoppingItem = {
 	id: string;
@@ -24,7 +30,9 @@ export type ShoppingItem = {
 	qty: number | null;
 	unit: string | null;
 	store_id: string | null;
-	source: 'handmatig' | 'auto';
+	/** thuis = had je al, niet gekocht. */
+	source: 'handmatig' | 'auto' | 'thuis';
+	meals?: ForMeal[] | null;
 	checked_at: string | null;
 	checked_by: string | null;
 	created_at: string;
@@ -47,7 +55,9 @@ export type Trip = {
 	total: number | null;
 };
 const TRIP_MAX = 12 * 3600_000; // een ronde die niet is afgerond, telt na 12 uur niet meer
-const lineId = (l: { product_id: string | null; manual: ShoppingItem | null }) => l.product_id ?? l.manual?.id ?? '';
+const lineId = (l: { product_id: string | null; manual: ShoppingItem | null; key?: string }) => l.product_id ?? l.manual?.id ?? l.key ?? '';
+/** Zo lang geleden gekocht telt nog mee voor wat er gepland staat. */
+const MEAL_DAYS = 45;
 
 /** Een regel op de lijst: automatisch berekend of handmatig toegevoegd. */
 export type Line = {
@@ -70,6 +80,14 @@ export type Line = {
 	state?: 'weg' | 'minder';
 	less?: number; // zoveel is er nog nodig bij 'minder'
 	/** Door de winkelkeuze voor deze keer verplaatst. of = het product of eigen item waar het om gaat. */
+	/** Zonder voorraad: voor welke gerechten, met n = de hoeveelheid in de eenheid van deze regel. */
+	meals?: (ForMeal & { n: number })[];
+	/** Zoveel is er echt nodig, zonder naar hele pakken af te ronden. */
+	need?: number;
+	/** Hele pakken in de eenheid van het product waar de regel om begon. */
+	full?: number;
+	/** Een losse hoeveelheid in meer eenheden, zoals "2 + 100 g". */
+	text?: string;
 	moved?: { of: string; from: string | null; /** Een ander product uit dezelfde groep. */ insteadOf?: string; /** Huismerk van de andere winkel: daar iets soortgelijks nemen. */ similar?: boolean };
 };
 
@@ -83,7 +101,6 @@ export type Usual = Rhythm & { key: string; product_id: string | null; name: str
 type Bought = Pick<ShoppingItem, 'id' | 'product_id' | 'name' | 'qty' | 'unit' | 'store_id' | 'source' | 'checked_at' | 'alt_for_store'>;
 /** De dag op de klok hier, niet in UTC. */
 const localDay = (at: string) => new Date(at).toLocaleDateString('sv-SE');
-const nameKey = (s: string) => s.trim().toLowerCase();
 const readLocal = <T,>(key: string, empty: T): T => {
 	try {
 		return JSON.parse(localStorage.getItem(key) ?? 'null') ?? empty;
@@ -99,9 +116,26 @@ const writeLocal = (key: string, v: unknown) => {
 	}
 };
 
-type Bag = { product_id: string; qty: number; name: string; store_id: string | null; /** Een deel van deze eigen regel; de rest blijft op de lijst staan. */ from?: string };
+type Bag = { product_id: string | null; qty: number | null; name: string; store_id: string | null; unit?: string | null; /** Zonder voorraad: voor welke gerechten. */ meals?: ForMeal[]; /** Had je al. */ had?: boolean; /** Een deel van deze eigen regel; de rest blijft op de lijst staan. */ from?: string };
 /** Iets wat op internet wacht. Het id gaat mee naar de database, zodat nog een keer versturen niets dubbel telt. Op telefoons kunnen er nog staan van een vorige versie: die hebben alleen id, kind, line, itemId, set en at. */
 type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: Bag; itemId?: string; /** Eerst nog bij de regel aan te passen: winkel en product van deze keer. */ set?: Partial<ShoppingItem>; at: string; /** Om hem te kunnen noemen als het niet lukt. */ name?: string; /** Houdbaarheidsdatum, gerekend vanaf de dag dat je het kocht. */ expires?: string | null; /** Bij terugzetten: wanneer het was afgevinkt. */ seen?: string | null; /** Al eens verstuurd: misschien heeft de database hem al. */ tried?: boolean; /** Waarom het nooit gaat lukken, in gewone taal. Blijft staan tot je zelf kiest wat ermee moet. */ error?: string };
+
+type LooseWish = { date: string; name: string; of?: string; qty: number | null; unit: string | null; why: string; plan: string; key: string };
+const bare = (meals: NonNullable<Line['meals']>): ForMeal[] => meals.map(({ plan, key, qty }) => ({ plan, key, qty }));
+/** Welk deel van de gerechten gedekt is met wat je koopt. Neem je het hele aantal, dan telt ook wat er van het pak overblijft bij het laatste gerecht. */
+function shareOf(l: Line, amount = l.qty): ForMeal[] {
+	const meals = l.meals ?? [];
+	if (!l.qty || !l.full || !l.need || amount === null) return bare(meals);
+	let left = (amount / l.qty) * l.full;
+	const out: ForMeal[] = [];
+	for (const [k, m] of meals.entries()) {
+		if (left <= 1e-9 || !m.n) break;
+		const take = k === meals.length - 1 ? left : Math.min(left, m.n);
+		out.push({ plan: m.plan, key: m.key, qty: (m.qty ?? 0) * (take / m.n) });
+		left -= take;
+	}
+	return out;
+}
 
 class Shopping {
 	loaded = $state(false);
@@ -153,10 +187,16 @@ class Shopping {
 		const since = new Date(Date.now() - 36 * 3600000).toISOString();
 		// Niet wachten op internet: meteen de laatste stand laten zien, en daarna bijwerken.
 		if (!this.loaded) this.restore(hh);
-		const [{ data, error }, tr] = await settled(() => Promise.all([
+		const long = new Date(Date.now() - MEAL_DAYS * 86400000).toISOString();
+		const [{ data: recent, error: e1 }, tr, { data: meals, error: e2 }] = await settled(() => Promise.all([
 			allRows<ShoppingItem>(() => supabase!.from('shopping_items').select('*').or(`checked_at.is.null,checked_at.gte.${since}`).order('created_at')),
-			supabase!.from('shopping_trips').select('*').gte('started_at', since).order('started_at')
+			supabase!.from('shopping_trips').select('*').gte('started_at', since).order('started_at'),
+			// Zonder voorraad: wat er al gehaald is voor gerechten die nog komen.
+			allRows<ShoppingItem>(() => supabase!.from('shopping_items').select('*').not('meals', 'is', null).gte('checked_at', long).lt('checked_at', since).order('created_at'))
 		]));
+		// Kent de database deze kolom nog niet, dan is er ook geen lijst zonder voorraad.
+		const error = e1 ?? ((e2 as { code?: string } | null)?.code === '42703' ? null : e2);
+		const data = [...(meals ?? []), ...(recent ?? [])];
 		if (this.household !== hh) return; // intussen gewisseld
 		if (tr.data) this.trips = tr.data as Trip[];
 		if (error) {
@@ -321,6 +361,110 @@ class Shopping {
 		return this.base().filter((l) => !l.later).map((l) => { const { line, own } = this.place(l, full); return { from: l, to: line, own: !!own, moved: !!line, now: cost(l), then: line ? cost(line) : null }; });
 	}
 
+	// ---------- zonder voorraad ----------
+
+	/** Wat er voor welk gepland gerecht al gehaald, besteld of in huis is. Ook wat nog op internet wacht. */
+	private covered = $derived.by(() => {
+		const out = new Map<string, number>();
+		const put = (list: ForMeal[] | null | undefined) => { for (const m of list ?? []) out.set(`${m.plan}|${m.key}`, (out.get(`${m.plan}|${m.key}`) ?? 0) + (m.qty ?? Infinity)); };
+		const undone = new Set(this.pending.filter((p) => p.kind === 'uncheck').map((p) => p.itemId));
+		for (const i of this.items) if (!(undone.has(i.id) && i.source !== 'handmatig')) put(i.meals);
+		for (const p of this.pending) {
+			if (p.kind === 'buy') put(p.line?.meals);
+			if (p.kind === 'check' && !this.items.find((i) => i.id === p.itemId)?.meals) put(p.set?.meals);
+		}
+		return out;
+	});
+	/** Alles wat de geplande gerechten nog nodig hebben, per dag: linked = een product, loose = alleen een naam, staples = staat altijd in de kast. */
+	private wishes = $derived.by(() => {
+		void clock.tick;
+		const today = todayISO();
+		const end = addDaysISO(today, kitchen.prefs.horizon_days);
+		const linked: { date: string; pid: string; qty: number; why: string; bio?: boolean | null; exact?: boolean; plan: string; key: string }[] = [];
+		const loose: LooseWish[] = [];
+		const staples = new Map<string, { name: string; product_id: string | null }>();
+		const typed = new Set(this.items.filter((i) => !i.product_id && !i.checked_at && !i.meals).map((i) => nameKey(i.name)));
+		const plans = kitchen.plans.filter((p) => p.kind === 'recept' && p.recipe_id && !p.cooked_at && !p.skipped && p.date >= today && p.date < end).sort((a, b) => a.date.localeCompare(b.date));
+		for (const plan of plans) {
+			const day = plan.date === today ? 'vandaag' : new Date(plan.date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
+			const why = `${day}: ${kitchen.recipe(plan.recipe_id)?.name ?? 'gerecht'}`;
+			for (const w of kitchen.wishes(plan.recipe_id!, kitchen.cookPortions(plan), plan.choices)) {
+				const got = this.covered.get(`${plan.id}|${w.key}`) ?? 0;
+				const left = w.qty === null ? (got ? 0 : null) : w.qty - got;
+				if (left !== null && left <= Math.max(1e-6, (w.qty ?? 0) * 0.005)) continue;
+				if (kitchen.isStaple(w)) { staples.set(nameKey(w.name), { name: w.name, product_id: w.product_id }); continue; }
+				if (w.product_id) linked.push({ date: plan.date, pid: w.product_id, qty: left!, why, bio: plan.bio, exact: w.exact, plan: plan.id, key: w.key });
+				else if (!typed.has(nameKey(w.name))) loose.push({ date: plan.date, name: w.name, of: w.of, qty: left, unit: w.unit, why, plan: plan.id, key: w.key });
+			}
+		}
+		return { linked, loose, staples: [...staples.values()].sort((a, b) => a.name.localeCompare(b.name, 'nl')) };
+	});
+	/** Nodig voor wat er gepland staat, maar niet op de lijst omdat het altijd in de kast staat. */
+	get staples() {
+		return kitchen.stockOn ? [] : this.wishes.staples;
+	}
+	/** Hoeveel ingrediënten er per gepland gerecht nog gehaald moeten worden. */
+	get openPerPlan(): Map<string, number> {
+		const out = new Map<string, number>();
+		if (kitchen.mode !== 'boodschappen') return out;
+		const { linked, loose } = this.wishes;
+		for (const w of [...linked, ...loose]) out.set(w.plan, (out.get(w.plan) ?? 0) + 1);
+		return out;
+	}
+	/** Ingrediënten die geen product zijn: dezelfde naam is één regel, ook met verschillende eenheden. */
+	private looseLines(list: LooseWish[]): Line[] {
+		const shops = pantry.stores.filter((s) => s.kind === 'winkel');
+		const groups = new Map<string, LooseWish[]>();
+		for (const w of list) groups.set(nameKey(w.name), [...(groups.get(nameKey(w.name)) ?? []), w]);
+		return [...groups].map(([name, all]) => {
+			const sums = new Map<string, number | null>();
+			for (const w of all) { const u = w.unit ?? ''; const had = sums.get(u); sums.set(u, w.qty === null ? (had ?? null) : (had ?? 0) + w.qty); }
+			const known = [...sums].filter(([, q]) => q !== null);
+			const one = sums.size === 1 ? [...sums][0] : null;
+			const p = all.map((w) => pantry.product(w.of ?? '')).find((x) => !!x);
+			return {
+				key: `n-${name}`, product_id: null, name: all[0].name.charAt(0).toUpperCase() + all[0].name.slice(1), qty: one ? one[1] : null, unit: one ? one[0] || null : null,
+				...(one ? {} : { text: known.map(([u, q]) => fmtIngredientQty(q, u || null)).join(' + ') }),
+				store_id: p?.store_id ?? (shops.length === 1 ? shops[0].id : null), category: p?.category ?? categoryFromName(name) ?? 'overig', reasons: [...new Set(all.map((w) => w.why))], later: null, needBy: all[0].date, due: all[0].date, manual: null,
+				meals: all.map((w) => ({ plan: w.plan, key: w.key, qty: w.qty, n: w.qty ?? 0 }))
+			};
+		});
+	}
+	/** Voor welke geplande gerechten een eigen regel is: wat je zelf op de lijst zette telt daar ook voor mee. */
+	private coverOf(i: Pick<ShoppingItem, 'id' | 'product_id' | 'name' | 'qty'>): ForMeal[] | undefined {
+		const { linked } = this.wishes;
+		const p = i.product_id ? pantry.product(i.product_id) : undefined;
+		if (!p) {
+			// De eigen regel zelf houdt dit ingrediënt van de lijst; tel het hier dus los daarvan.
+			const out: ForMeal[] = [];
+			const today = todayISO();
+			for (const plan of kitchen.plans) {
+				if (plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.skipped || plan.date < today) continue;
+				for (const w of kitchen.wishes(plan.recipe_id, kitchen.cookPortions(plan), plan.choices)) if (!w.product_id && nameKey(w.name) === nameKey(i.name) && !this.covered.get(`${plan.id}|${w.key}`)) out.push({ plan: plan.id, key: w.key, qty: w.qty });
+			}
+			return out.length ? out : undefined;
+		}
+		const same = pantry.setOf(p).map((x) => x.id);
+		let left = i.qty ?? p.pack;
+		const out: ForMeal[] = [];
+		for (const d of linked) {
+			const q = pantry.product(d.pid);
+			if (left <= 1e-9 || !q || !(same.includes(d.pid) || pantry.subsFor(q).some((x) => x.id === p.id))) continue;
+			const have = q.id === p.id ? left : convert(left, p, q);
+			if (!have) continue;
+			const take = Math.min(have, d.qty);
+			out.push({ plan: d.plan, key: d.key, qty: take });
+			left -= left * (take / have);
+		}
+		return out.length ? out : undefined;
+	}
+	/** Alleen zonder voorraad: de gerechten erbij zetten. again = ook als ze er al bij staan. */
+	private forMeals(i: ShoppingItem, again = false): { meals?: ForMeal[] } {
+		if (kitchen.stockOn || (i.meals && !again)) return {};
+		const meals = i.meals ?? this.coverOf(i);
+		return meals ? { meals } : {};
+	}
+
 	private compute(): Line[] {
 		const plan = this.listPlan;
 		return plan ? this.placed(this.base(), plan) : this.base();
@@ -329,11 +473,12 @@ class Shopping {
 	private base(extra?: Route): Line[] {
 		const today = todayISO();
 		const end = addDaysISO(today, kitchen.prefs.horizon_days);
+		const off = !kitchen.stockOn;
 		const pendingBuys = new Map<string, number>();
-		for (const p of this.pending) if (p.kind === 'buy' && p.line) pendingBuys.set(p.line.product_id, (pendingBuys.get(p.line.product_id) ?? 0) + p.line.qty);
+		for (const p of this.pending) if (p.kind === 'buy' && p.line?.product_id && !off) pendingBuys.set(p.line.product_id, (pendingBuys.get(p.line.product_id) ?? 0) + (p.line.qty ?? 0));
 		const pendingChecks = new Set(this.pending.filter((p) => p.kind === 'check').map((p) => p.itemId));
 		// Is er al een deel van een eigen regel gekocht, dan staat alleen de rest er nog.
-		const part = (i: ShoppingItem) => this.pending.reduce((s, p) => s + (p.line?.from === i.id ? p.line.qty : 0), 0);
+		const part = (i: ShoppingItem) => this.pending.reduce((s, p) => s + (p.line?.from === i.id ? (p.line.qty ?? 0) : 0), 0);
 		const openManual = this.items
 			.filter((i) => !i.checked_at && !i.ordered_at && !pendingChecks.has(i.id))
 			.flatMap((i) => {
@@ -343,20 +488,22 @@ class Shopping {
 				return qty > 1e-9 ? [{ ...i, qty }] : [];
 			});
 		// Besteld bij een bezorgwinkel maar nog niet bezorgd: telt mee vanaf de bezorgdag
-		const incoming = this.items.filter((i) => i.ordered_at && !i.checked_at && i.product_id);
+		const incoming = this.items.filter((i) => i.ordered_at && !i.checked_at && i.product_id && !(off && i.meals));
 
 		// Wat er is of er al aankomt, per product. Vervangers tellen samen; zie pantry.allocate.
 		const avail = new Map<string, number>();
 		const have = (id: string) => avail.get(id) ?? 0;
 		const add = (id: string, q: number) => avail.set(id, have(id) + q);
 		for (const p of pantry.products) add(p.id, pantry.usableOf(p.id) + (pendingBuys.get(p.id) ?? 0));
-		for (const i of openManual) if (i.product_id) add(i.product_id, i.qty ?? pantry.product(i.product_id)?.pack ?? 0);
+		for (const i of openManual) if (i.product_id && !(off && i.meals)) add(i.product_id, i.qty ?? pantry.product(i.product_id)?.pack ?? 0);
 		const arriving = incoming.map((i) => ({ id: i.product_id!, date: i.delivery_date ?? today, qty: i.qty ?? pantry.product(i.product_id!)?.pack ?? 0, used: false }));
 		const arrive = (upTo: string) => { for (const a of arriving) if (!a.used && a.date <= upTo) { add(a.id, a.qty); a.used = true; } };
 
 		// Behoefte per dag uit de planning, op volgorde van datum
-		const demand: { date: string; pid: string; qty: number; why: string; bio?: boolean | null; exact?: true }[] = [];
-		for (const plan of kitchen.plans) {
+		const demand: { date: string; pid: string; qty: number; why: string; bio?: boolean | null; exact?: boolean; plan?: string; key?: string }[] = [];
+		const wishes = off ? this.wishes : null;
+		if (wishes) demand.push(...wishes.linked);
+		for (const plan of wishes ? [] : kitchen.plans) {
 			if (plan.kind !== 'recept' || !plan.recipe_id || plan.cooked_at || plan.skipped || plan.date < today || plan.date >= end) continue;
 			const r = kitchen.recipe(plan.recipe_id);
 			const wd = plan.date === today ? 'vandaag' : new Date(plan.date + 'T12:00:00').toLocaleDateString('nl-NL', { weekday: 'short' });
@@ -376,11 +523,11 @@ class Shopping {
 			return take;
 		};
 
-		type Buy = { now: number; later: number; laterFrom: string | null; needBy: string | null; laterNeedBy: string | null; due: string | null; bio: boolean; reasons: string[]; laterReasons: string[] };
+		type Buy = { now: number; later: number; laterFrom: string | null; needBy: string | null; laterNeedBy: string | null; due: string | null; bio: boolean; reasons: string[]; laterReasons: string[]; meals: NonNullable<Line['meals']>; laterMeals: NonNullable<Line['meals']> };
 		const buys = new Map<string, Buy>();
 		const buy = (pid: string, store = '') => {
 			const id = `${pid}|${store}`;
-			if (!buys.has(id)) buys.set(id, { now: 0, later: 0, laterFrom: null, needBy: null, laterNeedBy: null, due: null, bio: false, reasons: [], laterReasons: [] });
+			if (!buys.has(id)) buys.set(id, { now: 0, later: 0, laterFrom: null, needBy: null, laterNeedBy: null, due: null, bio: false, reasons: [], laterReasons: [], meals: [], laterMeals: [] });
 			return buys.get(id)!;
 		};
 		for (const d of demand) {
@@ -399,7 +546,9 @@ class Shopping {
 			if (route && (qty -= spare(c, qty)) <= 1e-9) continue;
 			const b = buy(c.id, route?.store);
 			b.bio ||= d.exact ? pantry.isBio(c) : pantry.wantsBio(c.id, d.bio);
-			if (shelf && !route && daysUntil(d.date) >= shelf) {
+			const isLater = !!shelf && !route && daysUntil(d.date) >= shelf;
+			if (d.plan) (isLater ? b.laterMeals : b.meals).push({ plan: d.plan, key: d.key!, qty: short, n: qty });
+			if (isLater && shelf) {
 				b.later += qty;
 				b.laterFrom ??= addDaysISO(d.date, -Math.min(2, shelf - 1));
 				b.laterNeedBy ??= d.date;
@@ -413,7 +562,7 @@ class Shopping {
 		}
 		arrive('9999-12-31');
 		// Minimale voorraad: een vervanger in huis telt ook, en twee gekoppelde producten vragen niet dubbel.
-		for (const p of pantry.products) {
+		for (const p of off ? [] : pantry.products) {
 			if (!(p.min_qty > 0)) continue;
 			const total = pantry.totalOf(p, have);
 			if (total + 1e-9 >= p.min_qty) continue;
@@ -430,16 +579,18 @@ class Shopping {
 		const out: Line[] = [];
 		for (const p of pantry.products) {
 			const round = (q: number) => Math.ceil(q / p.pack - 1e-9) * p.pack;
+			const link = (q: number, meals: NonNullable<Line['meals']>) => (off ? { meals, need: q, full: round(q) } : {});
 			const base = { product_id: p.id, name: p.name, unit: p.unit, store_id: p.store_id, category: p.category, manual: null, };
 			for (const r of routes) {
 				const b = buys.get(`${p.id}|${r.store}`);
-				if (b && b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}-${r.store}`, store_id: r.store, plan: true, bio: b.bio, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? r.date, due: b.due });
+				if (b && b.now > 1e-9) out.push({ ...base, key: `auto-${p.id}-${r.store}`, store_id: r.store, plan: true, bio: b.bio, qty: round(b.now), ...link(b.now, b.meals), reasons: b.reasons, later: null, needBy: b.needBy ?? r.date, due: b.due });
 			}
 			const b = buys.get(`${p.id}|`);
 			if (!b) continue;
-			if (b.now > 1e-9) out.push({ ...base, bio: b.bio, key: `auto-${p.id}`, qty: round(b.now), reasons: b.reasons, later: null, needBy: b.needBy ?? today, due: b.due, over: b.due && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 ? round(b.now) - b.now : 0 });
-			if (b.later > 1e-9) out.push({ ...base, bio: b.bio, key: `later-${p.id}`, qty: round(b.later), reasons: b.laterReasons, later: b.laterFrom, needBy: b.laterNeedBy ?? today, due: null });
+			if (b.now > 1e-9) out.push({ ...base, bio: b.bio, key: `auto-${p.id}`, qty: round(b.now), ...link(b.now, b.meals), reasons: b.reasons, later: null, needBy: b.needBy ?? today, due: b.due, over: b.due && p.pack > 1 && (pantry.shelfDays(p) ?? 99) <= 7 ? round(b.now) - b.now : 0 });
+			if (b.later > 1e-9) out.push({ ...base, bio: b.bio, key: `later-${p.id}`, qty: round(b.later), ...link(b.later, b.laterMeals), reasons: b.laterReasons, later: b.laterFrom, needBy: b.laterNeedBy ?? today, due: null });
 		}
+		if (wishes) out.push(...this.looseLines(wishes.loose));
 		// Zelf op de lijst gezet, maar wel nodig voor een gepland gerecht: vanaf welke dag?
 		const dueOf = (pid: string) => {
 			let left = pantry.usableOf(pid);
@@ -448,7 +599,7 @@ class Shopping {
 		};
 		for (const i of openManual) {
 			const p = i.product_id ? pantry.product(i.product_id) : undefined;
-			out.push({ key: `m-${i.id}`, product_id: i.product_id, name: p?.name ?? i.name, qty: i.qty ?? (p ? p.pack : null), unit: p ? p.unit : i.unit, store_id: i.store_id ?? p?.store_id ?? null, category: p?.category ?? 'overig', reasons: [i.alt_for_store ? `niet op voorraad bij ${pantry.store(i.alt_for_store)?.name ?? 'de andere winkel'}` : 'zelf toegevoegd'], later: null, needBy: today, due: i.product_id ? dueOf(i.product_id) : null, manual: i });
+			out.push({ key: `m-${i.id}`, product_id: i.product_id, name: p?.name ?? i.name, qty: i.qty ?? (p ? p.pack : null), unit: p ? p.unit : i.unit, store_id: i.store_id ?? p?.store_id ?? null, category: p?.category ?? (off ? categoryFromName(nameKey(i.name)) : null) ?? 'overig', reasons: [i.alt_for_store ? `niet op voorraad bij ${pantry.store(i.alt_for_store)?.name ?? 'de andere winkel'}` : 'zelf toegevoegd'], later: null, needBy: today, due: i.product_id ? dueOf(i.product_id) : null, manual: i });
 		}
 		return out;
 	}
@@ -473,7 +624,7 @@ class Shopping {
 		const out: Usual[] = [];
 		for (const [key, list] of groups) {
 			const p = pantry.product(key);
-			if (p && p.min_qty > 0) continue;
+			if (p && p.min_qty > 0 && kitchen.stockOn) continue;
 			if ((this.snoozed[key] ?? '') > today) continue;
 			const last = list.reduce((a, b) => (a.checked_at! > b.checked_at! ? a : b));
 			if (onList.has(key) || onList.has(nameKey(p?.name ?? last.name))) continue;
@@ -511,7 +662,9 @@ class Shopping {
 	private boughtQty(t: Trip, pid: string): number {
 		const waiting = new Map(this.pending.filter((p) => p.kind === 'check').map((p) => [p.itemId, p.set]));
 		const got = [...this.boughtIn(t), ...this.items.filter((i) => !i.checked_at && waiting.has(i.id)).map((i) => ({ ...i, ...waiting.get(i.id) })).filter((i) => i.store_id === t.store_id)].filter((i) => i.product_id === pid);
-		return got.reduce((s, i) => s + (i.qty ?? pantry.product(pid)?.pack ?? 0), 0) + this.pending.reduce((s, p) => s + (p.kind === 'buy' && p.line?.product_id === pid && p.line.store_id === t.store_id ? p.line.qty : 0), 0);
+		// Zonder voorraad: wat je tijdens de ronde als "heb ik al" aanwees, hoef je ook niet meer te halen.
+		got.push(...this.items.filter((i) => i.source === 'thuis' && i.product_id === pid && i.checked_at && i.checked_at >= t.started_at));
+		return got.reduce((s, i) => s + (i.qty ?? pantry.product(pid)?.pack ?? 0), 0) + this.pending.reduce((s, p) => s + (p.kind === 'buy' && p.line?.product_id === pid && (p.line.had || p.line.store_id === t.store_id) ? (p.line.qty ?? 0) : 0), 0);
 	}
 	/** Na een eigen keuze tijdens een ronde: de lijst volgt voor dit product weer wat er nu nodig is. */
 	async accept(storeId: string | null, productId: string | null) {
@@ -676,14 +829,15 @@ class Shopping {
 		const now = new Date().toISOString();
 		const p = line.product_id ? pantry.product(line.product_id) : undefined;
 		if (line.manual) {
-			const { error } = await supabase!.from('shopping_items').update({ ordered_at: now, delivery_date: date, store_id: storeId }).eq('id', line.manual.id);
+			const fields = { ordered_at: now, delivery_date: date, store_id: storeId, ...this.forMeals(line.manual) };
+			const { error } = await supabase!.from('shopping_items').update(fields).eq('id', line.manual.id);
 			if (error) throw error;
-			this.items = this.items.map((x) => (x.id === line.manual!.id ? { ...x, ordered_at: now, delivery_date: date, store_id: storeId } : x));
+			this.items = this.items.map((x) => (x.id === line.manual!.id ? { ...x, ...fields } : x));
 			return;
 		}
 		const { data, error } = await supabase!
 			.from('shopping_items')
-			.insert({ household_id, product_id: line.product_id, name: line.name, qty: line.qty, unit: p?.unit ?? line.unit, store_id: storeId, source: 'auto', added_by: auth.session?.user.id, ordered_at: now, delivery_date: date })
+			.insert({ household_id, product_id: line.product_id, name: line.name, qty: line.qty, unit: p?.unit ?? line.unit, store_id: storeId, source: 'auto', added_by: auth.session?.user.id, ordered_at: now, delivery_date: date, ...(line.meals ? { meals: bare(line.meals) } : {}) })
 			.select()
 			.single();
 		if (error) throw error;
@@ -706,7 +860,7 @@ class Shopping {
 	/** Bezorgd: alles van deze bestelling gaat in één keer in de voorraad. */
 	async delivered(items: ShoppingItem[]) {
 		this.hh();
-		if (items.length) await this.checkItems(items.map((i) => ({ id: i.id, expires_on: this.expiryOf(i.id) })), limits.queue);
+		if (items.length) await this.checkItems(items.map((i) => ({ id: i.id, set: this.forMeals(i), expires_on: this.expiryOf(i.id) })), limits.queue);
 	}
 
 	/** Afgevinkt in de afgelopen uren, met de mogelijkheid om terug te zetten. */
@@ -714,9 +868,9 @@ class Shopping {
 		const unchecks = new Set(this.pending.filter((p) => p.kind === 'uncheck').map((p) => p.itemId));
 		// Na het afronden van een ronde hoeft het afgevinkte van die winkel niet meer in beeld.
 		const closed = (i: ShoppingItem) => this.trips.some((t) => t.finished_at && t.store_id === i.store_id && i.checked_at! >= t.started_at && i.checked_at! <= t.finished_at);
-		const list = this.items.filter((i) => i.checked_at && Date.parse(i.checked_at) > (Date.parse(this.hiddenUntil) || 0) && !unchecks.has(i.id) && !closed(i)).map((item) => ({ item, pending: false }));
+		const list = this.items.filter((i) => i.checked_at && Date.parse(i.checked_at) > Math.max(Date.parse(this.hiddenUntil) || 0, Date.now() - 36 * 3600_000) && !unchecks.has(i.id) && !closed(i)).map((item) => ({ item, pending: false }));
 		for (const p of this.waiting) {
-			if (p.kind === 'buy' && p.line) list.push({ item: { id: p.id, household_id: '', product_id: p.line.product_id, name: p.line.name, qty: p.line.qty, unit: null, store_id: p.line.store_id, source: 'auto', checked_at: p.at, checked_by: null, created_at: p.at }, pending: true });
+			if (p.kind === 'buy' && p.line) list.push({ item: { id: p.id, household_id: '', product_id: p.line.product_id, name: p.line.name, qty: p.line.qty, unit: p.line.unit ?? null, store_id: p.line.store_id, source: p.line.had ? 'thuis' : 'auto', checked_at: p.at, checked_by: null, created_at: p.at }, pending: true });
 			if (p.kind === 'check') {
 				const it = this.items.find((x) => x.id === p.itemId);
 				if (it && !it.checked_at) list.push({ item: { ...it, ...p.set, checked_at: p.at }, pending: true });
@@ -733,12 +887,12 @@ class Shopping {
 		return h;
 	}
 
-	async addManual(name: string, product_id: string | null, qty: number | null, store_id: string | null, unit: string | null = null) {
+	async addManual(name: string, product_id: string | null, qty: number | null, store_id: string | null, unit: string | null = null, meals?: Line['meals']) {
 		const household_id = this.hh();
 		const p = product_id ? pantry.product(product_id) : undefined;
 		const { data, error } = await supabase!
 			.from('shopping_items')
-			.insert({ household_id, product_id, name: (p?.name ?? name).trim().slice(0, 80), qty, unit: p ? p.unit : qty ? unit : null, store_id: store_id ?? p?.store_id ?? null, source: 'handmatig', added_by: auth.session?.user.id })
+			.insert({ household_id, product_id, name: (p?.name ?? name).trim().slice(0, 80), qty, unit: p ? p.unit : qty ? unit : null, store_id: store_id ?? p?.store_id ?? null, source: 'handmatig', added_by: auth.session?.user.id, ...(meals ? { meals: bare(meals) } : {}) })
 			.select()
 			.single();
 		if (error) throw error;
@@ -764,14 +918,28 @@ class Shopping {
 	async check(line: Line, amount?: number) {
 		if (amount && line.product_id && amount !== line.qty) return this.checkPart(line, amount);
 		if (line.manual) return this.checkOwn(line.manual.id, line.name, this.movedFields(line));
+		if (line.meals) return this.buy({ product_id: line.product_id, qty: line.qty, unit: line.unit, name: line.name, store_id: line.store_id, meals: shareOf(line) });
 		return this.buy({ product_id: line.product_id!, qty: line.qty ?? pantry.product(line.product_id!)?.pack ?? 1, name: line.name, store_id: line.store_id });
 	}
+	/** Al in huis, zonder voorraad: van de lijst voor de gerechten die gepland staan. Telt niet als gekocht. */
+	async had(line: Line) {
+		await this.buy({ product_id: line.product_id, qty: line.qty, unit: line.unit, name: line.name, store_id: null, had: true, meals: line.meals ? shareOf(line) : (line.manual?.meals ?? this.coverOf(line.manual!) ?? []) });
+		// Door jou ergens anders neergezet: die regel is dan ook klaar.
+		if (line.manual) await this.removeManual(line.manual.id);
+	}
+	/** Een berekende losse regel bij een winkel zetten; hij blijft bij dezelfde gerechten horen. */
+	async toStore(line: Line, store_id: string | null) {
+		await this.addManual(line.name, line.product_id, line.qty, store_id, line.unit, line.meals);
+	}
 	private buy(line: Bag) {
-		const p = pantry.product(line.product_id);
+		const p = line.product_id ? pantry.product(line.product_id) : undefined;
 		return this.act({ id: crypto.randomUUID(), kind: 'buy', line, name: line.name, ...(p ? { expires: pantry.defaultExpiry(p) } : {}), at: new Date().toISOString() });
 	}
 	/** set = wat er deze keer anders was, zoals de winkel of het product. */
-	private checkOwn(itemId: string, name: string, set?: Partial<ShoppingItem>) {
+	private checkOwn(itemId: string, name: string, own?: Partial<ShoppingItem>) {
+		const item = this.items.find((x) => x.id === itemId);
+		const meals = item && this.forMeals({ ...item, ...own });
+		const set = own || meals ? { ...own, ...meals } : undefined;
 		return this.act({ id: crypto.randomUUID(), kind: 'check', itemId, name, set, expires: this.expiryOf(itemId, set), at: new Date().toISOString() });
 	}
 	private expiryOf(itemId: string, set?: Partial<ShoppingItem>) {
@@ -787,7 +955,7 @@ class Shopping {
 
 	/** Een ander aantal gekocht dan er op de lijst staat. Is het minder, dan blijft de rest staan. */
 	private async checkPart(line: Line, amount: number) {
-		const l = { product_id: line.product_id!, qty: amount, name: line.name, store_id: line.store_id };
+		const l = { product_id: line.product_id!, qty: amount, name: line.name, store_id: line.store_id, ...(line.manual ? this.forMeals({ ...line.manual, qty: amount }, true) : line.meals ? { meals: shareOf(line, amount) } : {}) };
 		if (!line.manual) return this.buy(l);
 		const need = line.qty ?? amount;
 		const set = this.movedFields(line);
@@ -799,7 +967,7 @@ class Shopping {
 	/** Ander aantal op de lijst. Een berekende regel wordt dan een vaste regel. */
 	async setQty(line: Line, qty: number) {
 		if (line.manual) return this.setItem(line.manual.id, { ...(line.moved?.insteadOf ? this.movedFields(line) : {}), qty });
-		await this.addManual(line.name, line.product_id, qty, line.store_id);
+		await this.addManual(line.name, line.product_id, qty, line.store_id, null, line.meals);
 	}
 	private async setItem(id: string, fields: Partial<ShoppingItem>) {
 		this.hh();
@@ -832,7 +1000,7 @@ class Shopping {
 		const swapped = !!want && !!p && p.id !== want.id;
 		const need = line.qty ?? want?.pack ?? null;
 		const qty = swapped ? this.swap(line, p).packs * p.pack : need;
-		const fields = { store_id: storeId, alt_for_store: line.store_id, qty, ...(p ? { product_id: p.id, name: p.name, unit: p.unit } : {}) };
+		const fields = { store_id: storeId, alt_for_store: line.store_id, qty, ...(line.meals ? { unit: line.unit, meals: bare(line.meals) } : {}), ...(p ? { product_id: p.id, name: p.name, unit: p.unit } : {}) };
 		if (line.manual) {
 			await this.setItem(line.manual.id, { ...fields, alt_for_store: line.manual.alt_for_store ?? line.store_id });
 			return this.accept(line.store_id, line.product_id);
@@ -948,7 +1116,7 @@ class Shopping {
 		if (line.manual) {
 			await this.checkOwn(line.manual.id, bought.name, { product_id: bought.id, name: bought.name, qty, unit: bought.unit });
 		} else {
-			await this.buy({ product_id: bought.id, qty, name: bought.name, store_id: line.store_id });
+			await this.buy({ product_id: bought.id, qty, name: bought.name, store_id: line.store_id, ...(line.meals ? { meals: bare(line.meals) } : {}) });
 		}
 		const w = want && pantry.product(want.id);
 		const b = pantry.product(bought.id);
@@ -976,7 +1144,12 @@ class Shopping {
 		if (p.expires === undefined && p.kind !== 'uncheck' && !pantry.loaded) await pantry.load();
 		if (p.kind === 'buy' && p.line) {
 			const l = p.line;
-			const prod = pantry.product(l.product_id);
+			const prod = l.product_id ? pantry.product(l.product_id) : undefined;
+			if (l.meals || !l.product_id) {
+				const p_line = { product_id: l.product_id, name: l.name, qty: l.qty, unit: l.unit ?? null, store_id: l.store_id, source: l.had ? 'thuis' : l.from ? 'handmatig' : 'auto', meals: l.meals ?? null, from: l.from ?? null, expires_on: p.expires ?? null };
+				this.take(await reach((signal) => supabase!.rpc('buy_for_meals', { p_id: p.id, p_line, p_at: new Date().toISOString() }).abortSignal(signal), ms));
+				return;
+			}
 			const args = { p_id: p.id, p_product: l.product_id, p_qty: l.qty, p_store: l.store_id, p_expires: p.expires !== undefined ? p.expires : prod ? pantry.defaultExpiry(prod) : null, p_source: l.from ? 'handmatig' : 'auto', p_from: l.from ?? null, p_at: new Date().toISOString() };
 			this.take(await reach((signal) => supabase!.rpc('buy_item', args).abortSignal(signal), ms));
 		} else if (p.kind === 'check' && p.itemId) {

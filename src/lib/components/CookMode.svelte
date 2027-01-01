@@ -20,7 +20,7 @@
 		kitchen.ingredientsFor(rid, choices).map((i) => {
 			const p = i.product_id ? pantry.product(i.product_id) : undefined;
 			const need = p && i.qty !== null ? inProductUnit(i.qty * factor, i.unit, p) : null;
-			return { i, q: i.qty === null ? '' : fmtIngredientQty(i.qty * factor, i.unit), short: !!p && need !== null && !pantry.covered(p.id, need, kitchen.isExact(rid, i, choices)) };
+			return { i, q: i.qty === null ? '' : fmtIngredientQty(i.qty * factor, i.unit), short: kitchen.stockOn && !!p && need !== null && !pantry.covered(p.id, need, kitchen.isExact(rid, i, choices)) };
 		})
 	);
 	/** Staat een product er twee keer in, dan hoort de tip bij de eerste. */

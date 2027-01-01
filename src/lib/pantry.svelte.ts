@@ -263,7 +263,9 @@ class Pantry {
 	private byId = $derived(new Map(this.products.map((p) => [p.id, p])));
 	private byGroup = $derived(groupBy(this.products.filter((p) => p.group_id), (p) => p.group_id!));
 	private byBioOf = $derived(new Map(this.products.filter((p) => p.bio_of).reverse().map((p) => [p.bio_of!, p])));
-	private byProduct = $derived(groupBy([...this.batches].sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999') || (a.added_at ?? '').localeCompare(b.added_at ?? '')), (b) => b.product_id));
+	/** Houdt dit huishouden een voorraad bij? Zo niet, dan is er voor de hele app niets in huis; wat er stond blijft bewaard. */
+	keeps = $state(true);
+	private byProduct = $derived(groupBy([...(this.keeps ? this.batches : [])].sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999') || (a.added_at ?? '').localeCompare(b.added_at ?? '')), (b) => b.product_id));
 	private priceBy = $derived(groupBy(this.prices, (x) => x.product_id));
 
 	product(id: string) {

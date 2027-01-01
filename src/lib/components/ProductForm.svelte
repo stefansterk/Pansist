@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { isWeighed } from '#lib/weighed.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { friendlyError } from '#lib/auth.svelte.js';
 	import { CATEGORIES, DIETS, isFood, UNITS, type Product } from '#lib/types.js';
@@ -151,7 +152,7 @@
 	{#if !more}
 		<button type="button" class="btn link" onclick={() => (more = true)}>Meer instellingen</button>
 	{:else}
-		<div class="field">
+		{#if kitchen.stockOn}<div class="field">
 			<label for="pf-min">Altijd in huis, minimaal</label>
 			<div class="stepper">
 				<button class="pm" type="button" onclick={() => (f.min_qty = Math.max(0, (f.min_qty ?? 0) - (Number(f.pack) || 1)))} aria-label="Eén verpakking minder">−</button>
@@ -159,7 +160,7 @@
 				<button class="pm" type="button" onclick={() => (f.min_qty = (f.min_qty ?? 0) + (Number(f.pack) || 1))} aria-label="Eén verpakking meer">+</button>
 			</div>
 			<span class="hint">Komt het eronder, dan gaat het vanzelf op de lijst.</span>
-		</div>
+		</div>{/if}
 		<div class="two">
 			<div class="field">
 				<label for="pf-shelf">Houdbaar (dagen)</label>

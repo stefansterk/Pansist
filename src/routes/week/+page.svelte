@@ -81,9 +81,9 @@
 	// De week die in beeld is, maar nooit dagen die al voorbij zijn.
 	const aiFrom = $derived(offset > 0 ? start : todayISO());
 	const aiPrompts = $derived([
-		{ label: 'Vul mijn week', q: `Kijk naar ons huishouden, onze gerechten, de voorraad en wat er al gepland staat. Stel avondeten voor op de lege dagen van ${aiFrom} t/m ${dates[6] >= aiFrom ? dates[6] : addDaysISO(aiFrom, 6)}. Laat me eerst je voorstel zien en zet het pas in Pansist als ik akkoord ben.` },
-		{ label: 'Wat kan ik koken met wat op moet?', q: 'Kijk in de voorraad wat het eerst over datum gaat en stel een paar gerechten voor waarmee we dat opmaken. Houd rekening met onze allergieën.' },
-		{ label: 'Iets anders voor vandaag', q: 'Ik wil vanavond iets anders eten dan gepland. Stel drie gerechten voor die passen bij wat we in huis hebben, en vraag welke je op vandaag mag zetten.' }
+		{ label: 'Vul mijn week', q: `Kijk naar ons huishouden, onze gerechten${kitchen.stockOn ? ', de voorraad' : ''} en wat er al gepland staat. Stel avondeten voor op de lege dagen van ${aiFrom} t/m ${dates[6] >= aiFrom ? dates[6] : addDaysISO(aiFrom, 6)}. Laat me eerst je voorstel zien en zet het pas in Pansist als ik akkoord ben.` },
+		...(kitchen.stockOn ? [{ label: 'Wat kan ik koken met wat op moet?', q: 'Kijk in de voorraad wat het eerst over datum gaat en stel een paar gerechten voor waarmee we dat opmaken. Houd rekening met onze allergieën.' }] : []),
+		{ label: 'Iets anders voor vandaag', q: `Ik wil vanavond iets anders eten dan gepland. Stel drie gerechten voor${kitchen.stockOn ? ' die passen bij wat we in huis hebben' : ''}, en vraag welke je op vandaag mag zetten.` }
 	]);
 	const ready = $derived(kitchen.loaded && pantry.loaded);
 	const checks = $derived(ready ? kitchen.checkDays(dates) : new Map());
@@ -164,7 +164,7 @@
 	/** Wat er voor deze dag nog gehaald moet worden; alleen vandaag en morgen, en zolang er nog iets te koken is. */
 	const missingOf = ({ d, p, c }: Row) => (soonDay(d) && !planRecipe && c?.missing.length && ((p?.kind === 'recept' && !p.cooked_at && !p.skipped) || kitchen.extras(d).length || kitchen.courses(d).length) ? c.missing.map((m) => productText(m.product_id)).filter(Boolean) : []);
 	/** Zoveel moet er voor dit gerecht nog komen. Vandaag en morgen staat dat al in de regel eronder, met de producten erbij. */
-	const toGet = (p: MealPlan): number => (soonDay(p.date) && !planRecipe ? 0 : (checks.get(p.date)?.per[p.id] ?? []).filter((id: string) => !onTheWay(id, p.date)).length);
+	const toGet = (p: MealPlan): number => (!kitchen.stockOn ? (!planRecipe && shopping.loaded ? (shopping.openPerPlan.get(p.id) ?? 0) : 0) : soonDay(p.date) && !planRecipe ? 0 : (checks.get(p.date)?.per[p.id] ?? []).filter((id: string) => !onTheWay(id, p.date)).length);
 	/** Besteld en op tijd bezorgd: dat hoef je niet meer te halen. */
 	const onTheWay = (id: string, date: string) => {
 		const p = pantry.product(id);
@@ -201,7 +201,7 @@
 		const doubts = pantry.doubts.filter((x) => !expired.includes(x.p)).length;
 		if (doubts) out.push({ id: 'check', text: 'Klopt de voorraad nog?', sub: `${doubts} ${doubts === 1 ? 'product' : 'producten'} om na te kijken`, label: 'Nakijken', run: () => (checkOpen = true) });
 		// Alleen als er verder niet veel is, en na een ronde een week niet.
-		if (auth.canEdit && shopping.loaded && out.length + (ask ? 1 : 0) < 3 && fillIn.products > 2 && !fillIn.hidden) out.push({ id: 'vul', text: 'Gegevens aanvullen', sub: `van ${fillIn.products} producten mist iets, zoals een prijs`, label: 'Begin', run: () => (fillGaps = true), no: () => fillIn.hide() });
+		if (auth.canEdit && kitchen.stockOn && shopping.loaded && out.length + (ask ? 1 : 0) < 3 && fillIn.products > 2 && !fillIn.hidden) out.push({ id: 'vul', text: 'Gegevens aanvullen', sub: `van ${fillIn.products} producten mist iets, zoals een prijs`, label: 'Begin', run: () => (fillGaps = true), no: () => fillIn.hide() });
 		return out;
 	});
 	const shown = $derived(notesOpen ? todos : todos.slice(0, ask ? 2 : 3));
@@ -227,7 +227,10 @@
 			// Of er echt iets over is, weet je pas na het eten: de vraag blijft staan tot je hem beantwoordt.
 			if (kitchen.leftUntil(p) >= todayISO()) leftAsks.put({ id: p.id, date: p.date, left: rest?.id ?? null, done: false });
 			lastCook = { id: p.id, undo };
-			const said = `${again ? 'Weer afgeboekt zoals gepland' : `${p.meal === 'diner' || isCourse(p.meal) ? 'Gekookt' : 'Gemaakt'}, ${count} ${count === 1 ? 'product' : 'producten'} afgeboekt`}${short ? `. Van ${short} was er te weinig in je voorraad` : ''}`;
+			const word = p.meal === 'diner' || isCourse(p.meal) ? 'Gekookt' : 'Gemaakt';
+			// Zonder voorraad valt er niets af te boeken of aan te passen.
+			if (!kitchen.stockOn) return toast.show(word, 'ok', 7000, { label: 'Ongedaan', run: () => uncook(p.id) });
+			const said = `${again ? 'Weer afgeboekt zoals gepland' : `${word}, ${count} ${count === 1 ? 'product' : 'producten'} afgeboekt`}${short ? `. Van ${short} was er te weinig in je voorraad` : ''}`;
 			toast.show(said, 'ok', 9000, { label: 'Aanpassen', run: () => adjust(p.id) }, { label: 'Ongedaan', run: () => uncook(p.id) });
 		});
 	}
@@ -256,7 +259,7 @@
 			const rest = l;
 			toast.show(`${n} ${n === 1 ? 'portie' : 'porties'} in de koelkast, goed t/m ${fmtDate(rest.until)}`, 'ok', 7000, { label: 'Naar vriezer', run: () => act(`r-${a.id}`, () => kitchen.moveLeftover(rest, 'vriezer'), 'Restjes staan in de vriezer') });
 		});
-	const uncook = (id: string) => act(`k-${id}`, () => putBack(id), 'Teruggezet; je voorraad klopt weer');
+	const uncook = (id: string) => act(`k-${id}`, () => putBack(id), kitchen.stockOn ? 'Teruggezet; je voorraad klopt weer' : 'Teruggezet');
 	const adjust = (id: string) =>
 		act(`k-${id}`, async () => {
 			await putBack(id);
@@ -406,7 +409,7 @@
 			</div>
 		{/if}
 
-		{#if offset === 0 && shopping.loaded}<DeliveryAlerts />{/if}
+		{#if offset === 0 && shopping.loaded && kitchen.listOn}<DeliveryAlerts />{/if}
 		{#if (ask || todos.length || askedOld.length) && !planRecipe}
 			<section class="card box todo" aria-labelledby="nu-te-doen">
 				<h2 id="nu-te-doen">Nu te doen</h2>
@@ -416,7 +419,7 @@
 					<div><strong>{askName}</strong>, {weekday(ask.date)} {dayNum(ask.date)}{ask.meal !== 'diner' ? ` (${MEAL_NAMES[ask.meal].toLowerCase()})` : ''}. {ask.kind === 'restjes' ? 'Zijn deze restjes opgegeten?' : ask.meal === 'diner' ? 'Is dit gekookt?' : 'Is dit gemaakt?'}</div>
 					<div class="two">
 						<button class="btn small primary" onclick={() => confirmYes(ask)} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Ja, op' : ask.meal === 'diner' ? 'Gekookt' : 'Gemaakt'}</button>
-						<button class="btn small" onclick={() => act('ask', () => kitchen.skip(ask), ask.kind === 'restjes' ? 'De restjes blijven bewaard' : 'Niet gekookt; je voorraad blijft zoals hij is')} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Nee' : ask.meal === 'diner' ? 'Niet gekookt' : 'Niet gemaakt'}</button>
+						<button class="btn small" onclick={() => act('ask', () => kitchen.skip(ask), ask.kind === 'restjes' ? 'De restjes blijven bewaard' : kitchen.stockOn ? 'Niet gekookt; je voorraad blijft zoals hij is' : 'Niet gekookt')} disabled={busy === 'ask'}>{ask.kind === 'restjes' ? 'Nee' : ask.meal === 'diner' ? 'Niet gekookt' : 'Niet gemaakt'}</button>
 					</div>
 				</div>
 				{/if}
@@ -596,7 +599,7 @@
 		{#if !planRecipe}{#each asked.filter((x) => x.p.date === d) as x (x.a.id)}{@render rests(x)}{/each}{/if}
 		{#if p && !planRecipe}
 			{#if p.cooked_at}
-				<div class="doneline"><span class="good">✓ Gekookt</span><span class="links">{#if p.kind === 'recept' && r}<button class="link" onclick={() => adjust(p.id)} disabled={busy === `k-${p.id}`}>Aanpassen</button>{/if}<button class="link" onclick={() => uncook(p.id)} disabled={busy === `k-${p.id}`}>Ongedaan</button></span></div>
+				<div class="doneline"><span class="good">✓ Gekookt</span><span class="links">{#if p.kind === 'recept' && r && kitchen.stockOn}<button class="link" onclick={() => adjust(p.id)} disabled={busy === `k-${p.id}`}>Aanpassen</button>{/if}<button class="link" onclick={() => uncook(p.id)} disabled={busy === `k-${p.id}`}>Ongedaan</button></span></div>
 			{:else if p.skipped}
 				<div class="doneline"><span class="muted">Niet gekookt</span></div>
 			{:else if p.kind === 'recept' && r}

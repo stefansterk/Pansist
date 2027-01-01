@@ -246,7 +246,7 @@
 		rows = withLines(rows, text);
 		const fresh = rows.slice(before);
 		const none = fresh.filter((r) => !r.product_id).length;
-		added = fresh.length ? `${fresh.length === 1 ? '1 ingrediënt' : `${fresh.length} ingrediënten`} toegevoegd${none ? `, ${none} nog niet gekoppeld` : ''}` : '';
+		added = fresh.length ? `${fresh.length === 1 ? '1 ingrediënt' : `${fresh.length} ingrediënten`} toegevoegd${none && kitchen.stockOn ? `, ${none} nog niet gekoppeld` : ''}` : '';
 	}
 	/** Een geplakte lijst werkt ook gewoon in het zoekveld. */
 	function onPaste(e: ClipboardEvent) {
@@ -318,7 +318,7 @@
 {#snippet amount(p: Panel)}
 	<div class="amount">
 		{#if p.key === null}
-			<div class="head"><strong>{p.name}</strong><span class="hint">{p.product_id ? (p.known ? 'zoals jullie vaker doen' : 'uit je voorraad') : 'niet gekoppeld'}</span></div>
+			<div class="head"><strong>{p.name}</strong><span class="hint">{p.product_id ? (p.known ? 'zoals jullie vaker doen' : 'uit je producten') : kitchen.stockOn ? 'niet gekoppeld' : ''}</span></div>
 		{:else}
 			<input class="input" bind:value={p.name} maxlength="120" aria-label="Naam van het ingrediënt" />
 		{/if}
@@ -333,10 +333,10 @@
 			{#if !allUnits}<button type="button" class="moreu" onclick={() => (allUnits = true)} aria-label="Andere eenheden">Meer</button>{/if}
 		</div>
 		{#if p.key !== null || !p.product_id}
-			<div class="from"><span>Uit voorraad</span><Choice small label="Product uit je voorraad" bind:value={p.product_id} options={productOptions} /></div>
+			<div class="from"><span>{kitchen.stockOn ? 'Uit voorraad' : 'Product'}</span><Choice small label="Product koppelen" bind:value={p.product_id} options={productOptions} /></div>
 			{#if !p.product_id}<button type="button" class="link look" onclick={() => lookUp(p.name)}>Zoek in Open Food Facts</button>{/if}
 		{/if}
-		{#if !p.qty.trim()}<p class="hint">Zonder hoeveelheid telt het niet mee voor je boodschappen.</p>{:else if badQty}<p class="hint warn">Dit getal herken ik niet. Typ bijvoorbeeld 1,5 of 1/2.</p>{/if}
+		{#if !p.qty.trim() && kitchen.stockOn}<p class="hint">Zonder hoeveelheid telt het niet mee voor je boodschappen.</p>{:else if badQty}<p class="hint warn">Dit getal herken ik niet. Typ bijvoorbeeld 1,5 of 1/2.</p>{/if}
 		<div class="do">
 			<button type="button" class={['btn', p.key !== null && 'del']} onclick={drop}>{p.key === null ? 'Terug' : 'Verwijderen'}</button>
 			<button type="button" class="btn primary" onclick={finish} disabled={badQty}>{p.key === null ? 'Toevoegen' : 'Klaar'}</button>
@@ -380,7 +380,7 @@
 					<button type="button" class="line" onclick={() => openRow(r)} aria-label={`${[or ? 'of' : '', s.qty, r.name].filter(Boolean).join(' ')} wijzigen`}>
 						<span class="q">{or ? `of ${s.qty}` : s.qty}</span>
 						<span class="n">{r.name}{#if s.prod}<span class="prod">{' · '}{s.prod}</span>{/if}{#if s.look}<ProductMarks look={s.look} />{/if}</span>
-						{#if !r.product_id}<span class="loose">niet gekoppeld</span>{/if}
+						{#if !r.product_id && kitchen.stockOn}<span class="loose">niet gekoppeld</span>{/if}
 					</button>
 				{/if}
 			</div>
@@ -407,7 +407,7 @@
 					<div class="found">
 						{#each found as p (p.id)}
 							{const have = $derived(pantry.totalOf(p, (id) => pantry.stockOf(id)))}
-							<button type="button" onclick={() => pick(p.name, p.id)}><span class="nm">{p.name}{#if p.set.length > 1}<span class="prod">{' · '}{p.set.length} soorten</span>{:else if p.brand}<span class="prod">{' · '}{p.brand}</span>{/if}</span><span class="hint">{have > 0 ? fmtStock(p, have) : 'niet in huis'}</span></button>
+							<button type="button" onclick={() => pick(p.name, p.id)}><span class="nm">{p.name}{#if p.set.length > 1}<span class="prod">{' · '}{p.set.length} soorten</span>{:else if p.brand}<span class="prod">{' · '}{p.brand}</span>{/if}</span>{#if kitchen.stockOn}<span class="hint">{have > 0 ? fmtStock(p, have) : 'niet in huis'}</span>{/if}</button>
 						{/each}
 						<button type="button" class="new" onclick={() => lookUp(looking)}>Zoek "{looking}" in Open Food Facts</button>
 						<button type="button" class="new" onclick={loose}>"{looking}" zo toevoegen</button>

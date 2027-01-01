@@ -14,7 +14,8 @@ import { awayDays, awayOn, RHYTHM_DAYS, type Away, type PastDinner } from './awa
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { allRows } from './allRows';
 import { limits, reach, Unsure } from './reach';
-import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type StockNow, type Meal, type Rating, type Product } from './types';
+import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type StockNow, type Meal, type Rating, type Product, type UseMode } from './types';
+import { nameKey, STAPLES } from './useMode';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
@@ -55,6 +56,17 @@ export const allergyText = (bad: { allergy: string[]; traces: string[] }) => {
 const toIngredient = (x: Ingredient): Ingredient => ({ ...x, qty: x.qty === null ? null : Number(x.qty) });
 
 /** Heeft altijd iedereen in huis: hoeft niet aan een product gekoppeld. */
+const MODE_KEY = 'pansist-gebruik';
+const readMode = (): UseMode => {
+	try {
+		const v = localStorage.getItem(MODE_KEY);
+		return v === 'koken' || v === 'boodschappen' ? v : 'alles';
+	} catch {
+		return 'alles';
+	}
+};
+/** Iets dat voor een gerecht gehaald moet worden. of = het gekoppelde product waarvan de maat niet om te rekenen is. */
+export type Wish = { key: string; product_id: string | null; of?: string; name: string; qty: number | null; unit: string | null; exact?: boolean };
 const NO_LINK = /^(zout|peper|water|zout en peper)$/i;
 
 class Kitchen {
@@ -73,6 +85,20 @@ class Kitchen {
 	ratings = $state<Rating[]>([]);
 	members = $derived(this.people.filter((m) => m.role !== 'lijst'));
 	settings = $state<HouseholdSettings | null>(null);
+	/** Zoals het de vorige keer stond, zodat de tabbalk bij het openen niet verspringt. */
+	private lastMode = $state<UseMode>(readMode());
+	/** Hoe dit huishouden Pansist gebruikt. */
+	get mode(): UseMode {
+		return this.settings ? (this.settings.use_mode ?? 'alles') : this.lastMode;
+	}
+	/** Wordt er een voorraad bijgehouden? */
+	get stockOn() {
+		return this.mode === 'alles';
+	}
+	/** Is er een boodschappenlijst? */
+	get listOn() {
+		return this.mode !== 'koken';
+	}
 	leftovers = $state<Leftover[]>([]);
 	private channel: RealtimeChannel | null = null;
 	private household = '';
@@ -136,6 +162,13 @@ class Kitchen {
 		kitchenPrefs.bio_mode = s?.bio_mode ?? 'niet';
 		kitchenPrefs.allergies = s?.allergies ?? [];
 		kitchenPrefs.traces = s?.traces_count ?? false;
+		if (s) this.lastMode = s.use_mode ?? 'alles';
+		pantry.keeps = this.stockOn;
+		try {
+			if (s) localStorage.setItem(MODE_KEY, this.lastMode);
+		} catch {
+			/* dan weten we het pas na het laden */
+		}
 	}
 
 	private subscribe(hh: string) {
@@ -207,6 +240,12 @@ class Kitchen {
 		this.plans = [];
 		this.people = [];
 		this.ratings = [];
+		this.lastMode = 'alles';
+		try {
+			localStorage.removeItem(MODE_KEY);
+		} catch {
+			/* niets */
+		}
 		this.applySettings(null);
 	}
 
@@ -526,6 +565,48 @@ class Kitchen {
 		}
 		return { needs, unknown };
 	}
+	/**
+	 * Alles wat er voor een gerecht gehaald moet worden, ook wat niet aan een product gekoppeld is. Voor de lijst zonder voorraad.
+	 * key herkent hetzelfde ingrediënt: het product, of anders de naam met de eenheid.
+	 */
+	wishes(rid: string, portions: number, choices?: Choices | null): Wish[] {
+		const r = this.recipe(rid);
+		if (!r) return [];
+		const factor = portions / (r.servings || 1);
+		const out: Wish[] = [];
+		const mine = this.resolve(rid, choices);
+		const chosen = new Set(this.allSlots(rid).filter((s) => s.set && mine[s.id]).map((s) => s.id));
+		for (const ing of this.ingredientsFor(rid, choices)) {
+			const name = ing.name.trim();
+			const prod = ing.product_id ? pantry.product(ing.product_id) : undefined;
+			const q = prod ? inProductUnit(ing.qty, ing.unit, prod) : null;
+			const linked = prod && q !== null;
+			if (!linked && (!name || NO_LINK.test(name))) continue;
+			const w: Wish = linked
+				? { key: prod.id, product_id: prod.id, name, qty: q * factor, unit: prod.unit, exact: (!!ing.choice && chosen.has(ing.choice)) || undefined }
+				: { key: `n:${nameKey(name)}|${ing.unit ?? ''}`, product_id: null, of: prod?.id, name, qty: ing.qty === null ? null : ing.qty * factor, unit: ing.unit };
+			const same = out.find((x) => x.key === w.key);
+			if (!same) out.push(w);
+			else {
+				same.qty = same.qty === null || w.qty === null ? (same.qty ?? w.qty) : same.qty + w.qty;
+				same.exact ||= w.exact;
+			}
+		}
+		return out;
+	}
+	/** Staat dit altijd in de kast? Dan komt het niet vanzelf op de lijst. */
+	get staples(): string[] {
+		return this.settings?.staples ?? STAPLES;
+	}
+	isStaple(w: Pick<Wish, 'name' | 'product_id'>): boolean {
+		const p = w.product_id ? pantry.product(w.product_id) : undefined;
+		return [w.name, ...(p ? [p.name, pantry.nameOf(p)] : [])].some((n) => this.staples.includes(nameKey(n)));
+	}
+	async setStaple(names: string[], on: boolean) {
+		const keys = names.map(nameKey).filter(Boolean);
+		const rest = this.staples.filter((x) => !keys.includes(x));
+		await this.saveSettings({ staples: on ? [...rest, ...keys.slice(0, 1)] : rest });
+	}
 	/** Is dit ingrediënt zelf gekozen uit een groep? Dan telt alleen dat product, geen ander uit de groep. */
 	isExact(rid: string, i: Ingredient, choices?: Choices | null): boolean {
 		return !!i.choice && !!this.resolve(rid, choices)[i.choice] && this.allSlots(rid).some((s) => s.set && s.id === i.choice);
@@ -542,6 +623,8 @@ class Kitchen {
 	}
 	/** Loopt de komende dagen af en kijkt per dag wat er nog ontbreekt, rekening houdend met eerdere dagen. */
 	checkDays(dates: string[]): Map<string, DayCheck> {
+		// Zonder voorraad weten we niet wat er in huis is, dus ook niet wat er ontbreekt.
+		if (!this.stockOn) return new Map();
 		const today = todayISO();
 		const left = new Map<string, number>();
 		const stock = (pid: string) => (left.has(pid) ? left.get(pid)! : pantry.usableOf(pid));
@@ -604,6 +687,8 @@ class Kitchen {
 	 * hoeveelheid is niet om te rekenen (2 stuks van iets dat in grammen telt), 'prijs' = nog geen prijs bekend.
 	 */
 	gapOf(i: Pick<Ingredient, 'product_id' | 'name' | 'qty' | 'unit'>): 'los' | 'maat' | 'prijs' | null {
+		// Zonder voorraad hoeft een ingrediënt geen product te zijn, en zonder lijst is ook een prijs niet nodig.
+		if (!this.stockOn && (!this.listOn || !i.product_id)) return null;
 		if (NO_LINK.test(i.name.trim())) return null;
 		const p = i.product_id ? pantry.product(i.product_id) : undefined;
 		if (!p) return 'los';
@@ -716,7 +801,7 @@ class Kitchen {
 	// ---------- slim plannen ----------
 
 	get prefs() {
-		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', dinner_minutes: 60, quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, horizon_days: 7, price_on_check: false, auto_cook: true, traces_count: false, share_products: false, ...(this.settings ?? {}) };
+		return { veg_target: 2, no_repeat_days: 10, dinner_time: '18:00', dinner_minutes: 60, quick_weekdays: true, allergies: [] as string[], avoid: [] as string[], bio_mode: 'niet' as 'niet' | 'vers' | 'altijd', week_start: 'vandaag' as 'vandaag' | 'maandag', fridge_days: 3, prefer_wholegrain: false, horizon_days: 7, price_on_check: false, auto_cook: true, traces_count: false, share_products: false, use_mode: 'alles' as UseMode, ...(this.settings ?? {}) };
 	}
 
 	/** Allergieën en dingen die het huishouden niet eet die in dit gerecht zitten. */
@@ -968,6 +1053,16 @@ class Kitchen {
 		this.applySettings(data as HouseholdSettings);
 	}
 
+	/** De voorraad aanzetten en leeg beginnen. Wat er nog stond gaat weg. */
+	async restartStock() {
+		this.hh();
+		const { error } = await supabase!.rpc('restart_stock');
+		if (error) throw error;
+		pantry.batches = [];
+		if (this.settings) this.applySettings({ ...this.settings, use_mode: 'alles' });
+		await Promise.all([this.load(true), pantry.load(true)]);
+	}
+
 	// ---------- wijzigen ----------
 
 	private hh() {
@@ -1138,8 +1233,8 @@ class Kitchen {
 	async cook(meals: { plan: MealPlan; use: Need[]; extra?: { product_id: string; qty: number }[] }[]): Promise<MealPlan[]> {
 		this.hh();
 		const needs = meals.flatMap(({ use }, at) => use.map((n) => ({ ...n, at })));
-		const rows = this.deduction(needs).map((r, i) => ({ at: needs[i].at, uses: r.uses }));
-		const p_meals = meals.map(({ plan, extra = [] }, at) => ({ id: plan.id, uses: [...rows.filter((r) => r.at === at).flatMap((r) => r.uses), ...extra] }));
+		const rows = (this.stockOn ? this.deduction(needs) : []).map((r, i) => ({ at: needs[i].at, uses: r.uses }));
+		const p_meals = meals.map(({ plan, extra = [] }, at) => ({ id: plan.id, uses: this.stockOn ? [...rows.filter((r) => r.at === at).flatMap((r) => r.uses), ...extra] : [] }));
 		const p_at = new Date().toISOString();
 		return this.take(await reach((signal) => supabase!.rpc('cook_meals', { p_meals, p_at }).abortSignal(signal), limits.queue)).plans;
 	}
@@ -1173,7 +1268,7 @@ class Kitchen {
 			if (rest && this.leftovers.some((l) => l.id === rest!.id)) await this.removeLeftover(rest.id);
 		};
 		const all = list.map((x) => ({ plan: x, use: this.needs(x.recipe_id!, this.cookPortions(x), x.choices).needs }));
-		const short = this.deduction(all.flatMap((a) => a.use)).filter((n) => n.short).length;
+		const short = this.stockOn ? this.deduction(all.flatMap((a) => a.use)).filter((n) => n.short).length : 0;
 		done = await this.cook(all);
 		if ((p.extra_portions ?? 0) > 0) rest = await this.keepLeftover(p, p.extra_portions!);
 		return { count: new Set(done.flatMap((x) => (x.used ?? []).map((u) => u.product_id))).size, short, rest, undo };

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { shopping, type Line } from '#lib/shopping.svelte.js';
 	import { convert } from '#lib/substitutes.js';
@@ -41,7 +42,7 @@
 			const name = nameNextTo(chosen, want);
 			const instead = want ? nameNextTo(want, chosen) : line.name;
 			const reason = await shopping.buyOther(line, chosen, packs * chosen.pack, bio && canBio);
-			onDone(reason ? `${name} staat in de voorraad. ${instead} blijft op de lijst: ${name} ${reason}.` : `${name} gekocht in plaats van ${instead}`, !!reason);
+			onDone(reason && kitchen.stockOn ? `${name} staat in de voorraad. ${instead} blijft op de lijst: ${name} ${reason}.` : `${name} gekocht in plaats van ${instead}`, !!reason);
 		} catch (e) {
 			error = friendlyError(e);
 		} finally {

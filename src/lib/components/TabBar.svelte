@@ -9,8 +9,8 @@
 	import { auth } from '#lib/auth.svelte.js';
 	const listCount = $derived(pantry.loaded && kitchen.loaded && shopping.loaded ? shopping.lines.filter((l) => !l.later).length : 0);
 
-	const tabs = $derived(tabsFor(auth.canEdit));
-	const isActive = (href: TabHref) => heading.to ? heading.to === href : page.url.pathname.startsWith(resolve(href)) || (href === '/meer' && [resolve('/statistieken'), resolve('/beheer')].some((x) => page.url.pathname.startsWith(x)));
+	const tabs = $derived(tabsFor(auth.canEdit, kitchen.mode));
+	const isActive = (href: TabHref) => heading.to ? heading.to === href : page.url.pathname.startsWith(resolve(href)) || (href === '/meer' && [resolve('/statistieken'), resolve('/beheer'), ...(kitchen.stockOn ? [] : [resolve('/voorraad')])].some((x) => page.url.pathname.startsWith(x)));
 
 	const markAt = $derived(tabs.findIndex((t) => page.url.pathname.startsWith(resolve(t.href)) || (!heading.to && isActive(t.href))));
 	function tap(e: MouseEvent, href: TabHref) {

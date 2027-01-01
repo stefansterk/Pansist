@@ -82,11 +82,11 @@
 	);
 
 	const aiEnd = 'Laat me het recept eerst zien en sla het pas op in Pansist als ik akkoord ben. Houd rekening met onze allergieën.';
-	const aiPrompts = [
-		{ label: 'Iets met wat in huis is', q: `Bedenk een nieuw gerecht met zoveel mogelijk wat we in huis hebben. ${aiEnd}` },
+	const aiPrompts = $derived([
+		...(kitchen.stockOn ? [{ label: 'Iets met wat in huis is', q: `Bedenk een nieuw gerecht met zoveel mogelijk wat we in huis hebben. ${aiEnd}` }] : []),
 		{ label: 'Snel klaar, binnen 30 minuten', q: `Bedenk een nieuw gerecht dat binnen 30 minuten klaar is en dat we nog niet hebben. ${aiEnd}` },
 		{ label: 'Iets vegetarisch', q: `Bedenk een nieuw vegetarisch gerecht dat we nog niet hebben. ${aiEnd}` }
-	];
+	]);
 
 	function openAdd() {
 		addMode = 'kies';
@@ -151,7 +151,7 @@
 	{:else if kitchen.recipes.length === 0}
 		<div class="card stack">
 			<h2>Je eerste gerecht</h2>
-			<p class="sub" style="margin: 0">Plak een link van een receptsite, of vul een gerecht zelf in. Koppel de ingrediënten aan je voorraad, dan ziet de weekplanning wat je nog moet kopen.</p>
+			<p class="sub" style="margin: 0">Plak een link van een receptsite, of vul een gerecht zelf in.{kitchen.stockOn ? ' Koppel de ingrediënten aan je voorraad, dan ziet de weekplanning wat je nog moet kopen.' : kitchen.listOn ? ' Zet het in je weekmenu, dan komen de ingrediënten vanzelf op je lijst.' : ''}</p>
 			<button class="btn primary" onclick={openAdd}>Gerecht toevoegen</button>
 		</div>
 	{:else}
@@ -168,7 +168,7 @@
 							{#each ds as d (d)}<DietMark diet={d} icon />{/each}
 							{#if cost && cost.save >= 0.05}<span class="deal">aanbieding</span>{/if}
 							{#if r.prep_minutes}<span>{r.prep_minutes} min</span>{/if}
-							{#if av.total}<span>{av.have}/{av.total} in huis</span>{/if}
+							{#if av.total && kitchen.stockOn}<span>{av.have}/{av.total} in huis</span>{/if}
 							{#if cost}<span>{cost.complete ? '' : '± '}{r.meal_type === 'bakken' ? `${fmtEuro(cost.cost * r.servings)} per ${kitchen.unitOf(r)}` : `${fmtEuro(cost.cost)} p.p.`}</span>{/if}
 							{#if gaps.price}<GapMark kind="price" n={gaps.price} label={`${gaps.price} ${gaps.price === 1 ? 'ingrediënt' : 'ingrediënten'} zonder prijs`} />{/if}
 							{#if gaps.empty}<GapMark kind="link" label="nog geen ingrediënten" />{:else if gaps.link}<GapMark kind="link" n={gaps.link} label={`${gaps.link} ${gaps.link === 1 ? 'ingrediënt' : 'ingrediënten'} nog niet goed gekoppeld`} />{/if}

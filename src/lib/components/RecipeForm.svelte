@@ -12,6 +12,8 @@
 	import { DISH_GROUPS, groupName, groupsFromName, groupsOf, type DishGroup } from '#lib/dishGroups.js';
 	import { DIETS, type Diet, type Product, type Recipe, MEAL_TYPES, type MealType } from '#lib/types.js';
 
+	import StepOrder from './StepOrder.svelte';
+	import { StepEdit, keepCaret } from '#lib/stepEdit.js';
 	import Choice from './Choice.svelte';
 	import Sheet from './Sheet.svelte';
 	import AddProduct from './AddProduct.svelte';
@@ -32,6 +34,17 @@
 	let prep = $state<number | null>(start.prep_minutes ?? null);
 	let diet = $state<Diet | ''>(start.diet ?? '');
 	let steps = $state(start.steps ?? '');
+	// Verschuift er een stap, dan schuiven de nummers in "↳ na 4" mee.
+	const stepEdit = new StepEdit(start.steps ?? '');
+	function typeSteps(el: HTMLTextAreaElement) {
+		const typed = el.value;
+		const at = el.selectionStart;
+		steps = stepEdit.type(typed);
+		if (steps === typed) return;
+		el.value = steps;
+		const to = keepCaret(typed, steps, at);
+		el.setSelectionRange(to, to);
+	}
 	let source = $state(start.source_url ?? '');
 	let mealType = $state<MealType>(start.meal_type ?? 'diner');
 	let yields = $state(start.yield_label ?? '');
@@ -293,7 +306,7 @@
 		try {
 			const ings = rows.map((r) => ({ product_id: r.product_id, name: ingredientName(r.name, productName(r.product_id)).slice(0, 120), qty: r.qty, unit: r.qty === null ? null : r.unit, choice: r.choice && rows.filter((x) => x.choice === r.choice).length > 1 ? r.choice : null }));
 			const rec = await kitchen.saveRecipe(
-				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: steps.trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite: start.favorite ?? false, meal_type: mealType, groups: grouping ? ownGroups : null, base: base || null, protein: protein || null, yield_label: mealType === 'bakken' ? yields.trim() || null : null },
+				{ id: start.id, name, servings: Number(servings) || 4, prep_minutes: prep ? Number(prep) : null, diet: diet || null, steps: stepEdit.type(steps).trim() || null, source_url: source.trim() || null, image_url: start.image_url ?? null, favorite: start.favorite ?? false, meal_type: mealType, groups: grouping ? ownGroups : null, base: base || null, protein: protein || null, yield_label: mealType === 'bakken' ? yields.trim() || null : null },
 				ings,
 				newId
 			);
@@ -422,7 +435,9 @@
 
 	<section class="card">
 		<h3 id="rf-steps">Bereiding</h3>
-		<textarea class="area" bind:value={steps} rows={Math.max(4, steps.split('\n').length + 1)} placeholder="Eén stap per regel" aria-labelledby="rf-steps"></textarea>
+		<!-- Midden in een woord dat het toetsenbord nog aanvult, laten we de tekst met rust. -->
+		<textarea class="area" value={steps} oninput={(e) => { if ('isComposing' in e && e.isComposing) steps = e.currentTarget.value; else typeSteps(e.currentTarget); }} oncompositionend={(e) => typeSteps(e.currentTarget)} rows={Math.max(4, steps.split('\n').length + 1)} placeholder="Eén stap per regel" aria-labelledby="rf-steps"></textarea>
+		<StepOrder text={steps} ingredients={rows.map((r) => r.name)} onWait={(at, needs) => { stepEdit.type(steps); steps = stepEdit.wait(at, needs); }} onMove={(at, by) => { stepEdit.type(steps); steps = stepEdit.move(at, by); }} />
 	</section>
 
 	<section class="card opts">

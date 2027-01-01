@@ -81,6 +81,29 @@ test('timers tijdens het koken', async (k) => {
 		assert.deepEqual(timers.list.map((x) => [x.name, x.end !== null]), [['Rusten', true]]);
 		timers.clear(RID);
 	});
+	await k.test('klaar gemeld: de stap is dan ook gedaan, maar pas na de laatste tijd van die stap', () => {
+		timers.start(RID, TIMES, TIMES[1]);
+		timers.stop(`${RID}|1|0`);
+		assert.deepEqual(timers.marksOf(RID).done, [1]);
+		timers.back();
+		assert.deepEqual(timers.marksOf(RID).done, []);
+		timers.clear(RID);
+		timers.start(RID, TIMES, TIMES[3]);
+		timers.stop(`${RID}|3|0`);
+		assert.deepEqual(timers.marksOf(RID).done, [], 'het afkoelen loopt nog');
+		timers.stop(`${RID}|3|1`);
+		assert.deepEqual(timers.marksOf(RID).done, [3]);
+		// Vinkje eraf: dan begint die stap helemaal opnieuw.
+		timers.done(RID, 3);
+		assert.deepEqual(timers.marksOf(RID).ran, []);
+		timers.clear(RID);
+		// Iets weghalen dat nog niet liep, telt niet als gedaan.
+		timers.start(RID, TIMES, TIMES[0]);
+		timers.plan(RID, TIMES, TIMES[1], `${RID}|0|0`);
+		timers.stop(`${RID}|1|0`);
+		assert.deepEqual(timers.marksOf(RID).done, []);
+		timers.clear(RID);
+	});
 	await k.test('een eigen timer blijft als het recept klaar is, en krijgt een nummer', () => {
 		timers.own();
 		timers.own();

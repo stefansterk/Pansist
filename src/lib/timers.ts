@@ -15,6 +15,8 @@ export type Timer = {
 	rid: string | null;
 	step: number | null;
 	n: number;
+	/** Hoeveel tijden die stap heeft: zijn ze allemaal geweest, dan is de stap klaar. */
+	of?: number;
 	/** De hele duur in seconden, met wat er later bij of af is gegaan. */
 	total: number;
 	end: number | null;
@@ -23,7 +25,7 @@ export type Timer = {
 	fixed: number | null;
 	after: string | null;
 };
-export type New = Pick<Timer, 'id' | 'name' | 'rid' | 'step' | 'n' | 'total'>;
+export type New = Pick<Timer, 'id' | 'name' | 'rid' | 'step' | 'n' | 'of' | 'total'>;
 
 const HOUR = 3600_000;
 const blank = { end: null, left: null, goal: null, fixed: null, after: null };
@@ -184,7 +186,7 @@ export function readTimers(v: unknown): Timer[] {
 		const t = x as Record<string, unknown>;
 		const total = num(t.total);
 		if (typeof t.id !== 'string' || typeof t.name !== 'string' || !total || total <= 0) return [];
-		return [{ id: t.id, name: t.name, rid: str(t.rid), step: num(t.step), n: num(t.n) ?? 0, total, end: num(t.end), left: num(t.left), goal: str(t.goal), fixed: num(t.fixed), after: str(t.after) }];
+		return [{ id: t.id, name: t.name, rid: str(t.rid), step: num(t.step), n: num(t.n) ?? 0, ...(num(t.of) ? { of: num(t.of)! } : {}), total, end: num(t.end), left: num(t.left), goal: str(t.goal), fixed: num(t.fixed), after: str(t.after) }];
 	});
 	return list.filter((t) => active(t) || t.fixed !== null || (t.goal !== null && find(list, t.goal)) || (t.after !== null && find(list, t.after)));
 }

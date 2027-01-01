@@ -8,7 +8,7 @@ const KEY = 'pansist-timers';
 const UNDO = 8000;
 /** Zo vaak gaat het geluid opnieuw, tot je tikt. */
 const AGAIN = 30_000;
-type Marks = { day: string; got: string[]; done: number[] };
+type Marks = { day: string; got: string[]; done: number[]; /** Timers die klaar gemeld zijn. */ ran?: string[] };
 
 /** De timers en het afvinken tijdens het koken. Alles blijft op deze telefoon en staat er nog na het sluiten van de app. */
 class Timers {
@@ -48,7 +48,7 @@ class Timers {
 		const marks: Record<string, Marks> = {};
 		// Wat je gisteren afvinkte, telt vandaag niet meer.
 		for (const [rid, m] of Object.entries((v?.marks ?? {}) as Record<string, Partial<Marks> | null>))
-			if (m?.day === todayISO() && Array.isArray(m.got) && Array.isArray(m.done)) marks[rid] = { day: m.day, got: m.got, done: m.done };
+			if (m?.day === todayISO() && Array.isArray(m.got) && Array.isArray(m.done)) marks[rid] = { day: m.day, got: m.got, done: m.done, ran: Array.isArray(m.ran) ? m.ran.filter((x) => typeof x === 'string') : [] };
 		this.marks = marks;
 		this.beatOn();
 	}
@@ -106,7 +106,7 @@ class Timers {
 	// ---------- stappen van een recept ----------
 
 	idOf = (rid: string, t: Pick<CookTime, 'step' | 'n'>) => `${rid}|${t.step}|${t.n}`;
-	private from = (rid: string, t: CookTime): New => ({ id: this.idOf(rid, t), name: t.name, rid, step: t.step, n: t.n, total: t.seconds });
+	private from = (rid: string, times: CookTime[], t: CookTime): New => ({ id: this.idOf(rid, t), name: t.name, rid, step: t.step, n: t.n, of: times.filter((x) => x.step === t.step).length, total: t.seconds });
 	/** Het rusten dat bij deze tijd hoort, en nog niet gedaan is. */
 	private rests(rid: string, times: CookTime[], t: CookTime) {
 		const at = times.indexOf(t);
@@ -115,13 +115,13 @@ class Timers {
 	}
 	private tails(list: Timer[], rid: string, times: CookTime[], t: CookTime): Timer[] {
 		let out = list;
-		for (const x of this.rests(rid, times, t)) out = this.tails(follow(out, this.from(rid, x), this.idOf(rid, t)), rid, times, x);
+		for (const x of this.rests(rid, times, t)) out = this.tails(follow(out, this.from(rid, times, x), this.idOf(rid, t)), rid, times, x);
 		return out;
 	}
 	start(rid: string, times: CookTime[], t: CookTime) {
 		unlock();
 		const had = this.get(this.idOf(rid, t));
-		const list = start(this.list, this.from(rid, t), Date.now());
+		const list = start(this.list, this.from(rid, times, t), Date.now());
 		this.set(had ? list : this.tails(list, rid, times, t));
 	}
 	/** Met wie deze stap tegelijk klaar kan zijn, met zijn eigen rusten erbij. */
@@ -131,12 +131,12 @@ class Timers {
 	}
 	plan(rid: string, times: CookTime[], t: CookTime, goal: string) {
 		unlock();
-		this.set(this.tails(plan(this.list, this.from(rid, t), goal), rid, times, t));
+		this.set(this.tails(plan(this.list, this.from(rid, times, t), goal), rid, times, t));
 	}
 	/** Erachteraan: begint vanzelf als die timer klaar gemeld is. */
 	follow(rid: string, times: CookTime[], t: CookTime, after: string) {
 		unlock();
-		this.set(this.tails(follow(this.list, this.from(rid, t), after), rid, times, t));
+		this.set(this.tails(follow(this.list, this.from(rid, times, t), after), rid, times, t));
 	}
 
 	// ---------- knoppen in de balk ----------
@@ -184,7 +184,8 @@ class Timers {
 		unlock();
 		const t = this.get(id);
 		if (!t) return;
-		this.set(stop(this.list, id, Date.now()), `${t.name} ${t.end !== null || t.left !== null ? 'klaar' : 'weggehaald'}`);
+		const ran = t.end !== null || t.left !== null;
+		this.set(stop(this.list, id, Date.now()), `${t.name} ${ran ? 'klaar' : 'weggehaald'}`, ran ? this.ended(this.marks, t) : this.marks);
 		if (this.open === id) this.open = null;
 	}
 	back() {
@@ -198,6 +199,14 @@ class Timers {
 
 	// ---------- afvinken ----------
 
+	/** Een timer van een stap is klaar gemeld. Was het de laatste tijd van die stap, dan is de stap ook gedaan. */
+	private ended(marks: Record<string, Marks>, t: Timer): Record<string, Marks> {
+		if (t.rid === null || t.step === null) return marks;
+		const m = marks[t.rid] ?? { day: '', got: [], done: [] };
+		const ran = [...new Set([...(m.ran ?? []), t.id])];
+		const all = ran.filter((x) => x.startsWith(`${t.rid}|${t.step}|`)).length >= (t.of ?? 1);
+		return { ...marks, [t.rid]: { ...m, day: todayISO(), ran, done: all && !m.done.includes(t.step) ? [...m.done, t.step] : m.done } };
+	}
 	marksOf(rid: string): Marks {
 		return this.marks[rid] ?? { day: '', got: [], done: [] };
 	}
@@ -213,11 +222,13 @@ class Timers {
 	done(rid: string, step: number) {
 		const m = this.marksOf(rid);
 		const was = m.done.includes(step);
-		const marks = { ...this.marks, [rid]: { ...m, day: todayISO(), done: was ? m.done.filter((x) => x !== step) : [...m.done, step] } };
+		// Toch niet gedaan: dan telt ook wat er van die stap al klaar was niet meer.
+		let marks: Record<string, Marks> = { ...this.marks, [rid]: { ...m, day: todayISO(), done: was ? m.done.filter((x) => x !== step) : [...m.done, step], ran: (m.ran ?? []).filter((x) => !was || !x.startsWith(`${rid}|${step}|`)) } };
 		const mine = this.list.filter((t) => t.rid === rid && t.step === step);
 		const now = Date.now();
 		const ends = was ? [] : mine.filter((t) => overdue(t, now) || planned(t));
 		const list = ends.reduce((l, t) => stop(l, t.id, now), this.list);
+		for (const t of ends) if (overdue(t, now)) marks = this.ended(marks, t);
 		this.set(list, ends.length ? `Stap afgevinkt, ${ends[0].name} ${ends[0].end !== null || ends[0].left !== null ? 'klaar' : 'weggehaald'}` : '', marks);
 	}
 	/** Gekookt, of toch niet: alles van dit recept weg. */

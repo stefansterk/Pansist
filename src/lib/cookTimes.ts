@@ -1,3 +1,5 @@
+import { plainStep, readMark } from './stepMarks.ts';
+
 /**
  * Haalt de tijden uit de stappen van een recept: "kook de rijst 12 minuten", "een half uur", "20-25 min", "een minuut of tien".
  * Alleen tijden waar je op wacht. "Elke 5 minuten roeren" of "de laatste 5 minuten" is geen wachttijd, en daar komt dus geen timer bij.
@@ -132,6 +134,18 @@ function known(w: string, words: Map<string, string>): string | null {
 	return null;
 }
 const split = (s: string) => s.split(/[^\p{L}-]+/u).filter(Boolean);
+const LOOKS = /^(vers|ve(ga|gan|ggie|getarisch)|rod?e?|rood|gele?|geel|groene?|witte?|zwarte?|bruine?|grote?|kleine?|gedroogde?|gemalen|geraspte?|gesneden|gehakte?|gerookte?|bio(logisch)?e?|halve?|volkoren|magere?|volle?|naturel|fijne?|grove?|zoete?|milde?|jonge?|oude?|hele?|extra|gram|blik|pot|zak|bakje|pak|uit|met|van|voor)$/;
+/**
+ * Over welke ingrediënten deze tekst gaat. Hier telt elk woord van een ingrediënt mee, dus ook "saté" bij "Veggie saté in pindasaus",
+ * maar niet hoe het eruitziet: "verse munt" en "verse spinazie" hebben niets met elkaar te maken.
+ */
+export function knownWords(text: string, ingredients: string[]): Set<string> {
+	const words = new Map<string, string>();
+	ingredients.forEach((i, at) => {
+		for (const w of split(i.replace(/\(.*?\)|,.*$/g, ' '))) if (w.length > 2 && !DULL.has(plain(w)) && !LOOKS.test(plain(w)) && !words.has(stemOf(w))) words.set(stemOf(w), `${at}`);
+	});
+	return new Set(split(text).flatMap((w) => words.get(known(w, words) ?? '') ?? []));
+}
 const COOKING = /.*\b(kook|bak|braad|rooster|stoom|stoof|gril|fruit|week|blancheer|verwarm|smelt|frituur|kneed|marineer|laat|zet|leg|doe)\b/is;
 
 /** Het stukje van de zin waar de tijd zelf in staat: "kook 9 minuten, laat afkoelen" gaat bij die 9 minuten niet over afkoelen. */
@@ -209,7 +223,8 @@ function marked(line: string): { before: string; after: string; min: number; max
 	});
 }
 
-export function cookTimes(steps: string[], ingredients: string[] = []): CookTime[] {
+export function cookTimes(lines: string[], ingredients: string[] = []): CookTime[] {
+	const steps = lines.map(plainStep);
 	const words = keywords(ingredients);
 	const out: CookTime[] = [];
 	const about: Set<string>[] = [];
@@ -255,6 +270,13 @@ export function cookTimes(steps: string[], ingredients: string[] = []): CookTime
 	// Rusten volgt op de laatste stap die over hetzelfde gaat ("laat de kip rusten" na de kip), en anders op de vorige.
 	out.forEach((t, i) => {
 		if (!t.rest || !i || t.seconds > REST_MAX) return;
+		// Staat erbij waar deze stap op wacht, dan volgt het rusten op de tijd van die stap.
+		const own = readMark(lines[t.step]);
+		if (own) {
+			t.after = out.findLastIndex((x, j) => j < i && own.includes(x.step));
+			if (t.after < 0) t.after = null;
+			return;
+		}
 		const nouns = [...about[i]];
 		let at = -1;
 		for (let j = i - 1; j >= 0 && at < 0; j--) if (nouns.some((w) => about[j].has(w))) at = j;

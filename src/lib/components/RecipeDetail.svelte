@@ -6,6 +6,7 @@
 	import { controls } from '#lib/controls.svelte.js';
 	import Nutri from './Nutri.svelte';
 	import { allergyText, kitchen } from '#lib/kitchen.svelte.js';
+	import { plainStep, readMark, sayNumbers, stepLines } from '#lib/stepMarks.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtIngredientQty, inProductUnit } from '#lib/ingredients.js';
 	import { cap, daysUntil, fmtDate, fmtEuro } from '#lib/format.js';
@@ -93,7 +94,9 @@
 		if (need === null) return [p, ...pantry.subsFor(p)].some((x) => pantry.usableOf(x.id) > 0);
 		return pantry.covered(p.id, need);
 	}
-	const stepsList = $derived((r?.steps ?? '').split('\n').map((s) => s.trim()).filter(Boolean));
+	const stepsList = $derived(stepLines(r?.steps));
+	/** Alleen wat er zelf bij geschreven is; de volgorde die de app herkent, zie je pas tijdens het koken. */
+	const after = (s: string) => { const at = readMark(s); return at?.length ? `Na stap ${sayNumbers(at)}` : ''; };
 	const last = $derived(kitchen.lastCooked(recipeId));
 	const bad = $derived(r ? kitchen.conflicts(r.id) : null);
 	const ns = $derived(r ? kitchen.nutriOf(r.id) : null);
@@ -186,7 +189,7 @@
 		{#if stepsList.length}
 			<section class="card">
 				<h3>Bereiding</h3>
-				<ol class="steps">{#each stepsList as s, n (n)}<li>{s}</li>{/each}</ol>
+				<ol class="steps">{#each stepsList as s, n (n)}<li>{plainStep(s)}{#if after(s)}<span class="sub"> · {after(s)}</span>{/if}</li>{/each}</ol>
 			</section>
 		{/if}
 		{#if r.source_url}<a href={r.source_url} target="_blank" rel="noopener noreferrer" class="sub">Origineel recept bekijken ↗</a>{/if}

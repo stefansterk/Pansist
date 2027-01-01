@@ -271,6 +271,8 @@ describe('server', () => {
 		const tekst = stappen('gerecht_toevoegen').description;
 		assert.match(tekst, /^Bereiding, één stap per regel, zonder nummering\./);
 		assert.match(tekst, /'⏱ 10 min', hooguit één per stap/);
+		assert.match(tekst, /'↳ na 4 en 8'/);
+		assert.match(tekst, /'↳ meteen'/);
 		assert.equal(stappen('gerecht_bijwerken').description, `${tekst} Vervangt de hele bereiding. Null maakt het leeg.`);
 		assert.deepEqual(stappen('gerecht_bijwerken').type, ['string', 'null']);
 	});

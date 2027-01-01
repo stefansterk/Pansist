@@ -201,7 +201,7 @@
 		const doubts = pantry.doubts.filter((x) => !expired.includes(x.p)).length;
 		if (doubts) out.push({ id: 'check', text: 'Klopt de voorraad nog?', sub: `${doubts} ${doubts === 1 ? 'product' : 'producten'} om na te kijken`, label: 'Nakijken', run: () => (checkOpen = true) });
 		// Alleen als er verder niet veel is, en na een ronde een week niet.
-		if (auth.canEdit && kitchen.stockOn && shopping.loaded && out.length + (ask ? 1 : 0) < 3 && fillIn.products > 2 && !fillIn.hidden) out.push({ id: 'vul', text: 'Gegevens aanvullen', sub: `van ${fillIn.products} producten mist iets, zoals een prijs`, label: 'Begin', run: () => (fillGaps = true), no: () => fillIn.hide() });
+		if (auth.canEdit && kitchen.stockOn && shopping.loaded && out.length + (ask ? 1 : 0) < 3 && fillIn.products > 2 && !fillIn.hidden) out.push({ id: 'vul', text: 'Gegevens aanvullen', sub: `van ${fillIn.products} producten mist iets, zoals een ${kitchen.pricesOn ? 'prijs' : 'winkel'}`, label: 'Begin', run: () => (fillGaps = true), no: () => fillIn.hide() });
 		return out;
 	});
 	const shown = $derived(notesOpen ? todos : todos.slice(0, ask ? 2 : 3));

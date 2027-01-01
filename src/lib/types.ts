@@ -208,6 +208,8 @@ export type HouseholdSettings = {
 	use_mode?: UseMode;
 	/** Staat altijd in de kast, dus niet vanzelf op de lijst; null = de standaardlijst. */
 	staples?: string[] | null;
+	/** Prijzen, kosten en aanbiedingen in beeld. */
+	show_prices?: boolean;
 	veg_target: number;
 	no_repeat_days: number;
 	dinner_time: string;

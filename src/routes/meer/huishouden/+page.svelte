@@ -422,7 +422,8 @@
 			{#if auth.member && auth.canEdit}
 				<label class="pick share"><span>Producten delen met andere huishoudens<span class="role">Alleen wat Open Food Facts niet kent, zoals gewogen kaas: naam, merk, soort en barcode. Niet van wie het komt, en geen voorraad of allergenen. Uitzetten haalt alles weg.</span></span>
 				<input type="checkbox" checked={kitchen.prefs.share_products} onchange={(e) => { const on = e.currentTarget.checked; run(() => kitchen.saveSettings({ share_products: on }), on ? 'Nieuwe onbekende producten worden voortaan gedeeld.' : 'Delen staat uit. Alles wat jullie deelden is weg.').catch(() => {}); }} disabled={busy} /></label>
-				{#if pantry.sharing !== null}
+				<!-- Staan prijzen uit maar delen nog aan, dan moet je het delen wel kunnen stoppen. -->
+				{#if pantry.sharing !== null && (kitchen.pricesOn || pantry.sharing)}
 					<label class="pick share"><span>Prijzen delen met andere huishoudens<span class="role">Jullie zien dan ook de prijzen die zij zagen. Je deelt van producten met een barcode: de winkel, prijs, datum en of het een aanbieding of biologisch is, ook van de afgelopen 2 maanden. Niet van wie het komt; met weinig huishoudens is dat soms te raden. Uitzetten werkt meteen.{isAdmin ? '' : ' Alleen de beheerder kan dit wijzigen.'}</span></span>
 					<input type="checkbox" bind:checked={() => !!pantry.sharing, (on) => { run(() => pantry.setSharing(on), on ? 'Jullie delen nu prijzen, en zien die van anderen.' : 'Prijzen delen staat uit. Jullie prijzen zijn niet meer te zien voor anderen.').catch(() => {}); }} disabled={busy || !isAdmin} /></label>
 				{/if}

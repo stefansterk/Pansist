@@ -306,7 +306,7 @@
 		// Wat een gewogen stuk kostte, staat pas op het etiket: dat komt bij het scannen.
 		const w = l.product_id ? pantry.product(l.product_id) : undefined;
 		if (w && pantry.isWeighed(w)) return;
-		if (!kitchen.prefs.price_on_check || !shopping.online || !l.product_id || !auth.canEdit) return;
+		if (!kitchen.pricesOn || !kitchen.prefs.price_on_check || !shopping.online || !l.product_id || !auth.canEdit) return;
 		const it = shopping.done.find((x) => !x.pending && x.item.product_id === l.product_id && !known.has(x.item.id))?.item;
 		if (!it) return;
 		priceItem = it;
@@ -616,7 +616,7 @@
 				{#if activeDelivery}
 					<div><strong>{activeStore.name}</strong> bezorgt <strong>{fmtDate(activeDelivery.date)}</strong>{activePlan?.slot ? `, ${activePlan.slot}` : ''} · {placed && !orderLines.length ? 'aanpassen' : 'bestellen'} vóór {fmtDeadline(activeDelivery.deadline)}</div>
 					{#if placed}<div class="placed" role="status">{orderLines.length ? `Besteld. Daarna ${orderLines.length === 1 ? 'kwam er 1 product' : `kwamen er ${orderLines.length} producten`} bij: pas je bestelling bij ${activeStore.name} nog aan, of haal het zelf.` : '✓ Besteld. Geef aan wanneer het bezorgd is.'}</div>{/if}
-					{#if activeStore.min_order && !(placed && !orderLines.length)}
+					{#if activeStore.min_order && kitchen.pricesOn && !(placed && !orderLines.length)}
 						<div class="sub" style="margin: 0">In je mandje {fmtEuro(basketSum)}, met de rest van de lijst ± {fmtEuro(orderSum)}. Minimum {fmtEuro(activeStore.min_order)}{orderShort > 0 ? `: nog ${fmtEuro(orderShort)}` : ' ✓'}</div>
 						<progress max={activeStore.min_order} value={Math.min(orderSum, activeStore.min_order)} aria-label="Tot het minimum"></progress>
 					{/if}
@@ -627,7 +627,7 @@
 						{#if activePlan}<button onclick={() => (planOpen = true)}>Planning aanpassen</button>{/if}
 						{#if orderLines.length > 1}<button onclick={allInBasket} disabled={busy === 'basket'}>Alles in mandje</button>{/if}
 						{#if orderLines.length}<button onclick={copyList}>Lijst kopiëren</button>{/if}
-						{#if activeStore.min_order}<button onclick={() => (fillOpen = true)}>Aanvullen</button>{/if}
+						{#if activeStore.min_order && kitchen.pricesOn}<button onclick={() => (fillOpen = true)}>Aanvullen</button>{/if}
 						{#if placed}<button onclick={() => run('place', () => shopping.unplace(activeStore!))} disabled={busy === 'place'}>Toch niet besteld</button>{/if}
 						{#if activePlan || chosenDay || activeBasket.length}<button class="rm" onclick={() => (cancelOpen = true)}>Annuleren</button>{/if}
 					</div>
@@ -658,7 +658,7 @@
 			<button class="btn takeall" onclick={() => run('keuze', () => shopping.setListPlan({ to: activeStore!.id }))} disabled={busy === 'keuze'}><span>Haal de rest ook bij {activeStore.name}</span><span class="sub">{restHere.n} {restHere.n === 1 ? 'product' : 'producten'}{restHere.diff ? `, ${restHere.diff}` : ''}</span></button>
 		{/if}
 
-		{#if activeStore?.kind === 'winkel' && auth.canEdit && !controls.low}
+		{#if activeStore?.kind === 'winkel' && auth.canEdit && !controls.low && kitchen.pricesOn}
 			<button class="btn scan" onclick={() => (labelOpen = true)}>
 				<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 10h8M8 14h5" /></svg>
 				Schaplabel scannen
@@ -764,7 +764,7 @@
 									{#if auth.canEdit}<button onclick={() => always(l)}>Altijd in de kast</button>{/if}
 								{/if}
 								{#if l.manual?.alt_for_store}<button onclick={() => { menuFor = ''; run(l.key, () => shopping.backToStore(l.manual!)); }}>Toch bij {pantry.store(l.manual.alt_for_store)?.name}</button>{:else if l.manual}<button class="rm" onclick={() => remove(l)}>Van de lijst halen</button>{/if}
-								{#if l.product_id && auth.canEdit}<button onclick={() => { menuFor = ''; priceLine = l; priceLineOpen = true; }}>Prijs invullen</button>{/if}
+								{#if l.product_id && auth.canEdit && kitchen.pricesOn}<button onclick={() => { menuFor = ''; priceLine = l; priceLineOpen = true; }}>Prijs invullen</button>{/if}
 								{#if l.store_id && pantry.stores.some((s) => s.kind === 'winkel' && s.id !== l.store_id)}<button onclick={() => openOut(l)}>Niet op voorraad</button>{/if}
 								{#if auth.canEdit}<button onclick={() => { menuFor = ''; otherLine = l; otherOpen = true; }}>Iets anders gekocht</button>{/if}
 								{#if bioPossible(l) && auth.canEdit}<button onclick={() => toggleBio(l)}>{isBio(l) ? 'Niet BIO' : 'BIO'}</button>{/if}
@@ -813,7 +813,7 @@
 		{#if priced > 0}
 			<div class="total"><span>Geschat{priced < visibleLines.length ? ` (${priced} van ${visibleLines.length} met prijs)` : ''}</span><strong>{fmtEuro(total)}</strong></div>
 		{/if}
-		{#if store === 'alle' && !whenOn && now.length && pantry.stores.length > 1}<button class="compare card" onclick={() => (compareOpen = true)}><span>Vergelijk winkels</span><span aria-hidden="true">›</span></button>{/if}
+		{#if store === 'alle' && !whenOn && now.length && pantry.stores.length > 1 && kitchen.pricesOn}<button class="compare card" onclick={() => (compareOpen = true)}><span>Vergelijk winkels</span><span aria-hidden="true">›</span></button>{/if}
 
 		{#each shopping.orders as o (`${o.store_id}|${o.date}`)}
 			<section class="card order">
@@ -863,7 +863,7 @@
 								<span class="name">{doneName(item)}</span>
 								<span class="meta">{item.qty && item.product_id && pantry.product(item.product_id) && item.source !== 'thuis' ? `${fmtQty(pantry.product(item.product_id)!.unit, item.qty)} · ` : ''}{pending ? 'wacht op internet' : item.source === 'thuis' ? 'had je al' : item.product_id && kitchen.stockOn ? 'in voorraad gezet' : 'gekocht'}</span>
 							</div>
-							{#if !pending && item.product_id && item.source !== 'thuis'}
+							{#if !pending && item.product_id && item.source !== 'thuis' && kitchen.pricesOn}
 								{#if priceFor === item.id}
 									<form class="paid" onsubmit={(e) => { e.preventDefault(); savePaid(item); }}>
 										<input class="input" inputmode="decimal" placeholder="€" bind:value={priceText} aria-label="Betaalde prijs" />
@@ -889,7 +889,7 @@
 					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7" /></svg>
 				</button>
 			{:else}<span class="wt"></span>{/if}
-			{#if activeStore?.kind === 'winkel' && auth.canEdit}
+			{#if activeStore?.kind === 'winkel' && auth.canEdit && kitchen.pricesOn}
 				<button class="dk" onclick={() => (labelOpen = true)} aria-label="Schaplabel scannen"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 10h8M8 14h5" /></svg></button>
 			{/if}
 			{#if trip}

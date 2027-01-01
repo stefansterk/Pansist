@@ -95,6 +95,10 @@ class Kitchen {
 	get stockOn() {
 		return this.mode === 'alles';
 	}
+	/** Prijzen en aanbiedingen in beeld? Zonder lijst zijn ze niet nodig. */
+	get pricesOn() {
+		return this.listOn && this.settings?.show_prices !== false;
+	}
 	/** Is er een boodschappenlijst? */
 	get listOn() {
 		return this.mode !== 'koken';
@@ -164,6 +168,7 @@ class Kitchen {
 		kitchenPrefs.traces = s?.traces_count ?? false;
 		if (s) this.lastMode = s.use_mode ?? 'alles';
 		pantry.keeps = this.stockOn;
+		pantry.showsPrices = this.pricesOn;
 		try {
 			if (s) localStorage.setItem(MODE_KEY, this.lastMode);
 		} catch {
@@ -694,6 +699,7 @@ class Kitchen {
 		if (!p) return 'los';
 		if (i.qty !== null && inProductUnit(i.qty, i.unit, p) === null) return 'maat';
 		// Dezelfde keuze als bij de kosten: de bio-variant of het product uit de groep dat je zou kopen.
+		if (!this.pricesOn) return null;
 		return pantry.pick(pantry.buyChoice(p).id) || pantry.pick(p.id) ? null : 'prijs';
 	}
 	/** Hoeveel ingrediënten nog niet (goed) gekoppeld zijn en hoeveel nog geen prijs hebben. Alternatieven tellen ook mee. */

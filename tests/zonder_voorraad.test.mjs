@@ -193,3 +193,21 @@ test('weer aanzetten: de oude voorraad staat er nog', async () => {
 	assert.equal(t.pantry.stockOf(rijst), 0);
 	assert.deepEqual(lijst(), { Rijst: 1000 });
 });
+
+test('prijzen uit: geen kosten, aanbiedingen of vergelijking, en weer aan met alles er nog', async () => {
+	const { w, t, rijst, nasi } = await begin('alles');
+	await w.sql(`insert into product_prices(household_id, product_id, store_id, price) values ($1, $2, $3, 2.5)`, [w.hh, rijst, w.winkel]);
+	await w.sql(`insert into product_prices(household_id, product_id, store_id, price, is_offer, offer_until) values ($1, $2, $3, 2, true, $4)`, [w.hh, rijst, w.winkel, dag(3)]);
+	await t.laden(true);
+	const stand = () => [!!t.pantry.pick(rijst), t.pantry.offers.length, !!t.kitchen.costPerPortion(nasi), t.kitchen.gapsOf(nasi).price];
+	assert.deepEqual(stand(), [true, 1, true, 0]);
+	await t.kitchen.saveSettings({ show_prices: false });
+	assert.deepEqual(stand(), [false, 0, false, 0]);
+	assert.equal(t.pantry.prices.length, 2, 'er wordt niets gewist');
+	await t.kitchen.saveSettings({ show_prices: true });
+	assert.deepEqual(stand(), [true, 1, true, 0]);
+	// Zonder lijst zijn prijzen ook niet nodig.
+	await t.kitchen.saveSettings({ use_mode: 'koken' });
+	assert.equal(t.kitchen.pricesOn, false);
+	assert.deepEqual(stand(), [false, 0, false, 0]);
+});

@@ -58,9 +58,9 @@
 			title: kitchen.listOn ? 'Boodschappen' : 'Gegevens',
 			items: [
 				...(kitchen.stockOn ? [] : [{ href: '/voorraad', icon: 'M4 4h16v16H4zM4 12h16M10 8h4M10 16h4', title: 'Restjes en producten', sub: `${kitchen.leftovers.length} ${kitchen.leftovers.length === 1 ? 'restje' : 'restjes'} · ${pantry.products.length} ${pantry.products.length === 1 ? 'product' : 'producten'}` }]),
-				...(kitchen.listOn ? [{ href: '/meer/winkels', icon: 'M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6', title: 'Winkels en bezorging', sub: `${pantry.stores.length} ${pantry.stores.length === 1 ? 'winkel' : 'winkels'}${pantry.stores.some((s) => s.kind === 'bezorg') ? ' · met bezorging' : ''}` },
-				{ href: '/meer/aanbiedingen', icon: 'M20 12l-8 8-9-9V4h7l10 8zM7.5 7.5h.01', title: 'Aanbiedingen', sub: deals }] : []),
-				{ href: '/statistieken', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2', title: 'Statistieken', sub: kitchen.listOn ? 'Gekookt, vega, winkelrondes, uitgaven' : 'Gekookt, vega, wie kookte' }
+				...(kitchen.listOn ? [{ href: '/meer/winkels', icon: 'M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6', title: 'Winkels en bezorging', sub: `${pantry.stores.length} ${pantry.stores.length === 1 ? 'winkel' : 'winkels'}${pantry.stores.some((s) => s.kind === 'bezorg') ? ' · met bezorging' : ''}` }] : []),
+				...(kitchen.pricesOn ? [{ href: '/meer/aanbiedingen', icon: 'M20 12l-8 8-9-9V4h7l10 8zM7.5 7.5h.01', title: 'Aanbiedingen', sub: deals }] : []),
+				{ href: '/statistieken', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2', title: 'Statistieken', sub: kitchen.listOn ? `Gekookt, vega, winkelrondes${kitchen.pricesOn ? ', uitgaven' : ''}` : 'Gekookt, vega, wie kookte' }
 			]
 		}
 	]);
@@ -86,7 +86,7 @@
 			<div class="shead"><strong>Afgelopen 30 dagen</strong><span class="more">Statistieken ›</span></div>
 			<div class="nums">
 				<div><span class="big">{home}×</span><span class="lbl">zelf gekookt</span></div>
-				<div><span class="big">{weekCost !== null ? fmtEuro(weekCost) : '–'}</span><span class="lbl">per week eten</span></div>
+				{#if kitchen.pricesOn}<div><span class="big">{weekCost !== null ? fmtEuro(weekCost) : '–'}</span><span class="lbl">per week eten</span></div>{/if}
 				<div><span class="big">{veg}/{past.length}</span><span class="lbl">vega-dagen</span></div>
 			</div>
 		</a>

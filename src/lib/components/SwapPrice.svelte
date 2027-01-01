@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { shopping, type Line } from '#lib/shopping.svelte.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { fmtEuro, fmtQty } from '#lib/format.js';
 	import type { Product } from '#lib/types.js';
@@ -17,7 +18,7 @@
 	<span>{product.name}{product.brand ? ` · ${product.brand}` : ''}</span>
 	<span class="how">{s.packs > 1 ? `${s.packs} × ` : ''}{fmtQty(product.unit, product.pack)}{#if s.price && at}{elsewhere ? ` · prijs van ${at}` : ` · ${at}`}{/if}{#if s.price?.is_offer}{' · '}<span class="deal">aanbieding</span>{/if}</span>
 </span>
-{#if s.price}<span class="cost">{elsewhere || s.price.seen ? '± ' : ''}{fmtEuro(s.price.price * s.packs)}{#if pantry.unitSay(product, s.price.price)}<span class="unit">{pantry.unitSay(product, s.price.price)}</span>{/if}</span>{:else}<span class="none">geen prijs</span>{/if}
+{#if s.price}<span class="cost">{elsewhere || s.price.seen ? '± ' : ''}{fmtEuro(s.price.price * s.packs)}{#if pantry.unitSay(product, s.price.price)}<span class="unit">{pantry.unitSay(product, s.price.price)}</span>{/if}</span>{:else if kitchen.pricesOn}<span class="none">geen prijs</span>{/if}
 
 <style>
 	.what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 8px 0; text-align: left; overflow-wrap: anywhere; font-weight: inherit; }

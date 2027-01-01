@@ -133,7 +133,7 @@
 		<div class="tile"><span class="big">{home.length}</span><span class="lbl">keer thuis gegeten</span></div>
 		<div class="tile"><span class="big">{veg}</span><span class="lbl">vega-dagen</span></div>
 		<div class="tile"><span class="big">{out}</span><span class="lbl">uit eten of besteld</span></div>
-		{#if kitchen.listOn}<div class="tile"><span class="big">{spent ? fmtEuro(spent.total) : '…'}</span><span class="lbl">uitgegeven{spent && spent.n ? ` (${spent.n} items met prijs)` : ''}</span></div>{/if}
+		{#if kitchen.pricesOn}<div class="tile"><span class="big">{spent ? fmtEuro(spent.total) : '…'}</span><span class="lbl">uitgegeven{spent && spent.n ? ` (${spent.n} items met prijs)` : ''}</span></div>{/if}
 	</div>
 
 	{#if cooks.length > 1}
@@ -154,8 +154,8 @@
 				{/each}
 			{/if}
 			<div class="row"><span>Rondes</span><strong>{trips.length}{trips.some((t) => t.shoppers.length > 1) ? ` · ${trips.filter((t) => t.shoppers.length > 1).length}× samen` : ''}</strong></div>
-			{#if saved >= 0.05}<div class="row"><span>Voordeel door aanbiedingen</span><strong>{fmtEuro(saved)}</strong></div>{/if}
-			{#if tripTotal > 0}<div class="row"><span>Geschat per ronde</span><strong>{fmtEuro(tripTotal / trips.length)}</strong></div>{/if}
+			{#if saved >= 0.05 && kitchen.pricesOn}<div class="row"><span>Voordeel door aanbiedingen</span><strong>{fmtEuro(saved)}</strong></div>{/if}
+			{#if tripTotal > 0 && kitchen.pricesOn}<div class="row"><span>Geschat per ronde</span><strong>{fmtEuro(tripTotal / trips.length)}</strong></div>{/if}
 		</section>
 	{/if}
 
@@ -165,12 +165,12 @@
 			{#if foodCost > 0}<div class="row"><span>Avondeten per week, geschat</span><strong>{fmtEuro((foodCost / days) * 7)}</strong></div>{/if}
 			{#if avgMin}<div class="row"><span>Gemiddelde kooktijd</span><strong>{avgMin} min</strong></div>{/if}
 			{#if together}<div class="row"><span>Samen gekookt</span><strong>{together}×</strong></div>{/if}
-			<div class="row"><span>Producten weggegooid</span><strong>{tossed}×</strong></div>
+			{#if kitchen.stockOn}<div class="row"><span>Producten weggegooid</span><strong>{tossed}×</strong></div>{/if}
 			<div class="row"><span>Restjes weggegooid</span><strong>{tossedLeft}×</strong></div>
 		</section>
 	{/if}
 
-	{#if pantry.wasted.length}
+	{#if pantry.wasted.length && kitchen.stockOn}
 		<section class="card stack">
 			<h2>Vaak weggegooid</h2>
 			{#each pantry.wasted.slice(0, 5) as x (x.p.id)}
@@ -190,7 +190,7 @@
 		</section>
 	{/if}
 
-	{#if regulars.length > 2 && pantry.prices.length}
+	{#if regulars.length > 2 && pantry.prices.length && kitchen.pricesOn}
 		<section class="card stack">
 			<h2>Vaste boodschappen</h2>
 			{#if basket.length > 2}
@@ -214,7 +214,7 @@
 		</section>
 	{/if}
 
-	{#if spent && spent.perStore.size}
+	{#if spent && spent.perStore.size && kitchen.pricesOn}
 		<section class="card stack">
 			<h2>Uitgaven per winkel</h2>
 			{#each [...spent.perStore.entries()].sort((a, b) => b[1] - a[1]) as [sid, v] (sid ?? 'geen')}

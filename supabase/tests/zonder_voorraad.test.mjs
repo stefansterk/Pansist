@@ -52,6 +52,19 @@ for (const mode of ['koken', 'boodschappen'])
 		assert.equal((await regel(own)).no_stock, false);
 	});
 
+test('prijzen staan standaard aan; uitzetten geldt alleen voor het eigen huishouden', async () => {
+	await stand('alles');
+	await stand('alles', b.hh);
+	const prijzen = async (hh) => (await one('select show_prices from household_settings where household_id = $1', [hh])).show_prices;
+	assert.equal(await prijzen(a.hh), true);
+	await alsGebruiker(db, a.user, 'update household_settings set show_prices = false where household_id = $1', [a.hh]);
+	await alsGebruiker(db, a.user, 'update household_settings set show_prices = false where household_id = $1', [b.hh]);
+	assert.deepEqual([await prijzen(a.hh), await prijzen(b.hh)], [false, true]);
+	// Wie alleen de lijst mag gebruiken, kiest dit niet voor de rest.
+	await alsGebruiker(db, oppas.user, 'update household_settings set show_prices = true where household_id = $1', [a.hh]);
+	assert.equal(await prijzen(a.hh), false);
+});
+
 test('gekocht met voorraad en teruggezet blijft werken zoals altijd', async () => {
 	await stand('alles');
 	const p = await product();

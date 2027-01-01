@@ -349,7 +349,7 @@
 				<div class="two"><button onclick={() => (noStore = true)}>Nee</button><button class="ok" onclick={() => act(() => keepStore(offerStore.name))}>Ja, {offerStore.name}</button></div>
 			</div>
 		{/if}
-		{#if from && scan?.price}<ScanPrice bind:this={priceBox} product={p} storeId={from.id} />{/if}
+		{#if from && scan?.price && kitchen.pricesOn}<ScanPrice bind:this={priceBox} product={p} storeId={from.id} />{/if}
 
 		<div class="rows">
 			{#if stock > 0}{@render row('Houdbaar tot', exp ? fmtDate(exp) : 'lang houdbaar', 'datum', tone(exp))}{/if}
@@ -366,7 +366,7 @@
 					</div>
 				{/if}
 			</div>{/if}
-			{@render row('Prijs', priceText, 'prijs')}
+			{#if kitchen.pricesOn}{@render row('Prijs', priceText, 'prijs')}{/if}
 			{@render row('Groep', subsText, 'vervanger')}
 		</div>
 

@@ -33,7 +33,7 @@ const use = $derived.by(() => {
 	for (const p of pantry.products) if (pantry.stockOf(p.id) > 0) plus(p.id, 1);
 	return n;
 });
-const list = $derived(asks(pantry.products, { use: (id) => use.get(id) ?? 0, priced: (id) => pantry.priced(id), often: (id) => (use.get(id) ?? 0) >= 4 && pantry.stockOf(id) > 0, said: (a) => quiet(`${a.id}:${a.kind}`) }));
+const list = $derived(asks(pantry.products, { use: (id) => use.get(id) ?? 0, priced: (id) => !kitchen.pricesOn || pantry.priced(id), often: (id) => (use.get(id) ?? 0) >= 4 && pantry.stockOf(id) > 0, said: (a) => quiet(`${a.id}:${a.kind}`) }));
 
 export const fillIn = {
 	get asks() { return list; },

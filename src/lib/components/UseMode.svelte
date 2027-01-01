@@ -5,6 +5,7 @@
 	import { toast } from '#lib/toast.svelte.js';
 	import { MODES } from '#lib/useMode.js';
 	import type { UseMode } from '#lib/types.js';
+	import ModePick from './ModePick.svelte';
 	import Sheet from './Sheet.svelte';
 	import Confirm from './Confirm.svelte';
 
@@ -32,6 +33,20 @@
 			busy = '';
 		}
 	}
+	async function setPrices(box: HTMLInputElement) {
+		busy = 'prijzen';
+		const on = box.checked;
+		try {
+			await kitchen.saveSettings({ show_prices: on });
+			toast.show(on ? 'Prijzen en aanbiedingen staan aan' : 'Prijzen en aanbiedingen staan uit');
+		} catch (e) {
+			// Het vinkje volgt wat er echt is opgeslagen.
+			box.checked = !on;
+			toast.show(friendlyError(e), 'warn');
+		} finally {
+			busy = '';
+		}
+	}
 	async function empty() {
 		await kitchen.restartStock();
 		backOpen = false;
@@ -39,13 +54,11 @@
 	}
 </script>
 
-<div class="modes" role="radiogroup" aria-label="Hoe gebruiken jullie Pansist?">
-	{#each MODES as m (m.id)}
-		<button role="radio" aria-checked={kitchen.mode === m.id} class={{ on: kitchen.mode === m.id }} onclick={() => set(m.id)} disabled={!!busy}>
-			<span class="t">{m.name}</span><span class="s">{m.text}</span>
-		</button>
-	{/each}
-</div>
+<ModePick value={kitchen.mode} onPick={set} disabled={!!busy} />
+
+{#if kitchen.listOn}
+	<label class="card prices"><span><strong>Prijzen en aanbiedingen</strong><span class="sub">Wat het kost, waar het goedkoper is en wat er in de aanbieding is. Uitzetten wist geen prijzen.</span></span><input type="checkbox" role="switch" checked={kitchen.pricesOn} onchange={(e) => setPrices(e.currentTarget)} disabled={!!busy} /></label>
+{/if}
 
 <Sheet bind:open={backOpen} title="Voorraad weer aan">
 	<div class="stack">
@@ -58,10 +71,7 @@
 <Confirm bind:open={emptyOpen} title="Leeg beginnen?" text="Alles wat er nu als voorraad staat gaat weg, met de houdbaarheidsdatums. Dit kan niet ongedaan worden gemaakt." confirmLabel="Ja, leeg beginnen" danger onConfirm={empty} />
 
 <style>
-	.modes { display: grid; gap: 10px; }
-	.modes button { display: grid; gap: 3px; min-height: 72px; padding: 12px 16px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); text-align: left; cursor: pointer; }
-	.modes button.on { border-color: var(--green); }
-	.t { font-weight: 600; }
-	.on .t { color: var(--green-ink); }
-	.s { font-size: 14px; line-height: 1.4; color: var(--muted); }
+	.prices { display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer; }
+	.prices .sub { display: block; }
+	input { width: 24px; height: 24px; flex-shrink: 0; margin: 0; accent-color: var(--green); }
 </style>

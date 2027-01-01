@@ -251,7 +251,7 @@ class Pantry {
 		return this.priceBy.get(pid) ?? [];
 	}
 	private sharedOf(pid: string) {
-		const list = this.shared.filter((x) => x.product_id === pid);
+		const list = this.showsPrices ? this.shared.filter((x) => x.product_id === pid) : [];
 		if (!list.length) return list;
 		const own = this.ownOf(pid);
 		return list.filter((x) => plausible(x, own));
@@ -265,8 +265,11 @@ class Pantry {
 	private byBioOf = $derived(new Map(this.products.filter((p) => p.bio_of).reverse().map((p) => [p.bio_of!, p])));
 	/** Houdt dit huishouden een voorraad bij? Zo niet, dan is er voor de hele app niets in huis; wat er stond blijft bewaard. */
 	keeps = $state(true);
+	/** Wil dit huishouden prijzen zien? Zo niet, dan kent de app er geen; wat er stond blijft bewaard. */
+	showsPrices = $state(true);
+	private known = $derived(this.showsPrices ? this.prices : []);
 	private byProduct = $derived(groupBy([...(this.keeps ? this.batches : [])].sort((a, b) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999') || (a.added_at ?? '').localeCompare(b.added_at ?? '')), (b) => b.product_id));
-	private priceBy = $derived(groupBy(this.prices, (x) => x.product_id));
+	private priceBy = $derived(groupBy(this.known, (x) => x.product_id));
 
 	product(id: string) {
 		return this.byId.get(id);
@@ -515,7 +518,7 @@ class Pantry {
 	/** Alle prijzen die sinds een dag veranderden, grootste verschil eerst. */
 	changesSince(from: string): { p: Product; store: Store | undefined; organic: boolean; c: PriceChange }[] {
 		const seen = new Set<string>();
-		return this.prices.flatMap((x) => {
+		return this.known.flatMap((x) => {
 			const k = `${x.product_id}|${x.store_id}|${!!x.organic}`;
 			const p = this.product(x.product_id);
 			if (x.is_offer || !p || seen.has(k)) return [];
@@ -569,7 +572,7 @@ class Pantry {
 		const today = todayISO();
 		const seen = new Set<string>();
 		const out: { pr: Price; p: Product; regular: Price | null; coming: boolean }[] = [];
-		for (const pr of [...this.prices, ...this.products.flatMap((p) => this.sharedOf(p.id))]) {
+		for (const pr of [...this.known, ...this.products.flatMap((p) => this.sharedOf(p.id))]) {
 			const coming = !!pr.offer_from && pr.offer_from > today;
 			const k = `${pr.product_id}|${pr.store_id}|${!!pr.organic}|${minPacks(pr)}|${coming ? pr.offer_from : ''}`;
 			const p = this.product(pr.product_id);

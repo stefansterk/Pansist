@@ -61,8 +61,8 @@
 					{#each BIO as [id, label] (id)}<button class={{ on: p.bio_mode === id }} aria-pressed={p.bio_mode === id} onclick={() => set({ bio_mode: id })} disabled={busy}>{label}</button>{/each}
 				</div>
 			</div>
-			{@render toggle('Prijs vragen bij afvinken', '', p.price_on_check, (v) => set({ price_on_check: v }))}
-			{#if ah}{@render toggle('Mijn AH Premium', '10% korting op biologisch en AH Terra', (ah.bio_discount ?? 0) > 0, (v) => run(() => pantry.saveStore({ ...ah, bio_discount: v ? 10 : 0 })))}{/if}
+			{#if kitchen.pricesOn}{@render toggle('Prijs vragen bij afvinken', '', p.price_on_check, (v) => set({ price_on_check: v }))}{/if}
+			{#if ah && kitchen.pricesOn}{@render toggle('Mijn AH Premium', '10% korting op biologisch en AH Terra', (ah.bio_discount ?? 0) > 0, (v) => run(() => pantry.saveStore({ ...ah, bio_discount: v ? 10 : 0 })))}{/if}
 		{/if}
 	</div>
 	<nav class="card rows" aria-label="Meer instellingen">
@@ -70,7 +70,7 @@
 			<a class="row" href={resolve('/meer/planning')}>Alles over koken en allergieën <span aria-hidden="true">›</span></a>
 		{:else}
 			<a class="row" href={resolve('/meer/winkels')}>Winkels en bezorging <span aria-hidden="true">›</span></a>
-			<a class="row" href={resolve('/meer/aanbiedingen')}>Aanbiedingen <span aria-hidden="true">›</span></a>
+			{#if kitchen.pricesOn}<a class="row" href={resolve('/meer/aanbiedingen')}>Aanbiedingen <span aria-hidden="true">›</span></a>{/if}
 		{/if}
 	</nav>
 	<p class="sub" style="margin: 0">Geldt voor het hele huishouden.</p>

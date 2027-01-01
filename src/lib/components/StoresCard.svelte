@@ -119,12 +119,14 @@
 								<label><input type="color" value={s.color2 ?? s.color ?? '#888888'} onchange={(e) => patch(s, { color2: e.currentTarget.value })} disabled={busy} /> Tweede kleur (vulling)</label>
 								{#if s.color2}<button class="btn link" onclick={() => patch(s, { color2: null })} disabled={busy}>Eén kleur gebruiken</button>{/if}
 							</div>
-							{#if isAH(s)}
+							{#if kitchen.pricesOn}
+								{#if isAH(s)}
 								<label class="opt"><input type="checkbox" checked={(s.bio_discount ?? 0) > 0} onchange={(e) => patch(s, { bio_discount: e.currentTarget.checked ? 10 : 0 })} disabled={busy} /> Mijn AH Premium: 10% korting op biologisch en AH Terra</label>
 								<p class="sub" style="margin: 0">{bioWeek(s) > 0 ? `De komende 7 dagen staat er ± ${fmtEuro(bioWeek(s))} aan biologisch en AH Terra van deze winkel gepland. Premium scheelt daarop ± ${fmtEuro(bioWeek(s) * 0.1)} per week, ± ${fmtEuro(bioWeek(s) * 5.2)} per jaar.` : 'Kies biologisch of AH Terra bij producten met een prijs, dan rekent Pansist uit wat Premium je oplevert.'} Het abonnement kost € 17,99 per jaar (december 2026).</p>
 							{/if}
 							<label class="lbl" for={`bio-${s.id}`}>Korting op biologisch{isAH(s) ? ' en AH Terra' : ''} (%)</label>
 							<input id={`bio-${s.id}`} class="input" inputmode="decimal" value={s.bio_discount || ''} placeholder="Geen, bijv. 10 met Mijn AH Premium" onchange={(e) => { const v = Number(e.currentTarget.value.replace(',', '.').replace('%', '').trim() || 0); patch(s, { bio_discount: Math.min(50, Math.max(0, v || 0)) }); }} />
+							{/if}
 							<label class="opt"><input type="checkbox" checked={s.kind === 'bezorg'} onchange={(e) => patch(s, { kind: e.currentTarget.checked ? 'bezorg' : 'winkel' })} disabled={busy} /> Bezorgt aan huis</label>
 							{#if s.kind === 'bezorg'}
 								<div class="lbl">Bezorgdagen</div>
@@ -145,8 +147,8 @@
 										{#each CATEGORIES as c (c.id)}<button class={{ on: s.delivers.includes(c.id) }} aria-pressed={s.delivers.includes(c.id)} onclick={() => patch(s, { delivers: s.delivers!.includes(c.id) ? s.delivers!.filter((x) => x !== c.id) : [...s.delivers!, c.id] })} disabled={busy}>{c.name}</button>{/each}
 									</div>
 								{/if}
-								<label class="lbl" for={`min-${s.id}`}>Minimum bestelbedrag (€)</label>
-								<input id={`min-${s.id}`} class="input" inputmode="decimal" value={s.min_order ?? ''} placeholder="Geen" onchange={(e) => { const v = e.currentTarget.value.replace(',', '.').trim(); patch(s, { min_order: v ? Number(v) : null }); }} />
+								{#if kitchen.pricesOn}<label class="lbl" for={`min-${s.id}`}>Minimum bestelbedrag (€)</label>
+								<input id={`min-${s.id}`} class="input" inputmode="decimal" value={s.min_order ?? ''} placeholder="Geen" onchange={(e) => { const v = e.currentTarget.value.replace(',', '.').trim(); patch(s, { min_order: v ? Number(v) : null }); }} />{/if}
 							{/if}
 						</div>
 					{/if}
@@ -180,7 +182,7 @@
 			<button class="pm" onclick={() => setPrefs({ horizon_days: Math.min(14, kitchen.prefs.horizon_days + 1) })} disabled={busy} aria-label="Eén dag verder vooruit">+</button>
 		</div>
 	</div>
-	<label class="setrow"><span><span class="lbl">Prijs vragen bij afvinken</span></span><input type="checkbox" checked={kitchen.prefs.price_on_check} onchange={(e) => setPrefs({ price_on_check: e.currentTarget.checked })} disabled={busy} /></label>
+	{#if kitchen.pricesOn}<label class="setrow"><span><span class="lbl">Prijs vragen bij afvinken</span></span><input type="checkbox" checked={kitchen.prefs.price_on_check} onchange={(e) => setPrefs({ price_on_check: e.currentTarget.checked })} disabled={busy} /></label>{/if}
 	<div class="bioset">
 		<div class="lbl">Biologisch kopen</div>
 		<div class="seg" role="group" aria-label="Biologisch kopen">

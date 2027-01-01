@@ -4,6 +4,10 @@
 	import { resolve } from '$app/paths';
 	import { auth, friendlyError } from '#lib/auth.svelte.js';
 	import { household, supabase, isConfigured } from '#lib/supabase.js';
+	import { kitchen } from '#lib/kitchen.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
+	import type { UseMode } from '#lib/types.js';
+	import ModePick from './ModePick.svelte';
 	import Logo from '#lib/components/Logo.svelte';
 	import CodeLogin from '#lib/components/CodeLogin.svelte';
 
@@ -34,6 +38,8 @@
 		asMember = id;
 		myName = info?.open.find((m) => m.id === id)?.name ?? '';
 	}
+	/** Bij een nieuw huishouden: alvast kiezen wat jullie gebruiken. Aanpassen kan later bij Meer. */
+	let use = $state<UseMode>('boodschappen');
 	let error = $state('');
 
 	async function finish(e: SubmitEvent) {
@@ -57,6 +63,8 @@
 				household.id = joined;
 				await auth.loadMembership();
 			}
+			// Lukt dit niet, dan bestaat het huishouden al wel: niet nog eens laten aanmaken.
+			if (mode === 'create') await kitchen.saveSettings({ use_mode: use }).catch(() => toast.show('Je huishouden is aangemaakt. Kies bij Meer nog wat jullie gebruiken.', 'warn', 8000));
 			goto(resolve(auth.canEdit ? '/week' : '/lijst'), { replaceState: true });
 		} catch (err) {
 			const m = friendlyError(err);
@@ -105,6 +113,13 @@
 					<label for="me">Jouw naam</label>
 					<input id="me" class="input" autocomplete="given-name" placeholder="Hoe noemen anderen je?" bind:value={myName} maxlength="40" />
 				</div>
+				{#if mode === 'create'}
+					<fieldset>
+						<legend>Wat gebruiken jullie?</legend>
+						<ModePick value={use} onPick={(m) => (use = m)} disabled={busy} />
+						<p class="sub" style="margin: 8px 0 0">Later aanpassen kan altijd bij Meer.</p>
+					</fieldset>
+				{/if}
 				{#if error}<div class="error" role="alert">{error}</div>{/if}
 				<button class="btn primary block" disabled={busy}>{busy ? 'Bezig…' : mode === 'create' ? 'Huishouden aanmaken' : 'Meedoen'}</button>
 			</form>

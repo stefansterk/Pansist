@@ -23,6 +23,7 @@ class Timers {
 	/** Gezien: daar gaat het geluid niet meer voor. */
 	private quiet: string[] = [];
 	private called: string[] = [];
+	private made = 0;
 	private rang = 0;
 	private beat: ReturnType<typeof setInterval> | undefined;
 
@@ -143,7 +144,7 @@ class Timers {
 	/** Een eigen timer, los van een recept. */
 	own() {
 		unlock();
-		const id = `eigen|${Date.now()}`;
+		const id = `eigen|${Date.now()}|${++this.made}`;
 		const mine = this.list.filter((t) => t.rid === null).map((t) => Number(t.name.match(/\d+$/)?.[0] ?? 1));
 		const name = mine.length ? `Timer ${Math.max(...mine) + 1}` : 'Timer';
 		this.set(start(this.list, { id, name, rid: null, step: null, n: 0, total: 300 }, Date.now()));

@@ -56,6 +56,7 @@ test('de naam komt van het ingrediënt bij de tijd', () => {
 	assert.deepEqual(names('Doe de rijst in een pan. Kook 12 minuten.'), ['Rijst']);
 	// "het in", "het nu": dat is geen naam.
 	assert.deepEqual(names('Gaar het in 10 minuten onder de grill', 'Laat het nu 2 uur stoven', 'Laat het met de tijm 2 uur sudderen', 'Roerbak ze 2 minuten'), ['Grillen', 'Stoven', 'Sudderen', 'Roerbakken']);
+	assert.deepEqual(names('Laat de saus 10 minuten inkoken', 'Laat ze 25 minuten in de saus koken'), ['Saus', 'Koken']);
 	assert.deepEqual(names('Verwarm de oven 10 minuten voor'), ['Oven']);
 });
 

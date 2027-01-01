@@ -104,7 +104,7 @@ const VERBS: [RegExp, string][] = [
 	[/\bstaan\b/i, 'Laten staan']
 ];
 /** Woorden die niets zeggen over wat er in de pan ligt. */
-const DULL = new Set('water olie olijfolie boter zout peper bouillon deksel vuur pan koekenpan schaal ovenschaal mengsel geheel ingredienten ingrediënten rest stuk stukken stukjes blokjes plakjes ringen kant kanten zijde keer beetje scheut snuf eetlepel theelepel graden minuten minuut uur hoog laag middelhoog matig tijd moment porties goudbruin gaar saus tafel bord bodem rand kom een het dit dat deze ongeveer hier circa minstens nog daarna alles beide andere eerste helft laagje pannetje bovenkant onderkant geheel folie kook bakplaat oven lepel bakpapier grill reepjes in op met nu dan af om zo er al te voor naar uit tot door langzaam rustig zacht'.split(' '));
+const DULL = new Set('water olie olijfolie boter zout peper bouillon deksel vuur pan koekenpan schaal ovenschaal mengsel geheel ingredienten ingrediënten rest stuk stukken stukjes blokjes plakjes ringen kant kanten zijde keer beetje scheut snuf eetlepel theelepel graden minuten minuut uur hoog laag middelhoog matig tijd moment porties goudbruin gaar tafel bord bodem rand kom een het dit dat deze ongeveer hier circa minstens nog daarna alles beide andere eerste helft laagje pannetje bovenkant onderkant geheel folie kook bakplaat oven lepel bakpapier grill reepjes in op met nu dan af om zo er al te voor naar uit tot door langzaam rustig zacht'.split(' '));
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 /** Enkelvoud en meervoud gelijk: aardappels, aardappelen en aardappeltjes zijn allemaal aardappel. */
 export const stemOf = (w: string) => plain(w).replace(/(tjes|jes|tje|je)$/, '').replace(/(en|s)$/, '').replace(/([^aeiou])\1$/, '$1').replace(/([aeou])\1([^aeiou])$/, '$1$2').replace(/v$/, 'f').replace(/z$/, 's');
@@ -155,7 +155,7 @@ function nameOf(before: string, after: string, earlier: string, rest: boolean, w
 	const verb = (VERBS.find(([re]) => re.test(clause)) ?? VERBS.find(([re]) => re.test(earlier)))?.[1];
 	if (verb && /^(Oven|Koelkast|Airfryer|Magnetron)$/.test(verb)) return verb;
 	// Zonder bekend ingrediënt: "kook de linzen", "bak de uien". En anders iets uit de zin ervoor.
-	const noun = main.match(/\b(?:de|het)\s+(?:(?:groene|witte|rode|bruine|verse|gare|rauwe|gesneden|gehakte)\s+)?(\p{L}{2,14})/iu)?.[1];
+	const noun = main.match(/(?<!\b(?:in|met|door|op|onder|over|uit|van|bij)\s)\b(?:de|het)\s+(?:(?:groene|witte|rode|bruine|verse|gare|rauwe|gesneden|gehakte)\s+)?(\p{L}{2,14})/iu)?.[1];
 	if (noun && !DULL.has(plain(noun))) return cap(noun.toLowerCase());
 	const before2 = first(earlier);
 	return before2 ? cap(before2.toLowerCase()) : (verb ?? `Stap ${step + 1}`);

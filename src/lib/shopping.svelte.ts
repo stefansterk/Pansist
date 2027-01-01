@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, settled } from './supabase';
 import { auth } from './auth.svelte';
-import type { Batch, DeliveryPlan, Price, Product, Store } from './types';
+import type { Batch, DeliveryPlan, Price, Product, StockNow, Store } from './types';
 import { packsFor } from './offers';
 import { convert } from './substitutes';
 import { pantry } from './pantry.svelte';
@@ -97,7 +97,9 @@ const writeLocal = (key: string, v: unknown) => {
 	}
 };
 
-type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: { product_id: string; qty: number; name: string; store_id: string | null }; itemId?: string; /** Eerst nog bij de regel aan te passen: winkel en product van deze keer. */ set?: Partial<ShoppingItem>; at: string };
+type Bag = { product_id: string; qty: number; name: string; store_id: string | null; /** Een deel van deze eigen regel; de rest blijft op de lijst staan. */ from?: string };
+/** Iets wat op internet wacht. Het id gaat mee naar de database, zodat nog een keer versturen niets dubbel telt. */
+type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: Bag; itemId?: string; /** Eerst nog bij de regel aan te passen: winkel en product van deze keer. */ set?: Partial<ShoppingItem>; at: string };
 
 class Shopping {
 	loaded = $state(false);
@@ -684,14 +686,7 @@ class Shopping {
 	/** Bezorgd: alles van deze bestelling gaat in één keer in de voorraad. */
 	async delivered(items: ShoppingItem[]) {
 		this.hh();
-		const now = new Date().toISOString();
-		for (const i of items) {
-			const p = i.product_id ? pantry.product(i.product_id) : undefined;
-			if (p) await pantry.add(p.id, i.qty ?? p.pack, pantry.defaultExpiry(p));
-			const { error } = await supabase!.from('shopping_items').update({ checked_at: now, checked_by: auth.session?.user.id }).eq('id', i.id);
-			if (error) throw error;
-			this.items = this.items.map((x) => (x.id === i.id ? { ...x, checked_at: now } : x));
-		}
+		if (items.length) await this.checkItems(items.map((i) => ({ id: i.id })));
 	}
 
 	/** Afgevinkt in de afgelopen uren, met de mogelijkheid om terug te zetten. */
@@ -748,21 +743,20 @@ class Shopping {
 	/** Afvinken: het gekochte gaat meteen in de voorraad. Zonder internet wordt het bewaard en later verwerkt. */
 	async check(line: Line, amount?: number) {
 		const set = this.movedFields(line);
-		if (set && this.online) await this.setItem(line.manual!.id, set);
 		if (amount && line.product_id && amount !== line.qty) return this.checkPart(line, amount);
 		const at = new Date().toISOString();
 		if (line.manual && !line.product_id) {
 			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, set, at });
-			return this.doCheckManual(line.manual.id, null, null);
+			return this.doCheck(line.manual.id, set);
 		}
 		const qty = line.qty ?? pantry.product(line.product_id!)?.pack ?? 1;
 		if (line.manual) {
 			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, set, at });
-			return this.doCheckManual(line.manual.id, line.product_id, qty);
+			return this.doCheck(line.manual.id, set);
 		}
 		const l = { product_id: line.product_id!, qty, name: line.name, store_id: line.store_id };
 		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at });
-		return this.doBuy(l);
+		return this.doBuy(crypto.randomUUID(), l);
 	}
 
 	/** Een eigen item dat deze keer ergens anders gehaald wordt: bij het afvinken klopt de winkel, en het product als dat een ander is. */
@@ -774,12 +768,13 @@ class Shopping {
 	/** Een ander aantal gekocht dan er op de lijst staat. Is het minder, dan blijft de rest staan. */
 	private async checkPart(line: Line, amount: number) {
 		const l = { product_id: line.product_id!, qty: amount, name: line.name, store_id: line.store_id };
-		if (!line.manual) return this.online ? this.doBuy(l) : this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at: new Date().toISOString() });
+		if (!line.manual) return this.online ? this.doBuy(crypto.randomUUID(), l) : this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at: new Date().toISOString() });
 		if (!this.online) throw new Error('Een deel afvinken kan pas als je weer internet hebt.');
 		const need = line.qty ?? amount;
-		await this.setItem(line.manual.id, { qty: amount < need ? need - amount : amount });
-		if (amount < need) await this.doBuy(l, 'handmatig');
-		else await this.doCheckManual(line.manual.id, l.product_id, amount);
+		const set = this.movedFields(line);
+		if (amount >= need) return this.doCheck(line.manual.id, { ...set, qty: amount });
+		if (set) await this.setItem(line.manual.id, set);
+		await this.doBuy(crypto.randomUUID(), { ...l, from: line.manual.id });
 	}
 	/** Ander aantal op de lijst. Een berekende regel wordt dan een vaste regel. */
 	async setQty(line: Line, qty: number) {
@@ -836,9 +831,7 @@ class Shopping {
 	}
 	/** Toch gevonden in de oorspronkelijke winkel: daar afvinken. */
 	async foundAnyway(i: ShoppingItem) {
-		await this.setItem(i.id, { store_id: i.alt_for_store ?? null, alt_for_store: null });
-		const p = i.product_id ? pantry.product(i.product_id) : undefined;
-		await this.doCheckManual(i.id, p?.id ?? null, p ? (i.qty ?? p.pack) : null);
+		await this.doCheck(i.id, { store_id: i.alt_for_store ?? null, alt_for_store: null });
 	}
 	/** Wat bij deze winkel op was en nu ergens anders op de lijst staat. */
 	outAt(storeId: string) {
@@ -928,19 +921,14 @@ class Shopping {
 	 * Geeft terug waarom het niet meetelt voor het oorspronkelijke product, of null als het wel meetelt.
 	 */
 	async buyOther(line: Line, bought: Product, qty: number, bio: boolean): Promise<string | null> {
-		const household_id = this.hh();
+		this.hh();
 		if (!this.online) throw new Error('Hiervoor is internet nodig. Vink het product straks af als je weer verbinding hebt.');
 		const want = line.product_id ? pantry.product(line.product_id) : undefined;
 		if (want && want.id !== bought.id) await pantry.linkSubs(want.id, bought.id, bio);
 		if (line.manual) {
-			const id = line.manual.id;
-			const row = { product_id: bought.id, name: bought.name, qty, unit: bought.unit };
-			const { error } = await supabase!.from('shopping_items').update(row).eq('id', id).eq('household_id', household_id);
-			if (error) throw error;
-			this.items = this.items.map((x) => (x.id === id ? { ...x, ...row } : x));
-			await this.doCheckManual(id, bought.id, qty);
+			await this.doCheck(line.manual.id, { product_id: bought.id, name: bought.name, qty, unit: bought.unit });
 		} else {
-			await this.doBuy({ product_id: bought.id, qty, name: bought.name, store_id: line.store_id });
+			await this.doBuy(crypto.randomUUID(), { product_id: bought.id, qty, name: bought.name, store_id: line.store_id });
 		}
 		const w = want && pantry.product(want.id);
 		const b = pantry.product(bought.id);
@@ -955,33 +943,46 @@ class Shopping {
 			return this.savePending();
 		}
 		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'uncheck', itemId: item.id, at: new Date().toISOString() });
-		return this.doUncheck(item);
+		return this.doUncheck(item.id, item.checked_at);
 	}
 
-	private async doBuy(l: { product_id: string; qty: number; name: string; store_id: string | null }, source: 'auto' | 'handmatig' = 'auto') {
-		const household_id = this.hh();
+	// Elk van deze drie is één transactie in de database, en mag zo vaak herhaald worden als nodig.
+
+	/** Gekocht: in de voorraad en bij het afgevinkte. id = het id van de aankoop; kent de database dat al, dan verandert er niets. */
+	private async doBuy(id: string, l: Bag) {
 		const p = pantry.product(l.product_id);
-		if (!p) return;
-		await pantry.add(p.id, l.qty, pantry.defaultExpiry(p));
-		const { data, error } = await supabase!
-			.from('shopping_items')
-			.insert({ household_id, product_id: p.id, name: p.name, qty: l.qty, unit: p.unit, store_id: l.store_id, source, added_by: auth.session?.user.id, checked_at: new Date().toISOString(), checked_by: auth.session?.user.id })
-			.select()
-			.single();
-		if (error) throw error;
-		if (!this.items.some((x) => x.id === data.id)) this.items = [...this.items, { ...(data as ShoppingItem), qty: Number(data.qty) }];
+		this.take(await supabase!.rpc('buy_item', { p_id: id, p_product: l.product_id, p_qty: l.qty, p_store: l.store_id, p_expires: p ? pantry.defaultExpiry(p) : null, p_source: l.from ? 'handmatig' : 'auto', p_from: l.from ?? null, p_at: new Date().toISOString() }));
 	}
-
-	private async doCheckManual(id: string, product_id: string | null, qty: number | null) {
+	/** Een eigen regel afvinken; set = wat er deze keer anders was, zoals de winkel of het product. */
+	private async doCheck(id: string, set?: Partial<ShoppingItem>) {
+		const got = await this.checkItems([{ id, set }]);
+		if (got.length) return;
+		this.items = this.items.filter((x) => x.id !== id);
+		throw new Error('Deze regel staat niet meer op de lijst. Misschien heeft een huisgenoot hem weggehaald.');
+	}
+	private async checkItems(items: { id: string; set?: Partial<ShoppingItem> }[]): Promise<ShoppingItem[]> {
 		this.hh();
-		if (product_id && qty) {
-			const p = pantry.product(product_id);
-			if (p) await pantry.add(p.id, qty, pantry.defaultExpiry(p));
-		}
-		const now = new Date().toISOString();
-		const { error } = await supabase!.from('shopping_items').update({ checked_at: now, checked_by: auth.session?.user.id }).eq('id', id);
+		const p_items = items.map(({ id, set }) => {
+			const pid = set?.product_id ?? this.items.find((x) => x.id === id)?.product_id;
+			const p = pid ? pantry.product(pid) : undefined;
+			return { id, set, expires_on: p ? pantry.defaultExpiry(p) : null };
+		});
+		return this.take(await supabase!.rpc('check_items', { p_items, p_at: new Date().toISOString() }));
+	}
+	/** Toch niet gekocht. at = het afvinken dat je terugdraait; vinkte een huisgenoot hem daarna opnieuw af, dan blijft dat staan. */
+	private async doUncheck(id: string, at: string | null) {
+		this.hh();
+		this.take(await supabase!.rpc('uncheck_item', { p_id: id, p_checked_at: at }));
+	}
+	/** Neemt over wat de database van de lijst en de voorraad heeft gemaakt. */
+	private take({ data, error }: { data: unknown; error: unknown }): ShoppingItem[] {
 		if (error) throw error;
-		this.items = this.items.map((x) => (x.id === id ? { ...x, checked_at: now } : x));
+		const now = data as StockNow & { items: ShoppingItem[]; removed: string[] };
+		const rows = new Map(now.items.map((x) => [x.id, { ...x, qty: x.qty === null ? null : Number(x.qty) }]));
+		const known = this.items.filter((x) => !now.removed.includes(x.id)).map((x) => rows.get(x.id) ?? x);
+		this.items = [...known, ...[...rows.values()].filter((x) => !known.some((y) => y.id === x.id))];
+		pantry.put(now);
+		return [...rows.values()];
 	}
 
 	/** Het stuk van een gewogen product dat bij het afvinken in de voorraad kwam met het gewone gewicht, en nog niet echt gewogen is. */
@@ -989,20 +990,6 @@ class Shopping {
 		const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) < 10 * 60_000;
 		const bought = this.items.filter((i) => i.product_id === p.id && i.checked_at);
 		return pantry.batchesOf(p.id).find((b) => Math.abs(b.qty - p.pack) < 1e-6 && bought.some((i) => near(i.checked_at!, b.added_at))) ?? null;
-	}
-
-	private async doUncheck(item: ShoppingItem) {
-		this.hh();
-		if (item.product_id && item.qty) await pantry.takeBack(item.product_id, Math.min(item.qty, pantry.stockOf(item.product_id)));
-		if (item.source === 'auto') {
-			const { error } = await supabase!.from('shopping_items').delete().eq('id', item.id);
-			if (error) throw error;
-			this.items = this.items.filter((x) => x.id !== item.id);
-		} else {
-			const { error } = await supabase!.from('shopping_items').update({ checked_at: null, checked_by: null }).eq('id', item.id);
-			if (error) throw error;
-			this.items = this.items.map((x) => (x.id === item.id ? { ...x, checked_at: null } : x));
-		}
 	}
 
 	/** Betaalde prijs vastleggen: voor de uitgaven, en als actuele prijs bij die winkel. */
@@ -1081,18 +1068,14 @@ class Shopping {
 		try {
 			while (this.pending.length) {
 				const p = this.pending[0];
-				if (p.kind === 'buy' && p.line) await this.doBuy(p.line);
+				if (p.kind === 'buy' && p.line) await this.doBuy(p.id, p.line);
 				if (p.kind === 'check' && p.itemId) {
-					if (p.set && this.items.some((x) => x.id === p.itemId && !x.checked_at)) await this.setItem(p.itemId, p.set);
 					const it = this.items.find((x) => x.id === p.itemId);
-					if (it && !it.checked_at) {
-						const prod = it.product_id ? pantry.product(it.product_id) : undefined;
-						await this.doCheckManual(it.id, prod?.id ?? null, prod ? (it.qty ?? prod.pack) : null);
-					}
+					if (it && !it.checked_at) await this.doCheck(it.id, p.set);
 				}
 				if (p.kind === 'uncheck' && p.itemId) {
 					const it = this.items.find((x) => x.id === p.itemId);
-					if (it?.checked_at) await this.doUncheck(it);
+					if (it?.checked_at) await this.doUncheck(it.id, it.checked_at);
 				}
 				this.pending = this.pending.slice(1);
 				this.savePending();

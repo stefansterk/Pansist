@@ -5,7 +5,7 @@ import { bestOffer, minPacks, packsFor } from './offers';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, settled } from './supabase';
 import { auth } from './auth.svelte';
-import type { Batch, Price, Product, Store, Used } from './types';
+import type { Batch, Price, Product, StockNow, Store, Used } from './types';
 import { CATEGORIES, isFood } from './types';
 import { addDaysISO, dayOf, dayText, daysUntil, fmtEuro, todayISO } from './format';
 import { groupBy } from './group';
@@ -720,6 +720,14 @@ class Pantry {
 		this.older = rest;
 	}
 
+	/** Neemt de voorraad over zoals de database hem na een wijziging heeft. */
+	put(now: StockNow) {
+		// Kwam er iets bij wat op was, dan heeft de database "moet op" al uitgezet.
+		const fresh = now.batches.filter((b) => this.product(b.product_id)?.use_up && this.stockOf(b.product_id) <= 1e-9).map((b) => b.product_id);
+		if (fresh.length) this.products = this.products.map((p) => (fresh.includes(p.id) ? { ...p, use_up: false } : p));
+		this.batches = [...this.batches.filter((b) => !now.products.includes(b.product_id)), ...now.batches.map((b) => ({ ...b, qty: Number(b.qty) }))];
+	}
+
 	/** Voorraad erbij, als nieuwe partij met eventueel een houdbaarheidsdatum. */
 	async add(pid: string, qty: number, expires_on: string | null, how: 'stukken' | 'los' | 'erbij' = 'stukken') {
 		const p = this.product(pid);
@@ -776,15 +784,6 @@ class Pantry {
 		return used;
 	}
 
-	/** Een aankoop terugdraaien. Bij gewogen producten gaan de stukken die er het laatst bij kwamen eruit, niet een stukje van een ander. */
-	async takeBack(pid: string, qty: number) {
-		const p = this.product(pid);
-		if (!p || !this.isWeighed(p)) return void (await this.use(pid, qty));
-		for (let n = Math.max(1, Math.round(qty / p.pack)); n > 0; n--) {
-			const last = this.batchesOf(pid).sort((a, b) => b.added_at.localeCompare(a.added_at))[0];
-			if (last) await this.removeBatch(last.id);
-		}
-	}
 	/** Het gewicht van één gewogen stuk; 0 is op. */
 	async setPiece(p: Product, id: string, grams: number) {
 		if (grams <= 0) await this.removeBatch(id);

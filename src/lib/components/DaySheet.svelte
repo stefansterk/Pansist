@@ -196,13 +196,20 @@
 		};
 	};
 	const before = JSON.stringify(row());
+	/** Wat er van dit venster al bewaard is: een nieuwe poging na een fout gaat dan over dezelfde maaltijd. */
+	let stored: MealPlan | null = null;
+	/** Bewaart de dag. Een ander gerecht op een dag die al gekookt was, is zelf nog niet gekookt; dat geldt alleen de eerste keer. */
+	async function store(r: ReturnType<typeof row> = row()): Promise<MealPlan> {
+		const other = !stored && !!existing?.cooked_at && !r.cooked_at;
+		return (stored = await kitchen.savePlan({ ...r, id: r.id ?? stored?.id }, other ? { cooked_at: null, used: null } : undefined));
+	}
 
 	/** Begonnen met koken: je huisgenoten zien het in de week. */
 	async function startCooking() {
 		cooking = true;
 		if (!cooks.length && auth.member) cooks = [auth.member.id];
 		try {
-			await kitchen.savePlan({ ...row(), cooking_at: existing?.cooking_at ?? new Date().toISOString() });
+			await store({ ...row(), cooking_at: existing?.cooking_at ?? new Date().toISOString() });
 		} catch (e) {
 			error = friendlyError(e);
 		}
@@ -215,7 +222,7 @@
 		if (dinner && (kind !== 'recept' || recipeId) && JSON.stringify(row()) !== before) {
 			busy = true;
 			try {
-				await kitchen.savePlan(row());
+				await store();
 			} catch (e) {
 				error = friendlyError(e);
 				return;
@@ -281,7 +288,7 @@
 		if (!r.note || kitchen.leftovers.some((l) => l.name === r.note)) r.note = kind === 'restjes' ? (kitchen.leftovers.find((l) => l.id === leftoverId)?.name ?? null) : existing?.kind === 'restjes' ? null : r.note;
 		busy = true;
 		try {
-			await kitchen.savePlan(r);
+			await store(r);
 			onDone();
 		} catch (e) {
 			error = friendlyError(e);
@@ -312,9 +319,8 @@
 		const rest = spare.filter((s) => allIn.includes(s.product_id)).map((s) => ({ product_id: s.product_id, qty: s.rest }));
 		const left = recipe && variant ? `${recipe.name} (${variant})` : (recipe?.name ?? '');
 		try {
-			const plan = await kitchen.savePlan({ ...row(), cooks: cooks.length || !cooking || !auth.member ? cooks : [auth.member.id] });
-			await kitchen.markCooked(plan as MealPlan, use, rest);
-			for (const m of also) await kitchen.markCooked(m.p, m.use);
+			const plan = await store({ ...row(), cooks: cooks.length || !cooking || !auth.member ? cooks : [auth.member.id] });
+			await kitchen.cook([{ plan, use, extra: rest }, ...also.map((m) => ({ plan: m.p, use: m.use }))]);
 			if (leftPortions > 0 && recipe) await kitchen.addLeftover(left, recipe.id, leftPortions, leftIn);
 			onDone();
 		} catch (e) {

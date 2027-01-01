@@ -13,7 +13,7 @@ import { groupBy } from './group';
 import { awayDays, awayOn, RHYTHM_DAYS, type Away, type PastDinner } from './awayDays';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { allRows } from './allRows';
-import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type Used, type Meal, type Rating, type Product } from './types';
+import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type StockNow, type Meal, type Rating, type Product } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
 import { fitsRest, restsOf, type Rest, type Use } from './rests';
@@ -1057,10 +1057,15 @@ class Kitchen {
 		this.plans = this.plans.map((p) => (p.recipe_id === id ? { ...p, recipe_id: null } : p));
 	}
 
-	async savePlan(p: Partial<MealPlan> & { date: string }) {
+	/**
+	 * Bewaart een dag in de planning. Of er gekookt is en wat er toen af ging, loopt via cook en uncook: hier gaat het alleen mee
+	 * met cooked. Anders zou een dag die intussen gekookt is weer open komen te staan, en telt koken daarna dubbel.
+	 */
+	async savePlan(p: Partial<MealPlan> & { date: string }, cooked?: Pick<MealPlan, 'cooked_at' | 'used'>) {
 		const household_id = this.hh();
-		const row = { meal: 'diner' as Meal, ...p, household_id };
-		const { id: given, ...fields } = row;
+		const { id: given, cooked_at: _, used: __, ...rest } = p;
+		const row = { meal: 'diner' as Meal, ...rest, ...cooked, household_id };
+		const fields = row;
 		const table = () => supabase!.from('meal_plans');
 		// Avondeten is er één per dag; van de rest kunnen er meer zijn.
 		const id = given ?? (row.meal === 'diner' ? this.plan(p.date)?.id : undefined);
@@ -1123,13 +1128,34 @@ class Kitchen {
 		});
 	}
 
-	/** Gekookt: haalt de ingrediënten van de voorraad af en markeert de dag. extra = wat er van een product nog bij ging om het op te maken. */
-	async markCooked(p: MealPlan, deduct: Need[], extra: { product_id: string; qty: number }[] = []) {
-		const used: Used[] = [];
-		for (const n of this.deduction(deduct))
-			for (const u of n.uses) used.push(...(await pantry.use(u.product_id, Math.min(u.qty, pantry.stockOf(u.product_id)))));
-		for (const x of extra) if (pantry.stockOf(x.product_id) > 0) used.push(...(await pantry.use(x.product_id, Math.min(x.qty, pantry.stockOf(x.product_id)))));
-		await this.savePlan({ ...p, cooked_at: new Date().toISOString(), cooking_at: null, skipped: false, used: used.length ? used : null });
+	/**
+	 * Gekookt: haalt de ingrediënten van de voorraad af en markeert de maaltijden, allemaal in één keer of helemaal niet.
+	 * Wat al gekookt was telt niet nog eens, dus na een fout kun je het gewoon opnieuw proberen.
+	 * extra = wat er van een product nog bij ging om het op te maken.
+	 */
+	async cook(meals: { plan: MealPlan; use: Need[]; extra?: { product_id: string; qty: number }[] }[]): Promise<MealPlan[]> {
+		this.hh();
+		const needs = meals.flatMap(({ use }, at) => use.map((n) => ({ ...n, at })));
+		const rows = this.deduction(needs).map((r, i) => ({ at: needs[i].at, uses: r.uses }));
+		const p_meals = meals.map(({ plan, extra = [] }, at) => ({ id: plan.id, uses: [...rows.filter((r) => r.at === at).flatMap((r) => r.uses), ...extra] }));
+		return this.take(await supabase!.rpc('cook_meals', { p_meals, p_at: new Date().toISOString() })).plans;
+	}
+	/** Toch niet gekookt: de ingrediënten gaan terug in de voorraad, met hun oude houdbaarheidsdatum. */
+	async uncook(ids: string[]) {
+		this.hh();
+		if (!ids.length) return;
+		const back = this.plans.filter((p) => ids.includes(p.id)).flatMap((p) => (p.used ?? []).map((u) => u.product_id));
+		const { products } = this.take(await supabase!.rpc('uncook_meals', { p_ids: ids }));
+		// Was het al teruggezet en raakte alleen het antwoord kwijt, dan weet de app de nieuwe voorraad nog niet.
+		if (back.some((id) => pantry.product(id) && !products.includes(id))) await pantry.load(true);
+	}
+	/** Neemt over wat de database van de planning en de voorraad heeft gemaakt. */
+	private take({ data, error }: { data: unknown; error: unknown }) {
+		if (error) throw error;
+		const now = data as StockNow & { plans: MealPlan[] };
+		this.plans = this.plans.map((p) => now.plans.find((x) => x.id === p.id) ?? p);
+		pantry.put(now);
+		return now;
 	}
 
 	/**
@@ -1138,23 +1164,17 @@ class Kitchen {
 	 */
 	async cookAsPlanned(p: MealPlan): Promise<{ count: number; short: number; rest: Leftover | null; undo: () => Promise<void> }> {
 		const list = [p, ...(p.meal === 'diner' ? this.openCourses(p.date).filter((c) => c.recipe_id) : [])];
-		const done: string[] = [];
+		let done: MealPlan[] = [];
 		let rest: Leftover | null = null;
 		const undo = async () => {
-			for (const id of [...done].reverse()) {
-				const x = this.plans.find((q) => q.id === id);
-				if (x?.cooked_at) await this.undoCooked(x);
-			}
+			await this.uncook(done.map((x) => x.id));
 			if (rest && this.leftovers.some((l) => l.id === rest!.id)) await this.removeLeftover(rest.id);
 		};
-		const all = list.map((x) => ({ x, needs: this.needs(x.recipe_id!, this.cookPortions(x), x.choices).needs }));
-		const short = this.deduction(all.flatMap((a) => a.needs)).filter((n) => n.short).length;
-		for (const { x, needs } of all) {
-			await this.markCooked(x, needs);
-			done.push(x.id);
-		}
+		const all = list.map((x) => ({ plan: x, use: this.needs(x.recipe_id!, this.cookPortions(x), x.choices).needs }));
+		const short = this.deduction(all.flatMap((a) => a.use)).filter((n) => n.short).length;
+		done = await this.cook(all);
 		if ((p.extra_portions ?? 0) > 0) rest = await this.keepLeftover(p, p.extra_portions!);
-		return { count: new Set(done.flatMap((id) => (this.plans.find((q) => q.id === id)?.used ?? []).map((u) => u.product_id))).size, short, rest, undo };
+		return { count: new Set(done.flatMap((x) => (x.used ?? []).map((u) => u.product_id))).size, short, rest, undo };
 	}
 	/** Tot en met welke dag restjes van een maaltijd in de koelkast goed zijn, gerekend vanaf de dag dat hij gekookt is. */
 	leftUntil(p: Pick<MealPlan, 'date'>) {
@@ -1190,8 +1210,7 @@ class Kitchen {
 
 	/** Toch niet gekookt: de ingrediënten gaan terug in de voorraad, met hun oude houdbaarheidsdatum. */
 	async undoCooked(p: MealPlan) {
-		await this.savePlan({ ...p, cooked_at: null, used: null });
-		for (const u of p.used ?? []) if (pantry.product(u.product_id)) await pantry.add(u.product_id, u.qty, u.expires_on, u.part ? 'erbij' : 'los');
+		await this.uncook([p.id]);
 	}
 
 	/** Gepland van de afgelopen dagen waarvan nog niet duidelijk is of het gekookt is, nieuwste eerst. */
@@ -1315,7 +1334,7 @@ class Kitchen {
 				this.leftovers = this.leftovers.map((x) => (x.id === l.id ? { ...x, portions: left } : x));
 			}
 		}
-		await this.savePlan({ ...p, cooked_at: new Date().toISOString() });
+		await this.savePlan(p, { cooked_at: new Date().toISOString(), used: null });
 	}
 
 	async importFromUrl(url: string) {

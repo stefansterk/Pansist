@@ -83,9 +83,11 @@ async function verwerk(db, methode, url, koppen, body) {
 	const lees = async (sql) => (await db.query(`with t as (${sql}) select coalesce(json_agg(t), '[]')::text as j from t`)).rows[0].j;
 	if (pad.startsWith('rpc/')) {
 		const naam = col(pad.slice(4));
-		const args = Object.entries(body ?? {}).map(([k, v]) => `${col(k)} => ${lit(v !== null && typeof v === 'object' ? JSON.stringify(v) : v)}`).join(', ');
-		const { rows: [f] } = await db.query(`select p.proretset as meer, t.typtype = 'c' as rij from pg_proc p join pg_type t on t.oid = p.prorettype join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = ${lit(pad.slice(4))}`);
+		const { rows: [f] } = await db.query(`select p.proretset as meer, t.typtype = 'c' as rij, p.proargnames as namen, array(select format_type(x, null) from unnest(p.proargtypes) with ordinality u(x, n) order by n) as soorten from pg_proc p join pg_type t on t.oid = p.prorettype join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = ${lit(pad.slice(4))}`);
 		if (!f) return antwoord(404, { code: 'PGRST202', message: `Could not find the function public.${pad.slice(4)}`, details: null, hint: null });
+		// Net als PostgREST: een lijst wordt een array als de functie daarom vraagt, en anders json.
+		const waarde = (k, v) => (Array.isArray(v) && f.soorten[f.namen.indexOf(k)]?.endsWith('[]') ? `{${v.map((x) => JSON.stringify(x)).join(',')}}` : v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
+		const args = Object.entries(body ?? {}).map(([k, v]) => `${col(k)} => ${lit(waarde(k, v))}`).join(', ');
 		if (f.meer || f.rij) {
 			const j = await lees(`select * from public.${naam}(${args})`);
 			return antwoord(200, f.meer && !een ? j : JSON.stringify(JSON.parse(j)[0] ?? null));

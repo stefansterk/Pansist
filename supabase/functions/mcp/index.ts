@@ -15,6 +15,8 @@ const INGREDIENTEN = {
   maxItems: 60,
   items: { type: "object", properties: { naam: str("Bijv. rundergehakt"), hoeveelheid: { type: "number" }, eenheid: str("g, ml, el, tl, stuks, ..."), keuzegroep: str("Alleen bij alternatieven: zelfde korte waarde voor elk alternatief, bijv. eiwit"), product_id: { type: ["string", "null"], description: "Optioneel: id van het product uit voorraad_bekijken. Null betekent: niet koppelen, of de koppeling losmaken" }, ingredient_id: str("Alleen bij gerecht_bijwerken: het id uit gerecht_bekijken. Zo blijft het hetzelfde ingrediënt, ook met een andere naam. Nodig als twee ingrediënten hetzelfde heten") }, required: ["naam"] },
 };
+/** Zelfde opbouw voor elke bereiding; de kookstand maakt van de tijd achter ⏱ een timer. */
+const STAPPEN = "Bereiding, één stap per regel, zonder nummering. Eén handeling per stap, in de volgorde waarin je kookt, met hoeveelheden en temperatuur erbij. Heeft een stap een wachttijd, zet die dan aan het eind als '⏱ 10 min', hooguit één per stap. Zet wat tegelijk kan in een eigen stap die begint met 'Intussen'. Volg bij kant-en-klare producten de verpakking; verzin geen tijden.";
 const CATEGORIEEN = ["groente", "brood", "beleg", "vlees", "zuivel", "droog", "kruiden", "conserven", "sauzen", "diepvries", "drinken", "snoep", "huishouden", "verzorging", "overig"];
 const ALLERGENEN = ["gluten", "lactose", "noten", "pinda", "ei", "soja", "vis", "schaaldieren", "sesam", "selderij", "mosterd"];
 const TOOLS = [
@@ -52,7 +54,7 @@ const TOOLS = [
         personen: { type: "integer", minimum: 1, maximum: 50 },
         minuten: { type: "integer", minimum: 1, maximum: 1440, description: "Bereidingstijd" },
         soort: { type: "string", enum: SOORTEN },
-        stappen: str("Bereiding, één stap per regel"),
+        stappen: str(STAPPEN),
         bron: str("Link naar het originele recept"),
         ingredienten: INGREDIENTEN,
       },
@@ -75,7 +77,7 @@ const TOOLS = [
         soort: { type: "string", enum: SOORTEN },
         personen: { type: "integer", minimum: 1, maximum: 50 },
         minuten: { type: ["integer", "null"], minimum: 1, maximum: 1440, description: "Bereidingstijd; null maakt het leeg" },
-        stappen: { type: ["string", "null"], description: "Bereiding, één stap per regel; vervangt de hele bereiding. Null maakt het leeg" },
+        stappen: { type: ["string", "null"], description: `${STAPPEN} Vervangt de hele bereiding. Null maakt het leeg.` },
         bron: { type: ["string", "null"], description: "Link naar het originele recept; null maakt het leeg" },
         ingredienten: { ...INGREDIENTEN, type: ["array", "null"], description: "Vervangt de hele bestaande lijst. Null of een lege lijst haalt alle ingrediënten weg" },
       },

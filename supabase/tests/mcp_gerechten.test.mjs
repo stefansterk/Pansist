@@ -265,6 +265,16 @@ describe('server', () => {
 		assert.equal(t('gerecht_bijwerken').inputSchema.properties.ingredienten.maxItems, nieuw.maxItems);
 	});
 
+	test('bereiding: bij toevoegen en bijwerken dezelfde opbouw', async () => {
+		const { tools } = await mcp.rpc(wij.key, 'tools/list');
+		const stappen = (n) => tools.find((x) => x.name === n).inputSchema.properties.stappen;
+		const tekst = stappen('gerecht_toevoegen').description;
+		assert.match(tekst, /^Bereiding, één stap per regel, zonder nummering\./);
+		assert.match(tekst, /'⏱ 10 min', hooguit één per stap/);
+		assert.equal(stappen('gerecht_bijwerken').description, `${tekst} Vervangt de hele bereiding. Null maakt het leeg.`);
+		assert.deepEqual(stappen('gerecht_bijwerken').type, ['string', 'null']);
+	});
+
 	test('de instructies vragen om akkoord', async () => {
 		const { instructions } = await mcp.rpc(wij.key, 'initialize', {});
 		assert.match(instructions, /Wijzig of verwijder een gerecht nooit zonder uitdrukkelijk akkoord/);

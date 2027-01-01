@@ -13,7 +13,7 @@
 	import { kitchen, MEMBER_COLORS } from '#lib/kitchen.svelte.js';
 	import { pantry } from '#lib/pantry.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
-	import { clearSnapshots } from '#lib/snapshot.js';
+	import { clearSnapshots, waitingCount } from '#lib/snapshot.js';
 
 	type Row = Pick<Member, 'id' | 'name' | 'role'> & { user_id: string | null; auto_pick: boolean };
 	let members = $state<Row[]>([]);
@@ -30,7 +30,7 @@
 
 	// Wisselen tussen huishoudens
 	async function switchTo(id: string) {
-		if (shopping.pending.length) return void (error = 'Er wacht nog iets op internet. Wissel zodra je weer verbinding hebt.');
+		if (shopping.waiting.length) return void (error = 'Er wacht nog iets op internet. Wissel zodra je weer verbinding hebt.');
 		await run(async () => {
 			await auth.switchTo(id);
 			inviteLink = '';
@@ -92,7 +92,7 @@
 	let draft = $state('');
 
 	// Bevestigingen
-	let confirm = $state<{ kind: '' | 'remove' | 'admin' | 'list' | 'leave' | 'delete'; member?: Row }>({ kind: '' });
+	let confirm = $state<{ kind: '' | 'remove' | 'admin' | 'list' | 'leave' | 'delete' | 'logout'; member?: Row }>({ kind: '' });
 	let confirmOpen = $state(false);
 
 	async function loadMembers() {
@@ -203,7 +203,11 @@
 		}, 'Je gegevens zijn gedownload.').catch(() => {});
 	}
 
-	function ask(kind: 'remove' | 'admin' | 'list' | 'leave' | 'delete', member?: Row) {
+	/** Afgevinkt met slecht bereik en nog niet verwerkt: dat staat alleen op deze telefoon, en uitloggen wist het. */
+	let unsent = $state(0);
+	const unsentText = $derived(unsent ? ` Let op: ${unsent === 1 ? 'er staat nog 1 boodschap' : `er staan nog ${unsent} boodschappen`} op deze telefoon die nog niet ${unsent === 1 ? 'is' : 'zijn'} verwerkt. Die ${unsent === 1 ? 'gaat' : 'gaan'} dan verloren.` : '');
+	function ask(kind: 'remove' | 'admin' | 'list' | 'leave' | 'delete' | 'logout', member?: Row) {
+		unsent = waitingCount();
 		confirm = { kind, member };
 		confirmOpen = true;
 	}
@@ -212,6 +216,8 @@
 		const n = confirm.member?.name ?? '';
 		const alone = others.length === 0 && auth.canEdit;
 		switch (confirm.kind) {
+			case 'logout':
+				return { title: 'Toch uitloggen?', text: `${unsentText.trim()} Heb je weer bereik, open dan eerst Boodschappen; dan worden ze verwerkt.`, label: 'Toch uitloggen', danger: true, word: '' };
 			case 'remove':
 				if (!confirm.member?.user_id) return { title: `${n} verwijderen?`, text: `${n} telt dan niet meer mee bij het koken en eten.`, label: 'Verwijderen', danger: true, word: '' };
 				return { title: `${n} verwijderen?`, text: `${n} kan daarna niet meer bij ${auth.household?.name}. Met een nieuwe uitnodiging kan ${n} later weer meedoen.`, label: 'Verwijderen', danger: true, word: '' };
@@ -221,10 +227,10 @@
 				return { title: `${n} alleen de lijst geven?`, text: `${n} kan dan de boodschappenlijst zien, aanvullen en afvinken, en verder niets wijzigen. ${n} telt niet meer mee bij het koken en eten, en een eigen AI van ${n} werkt niet meer. Je kunt dit later terugdraaien.`, label: 'Alleen lijst', danger: false, word: '' };
 			case 'leave':
 				return alone
-					? { title: 'Huishouden verlaten?', text: `Je bent het laatste lid. Als je vertrekt, wordt ${auth.household?.name} met alle gegevens verwijderd. Dit kan niet ongedaan worden gemaakt.`, label: 'Verlaten en verwijderen', danger: true, word: 'verlaat' }
-					: { title: 'Huishouden verlaten?', text: `Je kunt daarna niet meer bij ${auth.household?.name}.${isAdmin ? ' Het langst aanwezige lid wordt beheerder.' : ''} Met een nieuwe uitnodiging kun je later weer meedoen.`, label: 'Verlaten', danger: true, word: '' };
+					? { title: 'Huishouden verlaten?', text: `Je bent het laatste lid. Als je vertrekt, wordt ${auth.household?.name} met alle gegevens verwijderd. Dit kan niet ongedaan worden gemaakt.${unsentText}`, label: 'Verlaten en verwijderen', danger: true, word: 'verlaat' }
+					: { title: 'Huishouden verlaten?', text: `Je kunt daarna niet meer bij ${auth.household?.name}.${isAdmin ? ' Het langst aanwezige lid wordt beheerder.' : ''} Met een nieuwe uitnodiging kun je later weer meedoen.${unsentText}`, label: 'Verlaten', danger: true, word: '' };
 			case 'delete':
-				return { title: 'Account verwijderen?', text: `Je account en je e-mailadres worden verwijderd.${alone ? ` Omdat je het laatste lid bent, wordt ook ${auth.household?.name ?? 'je huishouden'} verwijderd.` : ''}${auth.households.length > 1 ? ' Je verdwijnt uit al je huishoudens; waar je het laatste lid was, wordt het huishouden verwijderd.' : ''} Dit kan niet ongedaan worden gemaakt.`, label: 'Account verwijderen', danger: true, word: 'verwijder' };
+				return { title: 'Account verwijderen?', text: `Je account en je e-mailadres worden verwijderd.${alone ? ` Omdat je het laatste lid bent, wordt ook ${auth.household?.name ?? 'je huishouden'} verwijderd.` : ''}${auth.households.length > 1 ? ' Je verdwijnt uit al je huishoudens; waar je het laatste lid was, wordt het huishouden verwijderd.' : ''} Dit kan niet ongedaan worden gemaakt.${unsentText}`, label: 'Account verwijderen', danger: true, word: 'verwijder' };
 			default:
 				return { title: '', text: '', label: '', danger: false, word: '' };
 		}
@@ -237,6 +243,7 @@
 		if (k === 'remove' && m) await run(async () => { const { error: e } = await supabase!.rpc('remove_member', { p_member: m.id }); if (e) throw e; await loadMembers(); await kitchen.load(true); }, `${m.name} is verwijderd.`);
 		if (k === 'admin' && m) await run(async () => { const { error: e } = await supabase!.rpc('make_admin', { p_member: m.id }); if (e) throw e; await auth.loadMembership(); await loadMembers(); }, `${m.name} is nu beheerder.`);
 		if (k === 'list' && m) await setRole(m, 'lijst');
+		if (k === 'logout') await logout();
 		if (k === 'leave') await run(async () => { const { error: e } = await supabase!.rpc('leave_household'); if (e) throw e; resetStores();
 		clearSnapshots(); await auth.loadMembership(); });
 		if (k === 'delete') {
@@ -248,6 +255,16 @@
 		}
 	}
 
+	/** Eerst nog proberen te verwerken wat er wacht; blijft er iets staan, dan vragen. */
+	async function askLogout() {
+		if (waitingCount()) {
+			busy = true;
+			await shopping.flush().catch(() => {});
+			busy = false;
+		}
+		if (waitingCount()) ask('logout');
+		else await logout();
+	}
 	async function logout() {
 		resetStores();
 		clearSnapshots();
@@ -392,7 +409,7 @@
 			<p class="sub" style="margin: 0">Ingelogd als {auth.email}</p>
 			<Devices />
 			{#if canPasskey()}<Passkeys />{/if}
-			<button class="btn" onclick={logout}>Uitloggen</button>
+			<button class="btn" onclick={askLogout} disabled={busy}>{busy ? 'Even wachten…' : 'Uitloggen'}</button>
 		{:else}
 			<p class="sub" style="margin: 0">Je bent niet ingelogd.</p>
 			<a class="btn" href={resolve('/login')}>Naar inloggen</a>

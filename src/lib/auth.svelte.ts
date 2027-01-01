@@ -179,6 +179,8 @@ export function friendlyError(e: unknown): string {
 	if (/webauthn|passkey/i.test(msg)) return 'Inloggen met vingerafdruk of gezicht lukte niet. Gebruik een code per mail.';
 	if (/rate limit|too many/i.test(msg)) return 'Even geduld: je hebt te vaak een code gevraagd. Probeer het over een minuut opnieuw.';
 	if (/only_list/.test(msg)) return 'Jij kunt hier alleen de boodschappenlijst gebruiken. Vraag de beheerder als je meer nodig hebt.';
+	if (/store_other_household/.test(msg)) return 'Deze winkel bestaat niet meer.';
+	if (/product_other_household/.test(msg)) return 'Dit product bestaat niet meer.';
 	if (/not_a_member/.test(msg)) return 'Je hoort niet (meer) bij dit huishouden. Sluit de app en open hem opnieuw.';
 	if (/fetch|network/i.test(msg)) return 'Geen verbinding. Controleer je internet en probeer het opnieuw.';
 	return msg;

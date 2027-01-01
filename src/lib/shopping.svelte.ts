@@ -1,6 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, settled } from './supabase';
-import { auth } from './auth.svelte';
+import { auth, friendlyError } from './auth.svelte';
 import type { Batch, DeliveryPlan, Price, Product, StockNow, Store } from './types';
 import { packsFor } from './offers';
 import { convert } from './substitutes';
@@ -10,6 +10,8 @@ import { addDaysISO, daysUntil, todayISO } from './format';
 import { clock } from './clock.svelte';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { allRows } from './allRows';
+import { limits, NoReach, reach } from './reach';
+import { toast } from './toast.svelte';
 import { onDeleted, without } from './live';
 import { rhythmOf, type Rhythm } from './rhythm';
 import { CHEAPEST, isActive, onlyElsewhere, type ListPlan } from './listPlan';
@@ -98,14 +100,19 @@ const writeLocal = (key: string, v: unknown) => {
 };
 
 type Bag = { product_id: string; qty: number; name: string; store_id: string | null; /** Een deel van deze eigen regel; de rest blijft op de lijst staan. */ from?: string };
-/** Iets wat op internet wacht. Het id gaat mee naar de database, zodat nog een keer versturen niets dubbel telt. */
-type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: Bag; itemId?: string; /** Eerst nog bij de regel aan te passen: winkel en product van deze keer. */ set?: Partial<ShoppingItem>; at: string };
+/** Iets wat op internet wacht. Het id gaat mee naar de database, zodat nog een keer versturen niets dubbel telt. Op telefoons kunnen er nog staan van een vorige versie: die hebben alleen id, kind, line, itemId, set en at. */
+type Pending = { id: string; kind: 'buy' | 'check' | 'uncheck'; line?: Bag; itemId?: string; /** Eerst nog bij de regel aan te passen: winkel en product van deze keer. */ set?: Partial<ShoppingItem>; at: string; /** Om hem te kunnen noemen als het niet lukt. */ name?: string; /** Houdbaarheidsdatum, gerekend vanaf de dag dat je het kocht. */ expires?: string | null; /** Bij terugzetten: wanneer het was afgevinkt. */ seen?: string | null; /** Al eens verstuurd: misschien heeft de database hem al. */ tried?: boolean; /** Waarom het nooit gaat lukken, in gewone taal. Blijft staan tot je zelf kiest wat ermee moet. */ error?: string };
 
 class Shopping {
 	loaded = $state(false);
 	error = $state('');
 	items = $state<ShoppingItem[]>([]);
+	/** Wat nog niet verwerkt is, ook wat nooit gaat lukken (failed). */
 	pending = $state<Pending[]>([]);
+	/** Wacht op bereik. */
+	waiting = $derived(this.pending.filter((p) => !p.error));
+	/** Kon niet verwerkt worden, en opnieuw proberen helpt niet vanzelf. */
+	failed = $derived(this.pending.filter((p) => p.error).map((p) => ({ id: p.id, error: p.error!, name: p.name ?? p.line?.name ?? this.items.find((x) => x.id === p.itemId)?.name ?? 'Een boodschap' })));
 	trips = $state<Trip[]>([]);
 	online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
 	/** Zelf toegevoegde en gekochte boodschappen van het afgelopen halfjaar, om vaste boodschappen te herkennen. */
@@ -139,7 +146,7 @@ class Shopping {
 		if (!force && this.household === hh && this.loaded) return;
 		this.household = hh;
 		this.error = '';
-		this.pending = this.readPending();
+		this.pending = this.readPending(hh);
 		this.snoozed = readLocal(`pansist-overslaan-${hh}`, {});
 		this.hiddenUntil = readLocal(`pansist-afgevinkt-${hh}`, '');
 		this.loadHistory(hh);
@@ -160,6 +167,7 @@ class Shopping {
 		}
 		this.items = data.map((x) => ({ ...x, qty: x.qty === null ? null : Number(x.qty) }));
 		this.loaded = true;
+		this.settle();
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
 		this.flush();
@@ -184,6 +192,7 @@ class Shopping {
 				else {
 					const row = { ...(ev.new as ShoppingItem), qty: (ev.new as ShoppingItem).qty === null ? null : Number((ev.new as ShoppingItem).qty) };
 					this.items = this.items.some((x) => x.id === row.id) ? this.items.map((x) => (x.id === row.id ? row : x)) : [...this.items, row];
+					this.settle();
 				}
 			})
 			.on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_trips', filter: `household_id=eq.${hh}` }, (ev) => {
@@ -209,6 +218,8 @@ class Shopping {
 		this.items = [];
 		this.trips = [];
 		this.history = [];
+		this.pending = [];
+		this.sending = [];
 	}
 
 	// ---------- de lijst berekenen ----------
@@ -321,7 +332,16 @@ class Shopping {
 		const pendingBuys = new Map<string, number>();
 		for (const p of this.pending) if (p.kind === 'buy' && p.line) pendingBuys.set(p.line.product_id, (pendingBuys.get(p.line.product_id) ?? 0) + p.line.qty);
 		const pendingChecks = new Set(this.pending.filter((p) => p.kind === 'check').map((p) => p.itemId));
-		const openManual = this.items.filter((i) => !i.checked_at && !i.ordered_at && !pendingChecks.has(i.id));
+		// Is er al een deel van een eigen regel gekocht, dan staat alleen de rest er nog.
+		const part = (i: ShoppingItem) => this.pending.reduce((s, p) => s + (p.line?.from === i.id ? p.line.qty : 0), 0);
+		const openManual = this.items
+			.filter((i) => !i.checked_at && !i.ordered_at && !pendingChecks.has(i.id))
+			.flatMap((i) => {
+				const got = part(i);
+				if (!got) return [i];
+				const qty = (i.qty ?? pantry.product(i.product_id ?? '')?.pack ?? 0) - got;
+				return qty > 1e-9 ? [{ ...i, qty }] : [];
+			});
 		// Besteld bij een bezorgwinkel maar nog niet bezorgd: telt mee vanaf de bezorgdag
 		const incoming = this.items.filter((i) => i.ordered_at && !i.checked_at && i.product_id);
 
@@ -686,7 +706,7 @@ class Shopping {
 	/** Bezorgd: alles van deze bestelling gaat in één keer in de voorraad. */
 	async delivered(items: ShoppingItem[]) {
 		this.hh();
-		if (items.length) await this.checkItems(items.map((i) => ({ id: i.id })));
+		if (items.length) await this.checkItems(items.map((i) => ({ id: i.id, expires_on: this.expiryOf(i.id) })), limits.queue);
 	}
 
 	/** Afgevinkt in de afgelopen uren, met de mogelijkheid om terug te zetten. */
@@ -695,7 +715,7 @@ class Shopping {
 		// Na het afronden van een ronde hoeft het afgevinkte van die winkel niet meer in beeld.
 		const closed = (i: ShoppingItem) => this.trips.some((t) => t.finished_at && t.store_id === i.store_id && i.checked_at! >= t.started_at && i.checked_at! <= t.finished_at);
 		const list = this.items.filter((i) => i.checked_at && Date.parse(i.checked_at) > (Date.parse(this.hiddenUntil) || 0) && !unchecks.has(i.id) && !closed(i)).map((item) => ({ item, pending: false }));
-		for (const p of this.pending) {
+		for (const p of this.waiting) {
 			if (p.kind === 'buy' && p.line) list.push({ item: { id: p.id, household_id: '', product_id: p.line.product_id, name: p.line.name, qty: p.line.qty, unit: null, store_id: p.line.store_id, source: 'auto', checked_at: p.at, checked_by: null, created_at: p.at }, pending: true });
 			if (p.kind === 'check') {
 				const it = this.items.find((x) => x.id === p.itemId);
@@ -742,21 +762,21 @@ class Shopping {
 
 	/** Afvinken: het gekochte gaat meteen in de voorraad. Zonder internet wordt het bewaard en later verwerkt. */
 	async check(line: Line, amount?: number) {
-		const set = this.movedFields(line);
 		if (amount && line.product_id && amount !== line.qty) return this.checkPart(line, amount);
-		const at = new Date().toISOString();
-		if (line.manual && !line.product_id) {
-			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, set, at });
-			return this.doCheck(line.manual.id, set);
-		}
-		const qty = line.qty ?? pantry.product(line.product_id!)?.pack ?? 1;
-		if (line.manual) {
-			if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'check', itemId: line.manual.id, set, at });
-			return this.doCheck(line.manual.id, set);
-		}
-		const l = { product_id: line.product_id!, qty, name: line.name, store_id: line.store_id };
-		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at });
-		return this.doBuy(crypto.randomUUID(), l);
+		if (line.manual) return this.checkOwn(line.manual.id, line.name, this.movedFields(line));
+		return this.buy({ product_id: line.product_id!, qty: line.qty ?? pantry.product(line.product_id!)?.pack ?? 1, name: line.name, store_id: line.store_id });
+	}
+	private buy(line: Bag) {
+		const p = pantry.product(line.product_id);
+		return this.act({ id: crypto.randomUUID(), kind: 'buy', line, name: line.name, ...(p ? { expires: pantry.defaultExpiry(p) } : {}), at: new Date().toISOString() });
+	}
+	/** set = wat er deze keer anders was, zoals de winkel of het product. */
+	private checkOwn(itemId: string, name: string, set?: Partial<ShoppingItem>) {
+		return this.act({ id: crypto.randomUUID(), kind: 'check', itemId, name, set, expires: this.expiryOf(itemId, set), at: new Date().toISOString() });
+	}
+	private expiryOf(itemId: string, set?: Partial<ShoppingItem>) {
+		const p = pantry.product(set?.product_id ?? this.items.find((x) => x.id === itemId)?.product_id ?? '');
+		return p ? pantry.defaultExpiry(p) : null;
 	}
 
 	/** Een eigen item dat deze keer ergens anders gehaald wordt: bij het afvinken klopt de winkel, en het product als dat een ander is. */
@@ -768,13 +788,13 @@ class Shopping {
 	/** Een ander aantal gekocht dan er op de lijst staat. Is het minder, dan blijft de rest staan. */
 	private async checkPart(line: Line, amount: number) {
 		const l = { product_id: line.product_id!, qty: amount, name: line.name, store_id: line.store_id };
-		if (!line.manual) return this.online ? this.doBuy(crypto.randomUUID(), l) : this.queue({ id: crypto.randomUUID(), kind: 'buy', line: l, at: new Date().toISOString() });
-		if (!this.online) throw new Error('Een deel afvinken kan pas als je weer internet hebt.');
+		if (!line.manual) return this.buy(l);
 		const need = line.qty ?? amount;
 		const set = this.movedFields(line);
-		if (amount >= need) return this.doCheck(line.manual.id, { ...set, qty: amount });
+		if (amount >= need) return this.checkOwn(line.manual.id, line.name, { ...set, qty: amount });
+		if (set && !this.online) throw new Error('Een deel afvinken bij een andere winkel kan pas als je weer internet hebt.');
 		if (set) await this.setItem(line.manual.id, set);
-		await this.doBuy(crypto.randomUUID(), { ...l, from: line.manual.id });
+		await this.buy({ ...l, from: line.manual.id });
 	}
 	/** Ander aantal op de lijst. Een berekende regel wordt dan een vaste regel. */
 	async setQty(line: Line, qty: number) {
@@ -831,7 +851,7 @@ class Shopping {
 	}
 	/** Toch gevonden in de oorspronkelijke winkel: daar afvinken. */
 	async foundAnyway(i: ShoppingItem) {
-		await this.doCheck(i.id, { store_id: i.alt_for_store ?? null, alt_for_store: null });
+		await this.checkOwn(i.id, i.name, { store_id: i.alt_for_store ?? null, alt_for_store: null });
 	}
 	/** Wat bij deze winkel op was en nu ergens anders op de lijst staat. */
 	outAt(storeId: string) {
@@ -926,9 +946,9 @@ class Shopping {
 		const want = line.product_id ? pantry.product(line.product_id) : undefined;
 		if (want && want.id !== bought.id) await pantry.linkSubs(want.id, bought.id, bio);
 		if (line.manual) {
-			await this.doCheck(line.manual.id, { product_id: bought.id, name: bought.name, qty, unit: bought.unit });
+			await this.checkOwn(line.manual.id, bought.name, { product_id: bought.id, name: bought.name, qty, unit: bought.unit });
 		} else {
-			await this.doBuy(crypto.randomUUID(), { product_id: bought.id, qty, name: bought.name, store_id: line.store_id });
+			await this.buy({ product_id: bought.id, qty, name: bought.name, store_id: line.store_id });
 		}
 		const w = want && pantry.product(want.id);
 		const b = pantry.product(bought.id);
@@ -938,45 +958,42 @@ class Shopping {
 	}
 
 	async uncheck(item: ShoppingItem, isPending: boolean) {
-		if (isPending) {
-			this.pending = this.pending.filter((p) => p.id !== item.id && p.itemId !== item.id);
-			return this.savePending();
+		const back = (itemId: string, seen: string | null) => this.act({ id: crypto.randomUUID(), kind: 'uncheck', itemId, seen, name: item.name, at: new Date().toISOString() });
+		if (!isPending) return back(item.id, item.checked_at);
+		const p = this.pending.find((x) => x.id === item.id || (x.kind === 'check' && x.itemId === item.id));
+		if (!p) return;
+		this.forget(p.id);
+		// Misschien kwam hij toch aan en raakte alleen het antwoord kwijt. Dan moet het ook daar terug.
+		if (p.tried) await back(p.kind === 'buy' ? p.id : p.itemId!, null);
+	}
+
+	/**
+	 * Verstuurt één actie. Elk soort is één transactie in de database en mag zo vaak herhaald worden als nodig:
+	 * een aankoop met een bekend id, of een regel die al is afgevinkt, verandert niets meer.
+	 */
+	private async send(p: Pending, ms: number) {
+		// Uit een oudere wachtrij: dan staat de houdbaarheidsdatum er nog niet bij, en die hangt van het product af.
+		if (p.expires === undefined && p.kind !== 'uncheck' && !pantry.loaded) await pantry.load();
+		if (p.kind === 'buy' && p.line) {
+			const l = p.line;
+			const prod = pantry.product(l.product_id);
+			const args = { p_id: p.id, p_product: l.product_id, p_qty: l.qty, p_store: l.store_id, p_expires: p.expires !== undefined ? p.expires : prod ? pantry.defaultExpiry(prod) : null, p_source: l.from ? 'handmatig' : 'auto', p_from: l.from ?? null, p_at: new Date().toISOString() };
+			this.take(await reach((signal) => supabase!.rpc('buy_item', args).abortSignal(signal), ms));
+		} else if (p.kind === 'check' && p.itemId) {
+			const got = await this.checkItems([{ id: p.itemId, set: p.set, expires_on: p.expires !== undefined ? p.expires : this.expiryOf(p.itemId, p.set) }], ms);
+			if (got.length) return;
+			this.items = this.items.filter((x) => x.id !== p.itemId);
+			throw new Error('Deze regel staat niet meer op de lijst. Misschien heeft een huisgenoot hem weggehaald.');
+		} else if (p.kind === 'uncheck' && p.itemId) {
+			this.take(await reach((signal) => supabase!.rpc('uncheck_item', { p_id: p.itemId, p_checked_at: p.seen ?? null }).abortSignal(signal), ms));
 		}
-		if (!this.online) return this.queue({ id: crypto.randomUUID(), kind: 'uncheck', itemId: item.id, at: new Date().toISOString() });
-		return this.doUncheck(item.id, item.checked_at);
 	}
-
-	// Elk van deze drie is één transactie in de database, en mag zo vaak herhaald worden als nodig.
-
-	/** Gekocht: in de voorraad en bij het afgevinkte. id = het id van de aankoop; kent de database dat al, dan verandert er niets. */
-	private async doBuy(id: string, l: Bag) {
-		const p = pantry.product(l.product_id);
-		this.take(await supabase!.rpc('buy_item', { p_id: id, p_product: l.product_id, p_qty: l.qty, p_store: l.store_id, p_expires: p ? pantry.defaultExpiry(p) : null, p_source: l.from ? 'handmatig' : 'auto', p_from: l.from ?? null, p_at: new Date().toISOString() }));
-	}
-	/** Een eigen regel afvinken; set = wat er deze keer anders was, zoals de winkel of het product. */
-	private async doCheck(id: string, set?: Partial<ShoppingItem>) {
-		const got = await this.checkItems([{ id, set }]);
-		if (got.length) return;
-		this.items = this.items.filter((x) => x.id !== id);
-		throw new Error('Deze regel staat niet meer op de lijst. Misschien heeft een huisgenoot hem weggehaald.');
-	}
-	private async checkItems(items: { id: string; set?: Partial<ShoppingItem> }[]): Promise<ShoppingItem[]> {
+	private async checkItems(p_items: { id: string; set?: Partial<ShoppingItem>; expires_on: string | null }[], ms: number): Promise<ShoppingItem[]> {
 		this.hh();
-		const p_items = items.map(({ id, set }) => {
-			const pid = set?.product_id ?? this.items.find((x) => x.id === id)?.product_id;
-			const p = pid ? pantry.product(pid) : undefined;
-			return { id, set, expires_on: p ? pantry.defaultExpiry(p) : null };
-		});
-		return this.take(await supabase!.rpc('check_items', { p_items, p_at: new Date().toISOString() }));
-	}
-	/** Toch niet gekocht. at = het afvinken dat je terugdraait; vinkte een huisgenoot hem daarna opnieuw af, dan blijft dat staan. */
-	private async doUncheck(id: string, at: string | null) {
-		this.hh();
-		this.take(await supabase!.rpc('uncheck_item', { p_id: id, p_checked_at: at }));
+		return this.take(await reach((signal) => supabase!.rpc('check_items', { p_items, p_at: new Date().toISOString() }).abortSignal(signal), ms));
 	}
 	/** Neemt over wat de database van de lijst en de voorraad heeft gemaakt. */
-	private take({ data, error }: { data: unknown; error: unknown }): ShoppingItem[] {
-		if (error) throw error;
+	private take(data: unknown): ShoppingItem[] {
 		const now = data as StockNow & { items: ShoppingItem[]; removed: string[] };
 		const rows = new Map(now.items.map((x) => [x.id, { ...x, qty: x.qty === null ? null : Number(x.qty) }]));
 		const known = this.items.filter((x) => !now.removed.includes(x.id)).map((x) => rows.get(x.id) ?? x);
@@ -1040,50 +1057,113 @@ class Shopping {
 
 	// ---------- zonder internet ----------
 
-	private queue(p: Pending) {
-		this.pending = [...this.pending, p];
-		this.savePending();
-	}
-	private pendingKey() {
-		return `pansist:pending:${auth.member?.household_id ?? ''}`;
-	}
-	private readPending(): Pending[] {
+	/** Nu onderweg na een tik. Staat al wel in de opslag: sluit je de app terwijl er nog geen antwoord is, dan is het niet weg. */
+	private sending: Pending[] = [];
+
+	/** Voert een actie meteen uit. Is er geen bereik, dan gaat hij met hetzelfde id in de wachtrij. */
+	private async act(p: Pending) {
+		const hh = this.hh();
+		// Wacht er al iets, dan hoort dit daarachter: zo blijft de volgorde kloppen.
+		if (!this.online || this.waiting.length) {
+			this.pending = [...this.pending, p];
+			this.savePending(hh);
+			void this.flush();
+			return;
+		}
+		this.sending = [...this.sending, { ...p, tried: true }];
+		this.savePending(hh);
+		let late = false;
 		try {
-			return JSON.parse(localStorage.getItem(this.pendingKey()) ?? '[]');
+			await this.send(p, limits.direct);
+		} catch (e) {
+			if (!(e instanceof NoReach)) throw e;
+			late = true;
+		} finally {
+			this.sending = this.sending.filter((x) => x.id !== p.id);
+			if (auth.member?.household_id === hh) {
+				if (late) this.pending = [...this.pending, { ...p, tried: true }];
+				this.savePending(hh);
+			}
+		}
+	}
+	/** Staat een aankoop al bij de regels uit de database, dan raakte alleen het antwoord kwijt en hoeft hij niet meer te wachten. */
+	private settle() {
+		const rest = this.pending.filter((p) => !(p.kind === 'buy' && this.items.some((i) => i.id === p.id)));
+		if (rest.length === this.pending.length) return;
+		this.pending = rest;
+		this.savePending(this.hh());
+	}
+	/** Uit de wachtrij halen. */
+	private forget(id: string) {
+		this.pending = this.pending.filter((p) => p.id !== id);
+		this.savePending(this.hh());
+	}
+	/** Iets wat niet verwerkt kon worden nog eens proberen. Bestaat de winkel niet meer, dan zonder winkel. */
+	async retry(id: string) {
+		const store = (s: string | null | undefined) => (s && pantry.store(s) ? s : null);
+		this.pending = this.pending.map((p) => {
+			if (p.id !== id) return p;
+			const { error: _, ...rest } = p;
+			return { ...rest, ...(p.line ? { line: { ...p.line, store_id: store(p.line.store_id) } } : {}), ...(p.set && 'store_id' in p.set ? { set: { ...p.set, store_id: store(p.set.store_id) } } : {}) };
+		});
+		this.savePending(this.hh());
+		await this.flush();
+	}
+	/** Bewust weghalen wat niet verwerkt kon worden. */
+	drop(id: string) {
+		this.forget(id);
+	}
+	private readPending(hh: string): Pending[] {
+		try {
+			const list: Pending[] = JSON.parse(localStorage.getItem(`pansist:pending:${hh}`) ?? '[]');
+			return list.filter((p) => !this.sending.some((x) => x.id === p.id));
 		} catch {
 			return [];
 		}
 	}
-	private savePending() {
+	private savePending(hh: string) {
 		try {
-			localStorage.setItem(this.pendingKey(), JSON.stringify(this.pending));
+			localStorage.setItem(`pansist:pending:${hh}`, JSON.stringify([...this.pending, ...this.sending]));
 		} catch {
 			/* niets */
 		}
 	}
-	private flushing = false;
-	async flush() {
-		if (this.flushing || !this.online || !this.pending.length || !auth.member) return;
+	/** Bezig met versturen. */
+	flushing = $state(false);
+	/** Verstuurt wat er wacht, op volgorde. Bij geen bereik stoppen we tot de volgende keer; wat nooit gaat lukken, houdt de rest niet op. */
+	flush(): Promise<void> {
+		// Loopt er al een, dan wachten we op die.
+		return (this.run ??= this.work().finally(() => (this.run = null)));
+	}
+	private run: Promise<void> | null = null;
+	private async work() {
+		const hh = auth.member?.household_id;
+		if (!this.online || !supabase || !hh) return;
+		// Nog niet op de lijst geweest sinds de app openging: dan staat de wachtrij alleen nog in de opslag.
+		if (!this.pending.length) this.pending = this.readPending(hh);
+		if (!this.waiting.length) return;
 		this.flushing = true;
+		let failed = 0;
 		try {
-			while (this.pending.length) {
-				const p = this.pending[0];
-				if (p.kind === 'buy' && p.line) await this.doBuy(p.id, p.line);
-				if (p.kind === 'check' && p.itemId) {
-					const it = this.items.find((x) => x.id === p.itemId);
-					if (it && !it.checked_at) await this.doCheck(it.id, p.set);
+			for (let p = this.waiting[0]; p; p = this.waiting[0]) {
+				const { id } = p;
+				this.pending = this.pending.map((x) => (x.id === id ? { ...x, tried: true } : x));
+				this.savePending(hh);
+				let error: string | undefined;
+				try {
+					await this.send(p, limits.queue);
+				} catch (e) {
+					if (e instanceof NoReach) return;
+					error = friendlyError(e);
+					failed++;
 				}
-				if (p.kind === 'uncheck' && p.itemId) {
-					const it = this.items.find((x) => x.id === p.itemId);
-					if (it?.checked_at) await this.doUncheck(it.id, it.checked_at);
-				}
-				this.pending = this.pending.slice(1);
-				this.savePending();
+				if (auth.member?.household_id !== hh) return; // intussen gewisseld of uitgelogd
+				this.pending = error ? this.pending.map((x) => (x.id === id ? { ...x, error } : x)) : this.pending.filter((x) => x.id !== id);
+				this.savePending(hh);
 			}
-		} catch {
-			/* volgende keer opnieuw */
 		} finally {
 			this.flushing = false;
+			if (failed) toast.show(failed === 1 ? 'Eén boodschap kon niet verwerkt worden. Kijk bij Boodschappen.' : `${failed} boodschappen konden niet verwerkt worden. Kijk bij Boodschappen.`, 'warn', 8000);
 		}
 	}
 }

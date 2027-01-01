@@ -88,8 +88,10 @@
 				if (away && (ai.asked || Date.now() - away > 30_000) && navigator.onLine) {
 					if (pantry.loaded) pantry.load(true);
 					if (kitchen.loaded) kitchen.load(true);
-					if (shopping.loaded && !shopping.pending.length) shopping.load(true);
+					if (shopping.loaded) shopping.load(true);
 				}
+				// Ook als de telefoon de hele tijd dacht dat er internet was.
+				shopping.flush();
 				ai.asked = false;
 				away = 0;
 			} else {
@@ -100,6 +102,8 @@
 			}
 		};
 		document.addEventListener('visibilitychange', save);
+		// Kwam er net te weinig door, dan zo nu en dan opnieuw: de telefoon meldt niet dat het bereik weer goed is.
+		const again = setInterval(() => { if (document.visibilityState === 'visible') shopping.flush(); }, 30_000);
 		const stop = watchKeyboard();
 		const stopClock = clock.start();
 		const stopVersion = watchVersion(version, resolve('/'));
@@ -126,6 +130,7 @@
 		document.addEventListener('gesturestart', noZoom);
 		return () => {
 			document.removeEventListener('visibilitychange', save);
+			clearInterval(again);
 			stop();
 			stopClock();
 			stopVersion();

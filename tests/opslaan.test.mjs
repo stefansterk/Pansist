@@ -77,9 +77,13 @@ test('eigen regel afvinken, drie keer geen antwoord: één keer in de voorraad',
 	await t.shopping.addManual('', p, 500, w.winkel);
 	const l = t.shopping.lines.find((x) => x.manual);
 	t.storingEven(3, 'kwijt', schrijft);
+	// Drie keer op dezelfde regel getikt, met een wachtrij die het intussen ook probeert.
 	for (let n = 0; n < 3; n++) await t.shopping.check(l).catch(() => {});
-	await t.shopping.check(l);
 	await t.shopping.flush();
+	t.storing();
+	await t.shopping.flush();
+	await t.shopping.flush();
+	assert.equal(t.shopping.pending.length, 0);
 	assert.equal(await w.totaal(p), 500);
 	assert.equal(t.pantry.stockOf(p), 500);
 });

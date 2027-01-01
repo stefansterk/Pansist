@@ -33,6 +33,8 @@ export const household = {
 };
 // Gaat omhoog als een wijziging vertrekt én als hij klaar is.
 let writes = 0;
+/** Deze functies werken alleen ingelogd. */
+const NEED_LOGIN = /\/rpc\/(my_households|save_recipe|buy_item|check_items|uncheck_item|cook_meals|uncook_meals|add_stock|use_stock|change_batch|count_stock)/;
 const READS = /\/rpc\/(my_households|shared_prices|open_invites|my_sessions|catalog_lookup)/;
 /** Ophalen wat er nu staat. Is er onderweg iets gewijzigd, dan is het antwoord misschien al oud: dan nog een keer. */
 export async function settled<T>(ask: () => Promise<T>): Promise<T> {
@@ -47,7 +49,7 @@ const withHousehold: typeof fetch = (input, init) => {
 	if (!chosen || !to.includes('/rest/v1/')) return fetch(input, init);
 	const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
 	// Lukt het vernieuwen van de inlog niet (geen bereik), dan gaat het verzoek zonder inlog weg en lijkt alles leeg. Dat telt als geen verbinding.
-	if (headers.get('authorization') === `Bearer ${key}` && (!to.includes('/rpc/') || to.includes('/rpc/my_households'))) return Promise.reject(new TypeError('Failed to fetch'));
+	if (headers.get('authorization') === `Bearer ${key}` && (!to.includes('/rpc/') || NEED_LOGIN.test(to))) return Promise.reject(new TypeError('Failed to fetch'));
 	headers.set('x-household', chosen);
 	const write = (init?.method ?? 'GET') !== 'GET' && !READS.test(to);
 	if (!write) return fetch(input, { ...init, headers });

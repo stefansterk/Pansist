@@ -532,9 +532,24 @@
 	</div>
 
 	{#if !shopping.online}
-		<div class="offline" role="status">Geen internet. Je kunt gewoon afvinken; het wordt verwerkt zodra je weer online bent{shopping.pending.length ? ` (${shopping.pending.length} wachtend)` : ''}.</div>
-	{:else if shopping.pending.length}
-		<div class="note" role="status">Bezig met verwerken van {shopping.pending.length} afgevinkte items…</div>
+		<div class="offline" role="status">Geen internet. Je kunt gewoon afvinken; het wordt verwerkt zodra je weer online bent{shopping.waiting.length ? ` (${shopping.waiting.length} wachtend)` : ''}.</div>
+	{:else if shopping.waiting.length}
+		<div class="note waits" role="status">
+			{#if shopping.flushing}Bezig met verwerken van {shopping.waiting.length} {shopping.waiting.length === 1 ? 'boodschap' : 'boodschappen'}…
+			{:else}<span>Slecht bereik: {shopping.waiting.length} {shopping.waiting.length === 1 ? 'boodschap wacht' : 'boodschappen wachten'} nog. Je kunt gewoon verder afvinken.</span><button class="btn link" onclick={() => shopping.flush()}>Nu proberen</button>{/if}
+		</div>
+	{/if}
+	{#if shopping.failed.length}
+		<section class="error stack" role="alert">
+			<strong>Niet verwerkt</strong>
+			{#each shopping.failed as f (f.id)}
+				<div class="failed">
+					<span><strong>{f.name}</strong>: {f.error}</span>
+					<button class="btn link" onclick={() => run(f.id, () => shopping.retry(f.id))} disabled={busy === f.id}>Opnieuw</button>
+					<button class="btn link" onclick={() => shopping.drop(f.id)}>Weghalen</button>
+				</div>
+			{/each}
+		</section>
 	{/if}
 
 	{#if !isConfigured || !auth.member}
@@ -972,6 +987,9 @@
 	.whoget button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
 	.whoget button.on { background: var(--green-soft); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 	.whoget .fair { padding: 0 13px; border-style: dashed; }
+	.waits { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+	.failed { display: flex; align-items: center; gap: 10px; }
+	.failed > span { flex: 1; min-width: 0; }
 	.offline { background: var(--yellow); color: #13251d; border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; }
 	.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 	.chips button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }

@@ -333,7 +333,7 @@
 			{#if !allUnits}<button type="button" class="moreu" onclick={() => (allUnits = true)} aria-label="Andere eenheden">Meer</button>{/if}
 		</div>
 		{#if p.key !== null || !p.product_id}
-			<div class="from"><span>{kitchen.stockOn ? 'Uit voorraad' : 'Product'}</span><Choice small label="Product koppelen" bind:value={p.product_id} options={productOptions} /></div>
+			<div class="from"><span>{kitchen.stockOn ? 'Uit voorraad' : 'Product'}</span><Choice small label={kitchen.stockOn ? 'Product uit je voorraad' : 'Product koppelen'} bind:value={p.product_id} options={productOptions} /></div>
 			{#if !p.product_id}<button type="button" class="link look" onclick={() => lookUp(p.name)}>Zoek in Open Food Facts</button>{/if}
 		{/if}
 		{#if !p.qty.trim() && kitchen.stockOn}<p class="hint">Zonder hoeveelheid telt het niet mee voor je boodschappen.</p>{:else if badQty}<p class="hint warn">Dit getal herken ik niet. Typ bijvoorbeeld 1,5 of 1/2.</p>{/if}

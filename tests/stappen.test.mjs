@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plainStep, readMark, writeMark, stepLines } from '../src/lib/stepMarks.ts';
+import { plainStep, readMark, shortStep, writeMark, stepLines } from '../src/lib/stepMarks.ts';
 import { stepNeeds, waitsFor } from '../src/lib/stepOrder.ts';
-import { StepEdit, keepCaret } from '../src/lib/stepEdit.ts';
+import { StepEdit } from '../src/lib/stepEdit.ts';
 import { cookTimes } from '../src/lib/cookTimes.ts';
 
 const needs = (steps, ing = []) => stepNeeds(steps, ing).map((x) => x.needs.map((n) => n + 1));
@@ -66,74 +66,97 @@ test('rusten volgt op de stap die erbij staat', () => {
 	assert.equal(cookTimes(['Bak de kip. ⏱ 30 min', 'Laat rusten. ⏱ 5 min ↳ meteen'], ['Kip'])[1].after, null);
 });
 
+test('een stap in een paar woorden', () => {
+	assert.equal(shortStep('Intussen: kook de eieren. ⏱ 8 min ↳ na 1'), 'Kook de eieren');
+	assert.equal(shortStep('Breng de rijst met 300 ml water aan de kook. Zet het vuur laag.'), 'Breng de rijst met 300 ml water');
+	assert.equal(shortStep('Breng de rijst met 300 ml water aan de kook.', 30), 'Breng de rijst');
+	assert.equal(shortStep('Kook de sperziebonen in het ruime water. ⏱ 4 min'), 'Kook de sperziebonen in het ruime');
+	assert.equal(shortStep('Kook de sperziebonen in het ruime water. ⏱ 4 min', 28), 'Kook de sperziebonen');
+	assert.equal(shortStep('Kook 1,5 uur'), 'Kook 1,5 uur');
+	assert.equal(shortStep('Snijd de ui, de prei en de wortel'), 'Snijd de ui');
+	assert.equal(shortStep('Intussen'), '');
+});
+
 const START = 'Kook de eieren.\nKook de rijst.\nPel de eieren. ↳ na 1\nDien op. ↳ na 2 en 3';
-test('nummers schuiven mee bij typen', () => {
+const VIEW = 'Kook de eieren.\nKook de rijst.\nPel de eieren.\nDien op.';
+test('in het tekstvak staat geen teken, bij het opslaan wel', () => {
 	const e = new StepEdit(START);
-	// Een regel ertussen: pas als er iets staat, telt hij mee.
-	assert.equal(e.type(`\n${START}`), `\n${START}`);
-	assert.equal(e.type(`D\n${START}`), 'D\nKook de eieren.\nKook de rijst.\nPel de eieren. ↳ na 2\nDien op. ↳ na 3 en 4');
-	assert.equal(e.type(e.text.replace('D\n', 'Dek de tafel.\n')), e.text);
-	// En weer weg.
-	assert.equal(e.type(e.text.replace('Dek de tafel.\n', '')), START);
+	assert.equal(e.view, VIEW);
+	assert.equal(e.full(), START);
+	const odd = new StepEdit('A\n\n  B ↳ na 99\n');
+	assert.equal(odd.view, 'A\n\n  B ↳ na 99\n', 'een nummer dat niet bestaat blijft gewoon staan');
+	assert.equal(odd.full(), odd.view);
+	assert.equal(new StepEdit('').full(), '');
+});
+
+test('waar een stap op wacht blijft kloppen bij typen', () => {
+	const e = new StepEdit(START);
+	e.type(`\n${VIEW}`);
+	assert.equal(e.full(), `\n${START}`, 'een lege regel telt niet mee');
+	for (let i = 1; i <= 13; i++) e.type(`${'Dek de tafel.'.slice(0, i)}\n${VIEW}`);
+	assert.equal(e.full(), 'Dek de tafel.\nKook de eieren.\nKook de rijst.\nPel de eieren. ↳ na 2\nDien op. ↳ na 3 en 4');
+	e.type(VIEW);
+	e.type(VIEW.replace('Pel de eieren.', 'Pel alle eieren heel voorzichtig.'));
+	assert.equal(e.full(), 'Kook de eieren.\nKook de rijst.\nPel alle eieren heel voorzichtig. ↳ na 1\nDien op. ↳ na 2 en 3');
 });
 
 test('een stap weghalen, en elders terugplakken', () => {
 	const e = new StepEdit(START);
-	assert.equal(e.type('Kook de rijst.\nPel de eieren. ↳ na 1\nDien op. ↳ na 2 en 3'), 'Kook de rijst.\nPel de eieren.\nDien op. ↳ na 1 en 2');
-	assert.equal(e.type('Kook de rijst.\nKook de eieren.\nPel de eieren.\nDien op. ↳ na 1 en 2'), 'Kook de rijst.\nKook de eieren.\nPel de eieren. ↳ na 2\nDien op. ↳ na 1 en 3');
+	e.type('Kook de rijst.\nPel de eieren.\nDien op.');
+	assert.equal(e.full(), 'Kook de rijst.\nPel de eieren.\nDien op. ↳ na 1 en 2');
+	e.type('Kook de rijst.\nKook de eieren.\nPel de eieren.\nDien op.');
+	assert.equal(e.full(), 'Kook de rijst.\nKook de eieren.\nPel de eieren. ↳ na 2\nDien op. ↳ na 1 en 3');
 });
 
 test('een stap in tweeën en weer aan elkaar', () => {
 	const e = new StepEdit('Kook de rijst. Giet af.\nRoer om. ↳ na 1');
-	assert.equal(e.type('Kook de rijst.\n Giet af.\nRoer om. ↳ na 1'), 'Kook de rijst.\n Giet af.\nRoer om. ↳ na 2');
-	assert.equal(e.type('Kook de rijst. Giet af.\nRoer om. ↳ na 2'), 'Kook de rijst. Giet af.\nRoer om. ↳ na 1');
+	e.type('Kook de rijst.\n Giet af.\nRoer om.');
+	assert.equal(e.full(), 'Kook de rijst.\n Giet af.\nRoer om. ↳ na 2');
+	e.type('Kook de rijst. Giet af.\nRoer om.');
+	assert.equal(e.full(), 'Kook de rijst. Giet af.\nRoer om. ↳ na 1');
 });
 
-test('zelf een verwijzing typen of een heel recept plakken', () => {
-	const e = new StepEdit('A\nB\nC');
-	e.type('A\nB\nC ↳ na 1');
-	assert.equal(e.type('X\nA\nB\nC ↳ na 1'), 'X\nA\nB\nC ↳ na 2');
-	e.type('X\nA\nB\nC ↳ na 3');
-	assert.equal(e.type('A\nB\nC ↳ na 3'), 'A\nB\nC ↳ na 2');
-	assert.equal(e.type(START), START);
-	assert.equal(e.type('A ↳ na 12\nB'), 'A ↳ na 12\nB', 'een nummer dat niet bestaat blijft staan zoals je het typt');
+test('een recept met tekens plakken', () => {
+	const e = new StepEdit('Iets anders.');
+	e.type(START);
+	assert.equal(e.absorb(), VIEW);
+	assert.equal(e.full(), START);
 });
 
 test('kiezen en verplaatsen', () => {
 	const e = new StepEdit(START);
-	assert.equal(e.wait(1, [0]), 'Kook de eieren.\nKook de rijst. ↳ na 1\nPel de eieren. ↳ na 1\nDien op. ↳ na 2 en 3');
-	assert.equal(e.wait(1, []), START.replace('rijst.', 'rijst. ↳ meteen'));
-	assert.equal(e.wait(1, null), START);
-	assert.equal(e.move(0, 1), 'Kook de rijst.\nKook de eieren.\nPel de eieren. ↳ na 2\nDien op. ↳ na 1 en 3');
-	assert.equal(e.move(0, -1), e.text);
-	assert.equal(e.move(3, 1), e.text);
+	e.wait(1, [0]);
+	assert.equal(e.full(), 'Kook de eieren.\nKook de rijst. ↳ na 1\nPel de eieren. ↳ na 1\nDien op. ↳ na 2 en 3');
+	e.wait(1, []);
+	assert.equal(e.full(), START.replace('rijst.', 'rijst. ↳ meteen'));
+	e.wait(1, null);
+	assert.equal(e.full(), START);
+	e.move(0, 1);
+	assert.equal(e.full(), 'Kook de rijst.\nKook de eieren.\nPel de eieren. ↳ na 2\nDien op. ↳ na 1 en 3');
+	e.move(0, -1);
+	e.move(3, 1);
+	assert.equal(e.view, 'Kook de rijst.\nKook de eieren.\nPel de eieren.\nDien op.');
 });
 
-test('hernummeren: willekeurig schuiven verandert nooit wie op wie wacht', () => {
+test('willekeurig schuiven, knippen en plakken verandert nooit wie op wie wacht', () => {
 	let seed = 7;
 	const rnd = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
 	for (let k = 0; k < 300; k++) {
 		const n = 3 + rnd(9);
 		const name = (i) => `Stap ${'abcdefghijkl'[i]}`;
 		const e = new StepEdit(Array.from({ length: n }, (_, i) => (i && rnd(2) ? `${name(i)} ↳ na ${1 + rnd(i)}` : name(i))).join('\n'));
-		const links = () => Object.fromEntries(stepLines(e.text).map((l, _, all) => [plainStep(l), (readMark(l) ?? []).map((x) => plainStep(all[x]))]));
+		const links = () => Object.fromEntries(stepLines(e.full()).map((l, _, all) => [plainStep(l), (readMark(l) ?? []).map((x) => plainStep(all[x]))]));
 		const was = links();
 		for (let m = 0; m < 6; m++) {
 			if (rnd(2)) e.move(rnd(n), rnd(2) ? 1 : -1);
 			else {
-				// Knippen en ergens anders plakken.
-				const rows = e.text.split('\n');
+				const rows = e.view.split('\n');
 				const [cut] = rows.splice(rnd(rows.length), 1);
-				const next = e.type(rows.join('\n')).split('\n');
-				next.splice(rnd(next.length + 1), 0, cut);
-				e.type(next.join('\n'));
+				e.type(rows.join('\n'));
+				rows.splice(rnd(rows.length + 1), 0, cut);
+				e.type(rows.join('\n'));
 			}
 		}
 		assert.deepEqual(links(), was);
 	}
-});
-
-test('de cursor blijft op zijn plek', () => {
-	assert.equal(keepCaret('ab\ncd ↳ na 9\nef', 'ab\ncd ↳ na 10\nef', 15), 16);
-	assert.equal(keepCaret('ab\ncd', 'ab\ncd', 1), 1);
 });

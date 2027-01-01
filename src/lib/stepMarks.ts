@@ -21,3 +21,10 @@ export function writeMark(line: string, needs: number[] | null): string {
 	const bare = line.replace(MARK, '').trimEnd();
 	return needs === null ? bare : `${bare} ↳ ${needs.length ? `na ${sayNumbers(needs)}` : 'meteen'}`;
 }
+/** Een stap in een paar woorden: "Kook de eieren" uit "Intussen: kook de eieren. ⏱ 8 min". */
+export function shortStep(line: string, most = 34): string {
+	const s = plainStep(line).replace(/⏱.*$/s, '').replace(/^(intussen|ondertussen)\b[\s:,]*/i, '').trim();
+	const first = (s.match(/^.*?(?=[.!?;:](?:\s|$)|, )/s)?.[0] ?? s).replace(/[.!?;:,]+$/, '') || s;
+	const cut = first.length <= most ? first : first.slice(0, most + 1).replace(/\s+\S*$/, '').replace(/(\s+(in|op|met|de|het|een|en|van|aan|tot|voor|onder|over|bij|uit|\d+( ?(g|kg|ml|l|el|tl|min|graden))?))+$/i, '');
+	return cut.charAt(0).toUpperCase() + cut.slice(1);
+}

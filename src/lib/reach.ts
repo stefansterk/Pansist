@@ -31,3 +31,34 @@ export async function reach(ask: (signal: AbortSignal) => PromiseLike<Answer>, m
 		clearTimeout(timer);
 	}
 }
+
+/**
+ * Onthoudt het id van wat verstuurd is zonder dat er antwoord kwam. Dezelfde actie nog een keer gaat dan met hetzelfde id, zodat de
+ * database hem niet dubbel telt. Zodra de app weer de echte stand laat zien (clear), is een nieuwe tik ook echt een nieuwe.
+ */
+export class Unsure {
+	private ids = new Map<string, string>();
+	get any() {
+		return this.ids.size > 0;
+	}
+	clear() {
+		this.ids.clear();
+	}
+	/** send krijgt het id en mag herhaald worden. Bij geen bereik proberen we het meteen nog één keer. */
+	async once<T>(action: unknown, send: (id: string) => Promise<T>, own?: string): Promise<T> {
+		const key = JSON.stringify([action, own]);
+		const id = own ?? this.ids.get(key) ?? crypto.randomUUID();
+		for (let again = true; ; again = false) {
+			try {
+				const got = await send(id);
+				this.ids.delete(key);
+				return got;
+			} catch (e) {
+				if (!(e instanceof NoReach)) throw e;
+				if (again) continue;
+				this.ids.set(key, id);
+				throw e;
+			}
+		}
+	}
+}

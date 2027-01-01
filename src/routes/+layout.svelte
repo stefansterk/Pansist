@@ -103,7 +103,7 @@
 		};
 		document.addEventListener('visibilitychange', save);
 		// Kwam er net te weinig door, dan zo nu en dan opnieuw: de telefoon meldt niet dat het bereik weer goed is.
-		const again = setInterval(() => { if (document.visibilityState === 'visible') shopping.flush(); }, 30_000);
+		const again = setInterval(() => { if (document.visibilityState !== 'visible') return; shopping.flush(); if (pantry.unsure) pantry.load(true); if (kitchen.unsure) kitchen.load(true); }, 30_000);
 		const stop = watchKeyboard();
 		const stopClock = clock.start();
 		const stopVersion = watchVersion(version, resolve('/'));

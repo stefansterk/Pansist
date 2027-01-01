@@ -77,3 +77,17 @@ test('verschuift er iets terwijl we ophalen, dan beginnen we opnieuw', async () 
 	assert.equal(t.kitchen.ingredients.length, 1199);
 	assert.equal(new Set(t.kitchen.ingredients.map((x) => x.id)).size, 1199);
 });
+
+test('sterren en restjes komen ook compleet binnen, en blijven staan als ophalen mislukt', async () => {
+	await w.sql(`insert into leftovers(household_id, name, portions, until) select $1, 'Bakje ' || g, 1, current_date + 1 from generate_series(1, 1100) g`, [w.hh]);
+	await w.sql(`with r as (insert into recipes(household_id, name) select $1, 'Ster ' || g from generate_series(1, 1100) g returning id)
+		insert into recipe_ratings(household_id, recipe_id, member_id, rating) select $1, r.id, $2, 5 from r`, [w.hh, w.ik.member]);
+	const t = await w.telefoon();
+	await t.laden();
+	assert.equal(t.kitchen.leftovers.length, 1100);
+	assert.equal(t.kitchen.ratings.length, 1100);
+	t.storing((v) => (['leftovers', 'recipe_ratings'].includes(v.pad) ? 500 : undefined));
+	await t.kitchen.load(true);
+	assert.equal(t.kitchen.leftovers.length, 1100);
+	assert.equal(t.kitchen.ratings.length, 1100);
+});

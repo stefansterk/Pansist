@@ -34,7 +34,7 @@ export const household = {
 // Gaat omhoog als een wijziging vertrekt én als hij klaar is.
 let writes = 0;
 /** Deze functies werken alleen ingelogd. */
-const NEED_LOGIN = /\/rpc\/(my_households|save_recipe|buy_item|check_items|uncheck_item|cook_meals|uncook_meals|add_stock|use_stock|change_batch|count_stock)/;
+const NEED_LOGIN = /\/rpc\/(my_households|save_recipe|buy_item|check_items|uncheck_item|cook_meals|uncook_meals|add_stock|use_stock|change_batch|split_batch|count_stock|eat_leftover)/;
 const READS = /\/rpc\/(my_households|shared_prices|open_invites|my_sessions|catalog_lookup)/;
 /** Ophalen wat er nu staat. Is er onderweg iets gewijzigd, dan is het antwoord misschien al oud: dan nog een keer. */
 export async function settled<T>(ask: () => Promise<T>): Promise<T> {

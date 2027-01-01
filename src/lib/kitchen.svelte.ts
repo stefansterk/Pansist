@@ -13,6 +13,7 @@ import { groupBy } from './group';
 import { awayDays, awayOn, RHYTHM_DAYS, type Away, type PastDinner } from './awayDays';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { allRows } from './allRows';
+import { limits, reach, Unsure } from './reach';
 import { type Choices, isCourse, strictestDiet, type Diet, type HouseholdMember, type HouseholdSettings, type Ingredient, type Leftover, type MealPlan, type Recipe, type StockNow, type Meal, type Rating, type Product } from './types';
 import { BASES, PROTEINS, baseOf, proteinOf, isWhole, wholegrain, type Base, type Protein } from './variety';
 import { gapOf, nearest, rank, type Gap } from './repeat';
@@ -104,12 +105,12 @@ class Kitchen {
 			allRows<MealPlan>(() => supabase!.from('meal_plans').select('*').gte('date', from).order('date')),
 			supabase!.from('members').select('id, name, role, user_id, auto_pick').eq('household_id', hh).order('created_at'),
 			supabase!.from('household_settings').select('*').maybeSingle(),
-			supabase!.from('leftovers').select('*').order('until'),
-			supabase!.from('recipe_ratings').select('id, household_id, recipe_id, member_id, rating')
+			allRows<Leftover>(() => supabase!.from('leftovers').select('*').order('until')),
+			allRows<Rating>(() => supabase!.from('recipe_ratings').select('id, household_id, recipe_id, member_id, rating'))
 		]));
 		if (this.household !== hh) return; // intussen gewisseld
 		// Ook zonder instellingen niet verder: dan zouden allergieën stil wegvallen.
-		const err = r.error ?? i.error ?? p.error ?? m.error ?? st.error;
+		const err = r.error ?? i.error ?? p.error ?? m.error ?? st.error ?? lo.error ?? rt.error;
 		if (err) {
 			if (!this.loaded && !this.restore(hh)) this.error = err.message;
 			this.household = '';
@@ -120,8 +121,9 @@ class Kitchen {
 		this.plans = p.data!;
 		this.people = m.data as HouseholdMember[];
 		this.applySettings((st.data as HouseholdSettings | null) ?? null);
-		this.leftovers = (lo.data as Leftover[] | null) ?? [];
-		this.ratings = (rt.data as Rating[] | null) ?? [];
+		this.leftovers = lo.data!;
+		this.ratings = rt.data!;
+		this.tries.clear();
 		this.loaded = true;
 		this.snapshot();
 		if (!force || !this.channel) this.subscribe(hh);
@@ -978,8 +980,8 @@ class Kitchen {
 	async saveRecipe(r: Partial<Recipe> & { name: string }, ings: Omit<Ingredient, 'id' | 'household_id' | 'recipe_id' | 'sort'>[], newId: string = crypto.randomUUID()) {
 		this.hh();
 		const { id, ...fields } = r;
-		const { data, error } = await supabase!.rpc('save_recipe', { p_id: id ?? newId, p_recipe: fields, p_ingredients: ings, p_new: !id });
-		if (error) throw error;
+		const args = { p_id: id ?? newId, p_recipe: fields, p_ingredients: ings, p_new: !id };
+		const data = await reach((signal) => supabase!.rpc('save_recipe', args).abortSignal(signal), limits.queue);
 		const { recipe: rec, ingredients } = data as { recipe: Recipe; ingredients: Ingredient[] };
 		this.allRecipes = this.allRecipes.some((x) => x.id === rec.id) ? this.allRecipes.map((x) => (x.id === rec.id ? rec : x)) : [...this.allRecipes, rec];
 		this.ingredients = [...this.ingredients.filter((i) => i.recipe_id !== rec.id), ...ingredients.map(toIngredient)];
@@ -1138,20 +1140,20 @@ class Kitchen {
 		const needs = meals.flatMap(({ use }, at) => use.map((n) => ({ ...n, at })));
 		const rows = this.deduction(needs).map((r, i) => ({ at: needs[i].at, uses: r.uses }));
 		const p_meals = meals.map(({ plan, extra = [] }, at) => ({ id: plan.id, uses: [...rows.filter((r) => r.at === at).flatMap((r) => r.uses), ...extra] }));
-		return this.take(await supabase!.rpc('cook_meals', { p_meals, p_at: new Date().toISOString() })).plans;
+		const p_at = new Date().toISOString();
+		return this.take(await reach((signal) => supabase!.rpc('cook_meals', { p_meals, p_at }).abortSignal(signal), limits.queue)).plans;
 	}
 	/** Toch niet gekookt: de ingrediënten gaan terug in de voorraad, met hun oude houdbaarheidsdatum. */
 	async uncook(ids: string[]) {
 		this.hh();
 		if (!ids.length) return;
 		const back = this.plans.filter((p) => ids.includes(p.id)).flatMap((p) => (p.used ?? []).map((u) => u.product_id));
-		const { products } = this.take(await supabase!.rpc('uncook_meals', { p_ids: ids }));
+		const { products } = this.take(await reach((signal) => supabase!.rpc('uncook_meals', { p_ids: ids }).abortSignal(signal), limits.queue));
 		// Was het al teruggezet en raakte alleen het antwoord kwijt, dan weet de app de nieuwe voorraad nog niet.
 		if (back.some((id) => pantry.product(id) && !products.includes(id))) await pantry.load(true);
 	}
 	/** Neemt over wat de database van de planning en de voorraad heeft gemaakt. */
-	private take({ data, error }: { data: unknown; error: unknown }) {
-		if (error) throw error;
+	private take(data: unknown) {
 		const now = data as StockNow & { plans: MealPlan[] };
 		this.plans = this.plans.map((p) => now.plans.find((x) => x.id === p.id) ?? p);
 		pantry.put(now);
@@ -1278,6 +1280,11 @@ class Kitchen {
 
 	// ---------- restjes ----------
 
+	/** Bakjes die misschien al bewaard zijn. */
+	private tries = new Unsure();
+	get unsure() {
+		return this.tries.any;
+	}
 	/** Restjes die nog niet zijn ingepland, met de dag tot wanneer ze goed zijn. */
 	freeLeftovers(onDate?: string) {
 		return this.leftovers.filter((l) => (!onDate || l.until >= onDate) && !this.plans.some((p) => p.leftover_id === l.id && !p.cooked_at));
@@ -1285,10 +1292,11 @@ class Kitchen {
 
 	async addLeftover(name: string, recipe_id: string | null, portions: number, location: Leftover['location'] = 'koelkast', until = addDaysISO(todayISO(), location === 'vriezer' ? 90 : this.prefs.fridge_days)): Promise<Leftover> {
 		const household_id = this.hh();
-		const { data, error } = await supabase!.from('leftovers').insert({ household_id, recipe_id, name: name.slice(0, 100), portions, location, until }).select().single();
-		if (error) throw error;
-		if (!this.leftovers.some((x) => x.id === data.id)) this.leftovers = [...this.leftovers, data as Leftover].sort((a, b) => a.until.localeCompare(b.until));
-		return data as Leftover;
+		const row = { household_id, recipe_id, name: name.slice(0, 100), portions, location, until };
+		// Was hij er al en raakte alleen het antwoord kwijt, dan blijft het bij dat ene bakje.
+		const l = (await this.tries.once(row, (id) => reach((signal) => supabase!.from('leftovers').upsert({ id, ...row }).select().abortSignal(signal).single(), limits.direct))) as Leftover;
+		if (!this.leftovers.some((x) => x.id === l.id)) this.leftovers = [...this.leftovers, l].sort((a, b) => a.until.localeCompare(b.until));
+		return l;
 	}
 
 	async updateLeftover(id: string, fields: Pick<Leftover, 'name' | 'recipe_id' | 'portions' | 'location' | 'until'>): Promise<Leftover> {
@@ -1324,17 +1332,11 @@ class Kitchen {
 
 	/** Restjes gegeten: porties eraf, op = weg. */
 	async eatLeftover(p: MealPlan) {
-		const l = this.leftovers.find((x) => x.id === p.leftover_id);
-		if (l) {
-			const left = l.portions - this.portions(p);
-			if (left <= 0) await this.removeLeftover(l.id);
-			else {
-				const { error } = await supabase!.from('leftovers').update({ portions: left }).eq('id', l.id);
-				if (error) throw error;
-				this.leftovers = this.leftovers.map((x) => (x.id === l.id ? { ...x, portions: left } : x));
-			}
-		}
-		await this.savePlan(p, { cooked_at: new Date().toISOString(), used: null });
+		this.hh();
+		const args = { p_plan: p.id, p_portions: this.portions(p), p_at: new Date().toISOString() };
+		const { plan, leftovers } = (await reach((signal) => supabase!.rpc('eat_leftover', args).abortSignal(signal), limits.queue)) as { plan: MealPlan; leftovers: Leftover[] };
+		this.plans = this.plans.map((x) => (x.id === plan.id ? plan : x));
+		this.leftovers = this.leftovers.flatMap((x) => (x.id === p.leftover_id ? leftovers : [x]));
 	}
 
 	async importFromUrl(url: string) {

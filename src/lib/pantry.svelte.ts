@@ -13,6 +13,7 @@ import { habitOf, WASTE_DAYS, type Habit, type Tossed } from './waste';
 import { unitPrice } from './unitPrice';
 import { readSnapshot, saveSnapshot } from './snapshot';
 import { allRows } from './allRows';
+import { limits, reach, Unsure } from './reach';
 import { onDeleted, without } from './live';
 import { isLoose, partsOf, type Part } from './packs';
 import { codeKey, isPublicCode, lookupCode } from './barcode';
@@ -25,6 +26,13 @@ import { judge } from './priceHistory';
 export type Status = 'op' | 'bijna' | 'ok' | 'leeg';
 
 /** Gedeelde gegevens van het huishouden: winkels, producten en voorraad, live bijgewerkt. */
+/** Partijen plus wat er tussen twee standen bij of af ging: list + to - from, per partij. */
+function shift(list: Batch[], to: Batch[], from: Batch[]): Batch[] {
+	const at = (l: Batch[], id: string) => Number(l.find((b) => b.id === id)?.qty ?? 0);
+	const rows = new Map([...list, ...to].map((b) => [b.id, b]));
+	return [...rows.values()].map((b) => ({ ...b, qty: at(list, b.id) + at(to, b.id) - at(from, b.id) })).filter((b) => b.qty > 1e-9);
+}
+
 class Pantry {
 	loaded = $state(false);
 	error = $state('');
@@ -77,6 +85,7 @@ class Pantry {
 		this.stores = s.data as Store[];
 		this.products = p.data!.map((x) => ({ ...x, pack: Number(x.pack), min_qty: Number(x.min_qty) }));
 		this.batches = b.data!.map((x) => ({ ...x, qty: Number(x.qty) }));
+		this.tries.clear();
 		// Prijzen los van de rest: lukt dat niet, dan blijven de prijzen staan die er al waren.
 		if (pr.data) this.prices = pr.data.map((x) => ({ ...x, price: Number(x.price) }));
 		this.loaded = true;
@@ -92,9 +101,10 @@ class Pantry {
 	async loadOlder(pid: string) {
 		const hh = this.household;
 		if (!supabase || !hh || this.older[pid]) return;
-		const { data, error } = await supabase.from('product_prices').select('*').eq('product_id', pid).lt('recorded_at', new Date(Date.now() - 365 * 86400000).toISOString()).order('recorded_at', { ascending: false }).limit(1000);
-		if (error || this.household !== hh) return;
-		this.older = { ...this.older, [pid]: (data as Price[]).filter((x) => x.product_id === pid).map((x) => ({ ...x, price: Number(x.price) })) };
+		const until = new Date(Date.now() - 365 * 86400000).toISOString();
+		const { data } = await allRows<Price>(() => supabase!.from('product_prices').select('*').eq('product_id', pid).lt('recorded_at', until).order('recorded_at', { ascending: false }));
+		if (!data || this.household !== hh) return;
+		this.older = { ...this.older, [pid]: data.filter((x) => x.product_id === pid).map((x) => ({ ...x, price: Number(x.price) })) };
 	}
 	/** Alle eigen prijzen van een product, nieuwste eerst, met wat er van vroeger is opgehaald. */
 	historyOf(pid: string): Price[] {
@@ -741,26 +751,26 @@ class Pantry {
 		return (await this.change('use_stock', { p_product: pid, p_qty: qty })).used ?? [];
 	}
 	/** Erbij of eraf in één partij; blijft er niets over, dan is hij weg. */
-	private async changeBatch(id: string, delta: number) {
+	private async changeBatch(id: string, delta: number, own?: string) {
 		this.hh();
-		if (delta) await this.change('change_batch', { p_batch: id, p_delta: delta });
+		if (delta) await this.change('change_batch', { p_batch: id, p_delta: delta }, own);
+	}
+	/** Wijzigingen zonder antwoord: of ze gelukt zijn, weten we pas na opnieuw laden. */
+	private tries = new Unsure();
+	get unsure() {
+		return this.tries.any;
 	}
 	/** Waar een wijziging die ongedaan te maken is van uitging. Wat een huisgenoot intussen deed hoort daar niet bij; zie undoable. */
 	private bases = new Set<{ pid: string; rows: Batch[] }>();
 	private shiftBase(pid: string, before: Batch[]) {
-		const here = this.batchesOf(pid);
-		const at = (l: Batch[], id: string) => Number(l.find((b) => b.id === id)?.qty ?? 0);
-		for (const base of this.bases) {
-			if (base.pid !== pid) continue;
-			const rows = new Map([...base.rows, ...before].map((b) => [b.id, b]));
-			base.rows = [...rows.values()].map((b) => ({ ...b, qty: at(base.rows, b.id) + at(before, b.id) - at(here, b.id) })).filter((b) => b.qty > 1e-9);
-		}
+		for (const base of this.bases) if (base.pid === pid) base.rows = shift(base.rows, before, this.batchesOf(pid));
 	}
-	private async change(name: 'add_stock' | 'use_stock' | 'change_batch' | 'count_stock', args: Record<string, unknown>) {
-		const { data, error } = await supabase!.rpc(name, args);
-		if (error) throw error;
-		const now = data as StockNow & { used?: Used[]; gone?: string; before?: Batch[] };
-		if (now.before) this.shiftBase(now.products[0], now.before);
+	/** own = een vast id voor deze wijziging, als die later nog eens geprobeerd kan worden. */
+	private async change(name: 'add_stock' | 'use_stock' | 'change_batch' | 'split_batch' | 'count_stock', args: Record<string, unknown>, own?: string) {
+		const data = await this.tries.once([name, args], (p_id) => reach((signal) => supabase!.rpc(name, name === 'count_stock' ? args : { ...args, p_id }).abortSignal(signal), limits.direct), own);
+		const now = data as StockNow & { used?: Used[] | null; gone?: string; before?: Batch[]; after?: Batch[]; part?: string };
+		// after staat er alleen bij als de wijziging al eerder gelukt was; wat er daarna nog veranderde is niet van ons.
+		if (now.before) this.shiftBase(now.products[0], now.after ? shift(now.batches, now.before, now.after) : now.before);
 		if (now.gone) this.batches = this.batches.filter((b) => b.id !== now.gone);
 		this.put(now);
 		return now;
@@ -825,22 +835,10 @@ class Pantry {
 	}
 	/** Datum van één open pak of van de volle pakken; die krijgen dan zo nodig een eigen partij. Geeft de partij terug. */
 	async setPartExpiry(part: Part, expires_on: string | null): Promise<string> {
-		const household_id = this.hh();
+		this.hh();
 		const b = this.batches.find((x) => x.id === part.batch);
 		if (!b || b.expires_on === expires_on) return part.batch;
-		if (b.qty - part.qty <= 1e-9) {
-			await this.setBatchExpiry(b.id, expires_on);
-			return b.id;
-		}
-		const { data, error } = await supabase!
-			.from('pantry_batches')
-			.insert({ household_id, product_id: b.product_id, qty: part.qty, expires_on, added_at: b.added_at, added_by: auth.session?.user.id })
-			.select()
-			.single();
-		if (error) throw error;
-		if (!this.batches.some((x) => x.id === data.id)) this.batches = [...this.batches, { ...(data as Batch), qty: Number(data.qty) }];
-		await this.takeFrom(b.id, part.qty);
-		return data.id as string;
+		return (await this.change('split_batch', { p_batch: b.id, p_qty: part.qty, p_expires: expires_on })).part ?? b.id;
 	}
 	/** Eén open pak of volle pakken weggegooid; telt mee als verspilling. */
 	async discardPart(p: Product, part: Part) {
@@ -898,21 +896,21 @@ class Pantry {
 		const before = base.rows;
 		const after = this.batchesOf(p.id);
 		const total = (l: Batch[]) => l.reduce((s, b) => s + b.qty, 0);
+		// Vaste ids, zodat ook ongedaan maken na een fout opnieuw kan zonder dubbel te tellen.
+		const ids = new Map(after.map((a) => [a.id, crypto.randomUUID() as string]));
 		return async () => {
 			const household_id = this.hh();
 			for (const a of after) {
 				const old = before.find((b) => b.id === a.id);
-				await this.changeBatch(a.id, (old?.qty ?? 0) - a.qty);
+				await this.changeBatch(a.id, (old?.qty ?? 0) - a.qty, ids.get(a.id));
 				if (old && old.expires_on !== a.expires_on && this.batches.some((b) => b.id === a.id)) await this.setBatchExpiry(a.id, old.expires_on);
 			}
 			for (const old of before.filter((b) => !after.some((a) => a.id === b.id))) {
-				const { data, error } = await supabase!
-					.from('pantry_batches')
-					.insert({ household_id, product_id: p.id, qty: old.qty, expires_on: old.expires_on, added_at: old.added_at, added_by: auth.session?.user.id })
-					.select()
-					.single();
+				// Met het oude id: staat hij er al weer, dan komt hij er niet nog eens bij.
+				const row = { id: old.id, household_id, product_id: p.id, qty: old.qty, expires_on: old.expires_on, added_at: old.added_at, added_by: auth.session?.user.id };
+				const { error } = await supabase!.from('pantry_batches').upsert(row, { ignoreDuplicates: true });
 				if (error) throw error;
-				if (!this.batches.some((x) => x.id === data.id)) this.batches = [...this.batches, { ...(data as Batch), qty: Number(data.qty) }];
+				if (!this.batches.some((x) => x.id === old.id)) this.batches = [...this.batches, old];
 			}
 			// Een regel in de verspilling kan niet weg; een tegenregel haalt hem uit de telling.
 			if (wasted) await this.logWaste(p, total(after) - total(before));

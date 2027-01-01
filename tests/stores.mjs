@@ -105,7 +105,7 @@ async function verwerk(db, methode, url, koppen, body) {
 		const rijen = Array.isArray(body) ? body : [body];
 		const namen = [...new Set(rijen.flatMap(Object.keys))];
 		const ks = namen.map(col).join(', ');
-		const botsing = (koppen.get('prefer') ?? '').includes('merge-duplicates') ? ` on conflict (${(q.get('on_conflict') ?? (pad === 'household_settings' ? 'household_id' : 'id')).split(',').map(col).join(', ')}) do update set ${namen.map((n) => `${col(n)} = excluded.${col(n)}`).join(', ')}` : '';
+		const botsing = (koppen.get('prefer') ?? '').includes('merge-duplicates') ? ` on conflict (${(q.get('on_conflict') ?? (pad === 'household_settings' ? 'household_id' : 'id')).split(',').map(col).join(', ')}) do update set ${namen.map((n) => `${col(n)} = excluded.${col(n)}`).join(', ')}` : (koppen.get('prefer') ?? '').includes('ignore-duplicates') ? ' on conflict do nothing' : '';
 		j = await lees2(db, `insert into ${tabel} (${ks}) select ${ks} from json_populate_recordset(null::${tabel}, ${lit(JSON.stringify(rijen))})${botsing} returning ${kolommen(q)}`);
 	} else if (methode === 'PATCH') {
 		const namen = Object.keys(body);

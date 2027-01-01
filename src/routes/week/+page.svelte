@@ -132,7 +132,7 @@
 	const productText = (id: string) => { const p = pantry.product(id); return p ? inText(pantry.nameOf(p)) : ''; };
 	const fromStock = (r: Recipe, choices: Choices) => {
 		const { needs } = kitchen.needs(r.id, r.servings, choices);
-		return needs.filter((n) => pantry.covered(n.product_id, n.qty)).map((n) => productText(n.product_id)).filter(Boolean) as string[];
+		return needs.filter((n) => pantry.covered(n.product_id, n.qty, n.exact)).map((n) => productText(n.product_id)).filter(Boolean) as string[];
 	};
 
 	const priceOf = (p: MealPlan) => {

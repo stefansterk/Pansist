@@ -524,6 +524,20 @@ class Kitchen {
 		}
 		return { needs, unknown };
 	}
+	/** Is dit ingrediënt zelf gekozen uit een groep? Dan telt alleen dat product, geen ander uit de groep. */
+	isExact(rid: string, i: Ingredient, choices?: Choices | null): boolean {
+		return !!i.choice && !!this.resolve(rid, choices)[i.choice] && this.allSlots(rid).some((s) => s.set && s.id === i.choice);
+	}
+	/** Behoeften optellen, met wat zelf gekozen is apart van wat ook een ander product uit de groep mag zijn. */
+	addNeeds(list: Need[]): Need[] {
+		const out: Need[] = [];
+		for (const n of list) {
+			const same = out.find((x) => x.product_id === n.product_id && !x.exact === !n.exact);
+			if (same) same.qty += n.qty;
+			else out.push({ ...n });
+		}
+		return out;
+	}
 	/** Loopt de komende dagen af en kijkt per dag wat er nog ontbreekt, rekening houdend met eerdere dagen. */
 	checkDays(dates: string[]): Map<string, DayCheck> {
 		const today = todayISO();
@@ -552,7 +566,7 @@ class Kitchen {
 		const r = this.recipe(rid);
 		if (!r) return { have: 0, total: 0 };
 		const { needs } = this.needs(rid, r.servings, choices);
-		return { have: needs.filter((n) => pantry.covered(n.product_id, n.qty)).length, total: needs.length };
+		return { have: needs.filter((n) => pantry.covered(n.product_id, n.qty, n.exact)).length, total: needs.length };
 	}
 	/** Geschatte kosten per portie op basis van bekende prijzen. */
 	costPerPortion(rid: string, choices?: Choices | null, bio?: boolean | null): { cost: number; complete: boolean; save: number; offers: string[] } | null {
@@ -717,7 +731,7 @@ class Kitchen {
 			if (p.kind !== 'recept' || !p.recipe_id || p.cooked_at || p.skipped || p.date < today || p.date > addDaysISO(today, 2)) continue;
 			for (const n of this.needs(p.recipe_id, this.cookPortions(p), p.choices).needs) {
 				planned.add(n.product_id);
-				for (const u of pantry.allocate(n.product_id, n.qty).uses) planned.add(u.product_id);
+				for (const u of pantry.allocate(n.product_id, n.qty, undefined, n.exact).uses) planned.add(u.product_id);
 			}
 		}
 		const out: { product_id: string; expires: string }[] = [];
@@ -772,7 +786,7 @@ class Kitchen {
 		// Wat er in huis is
 		const { needs } = this.needs(r.id, r.servings, choices);
 		if (needs.length) {
-			const have = needs.filter((n) => pantry.covered(n.product_id, n.qty)).length;
+			const have = needs.filter((n) => pantry.covered(n.product_id, n.qty, n.exact)).length;
 			s += (have / needs.length) * 4;
 			if (have === needs.length) reasons.push('alles in huis');
 		}
@@ -1086,11 +1100,14 @@ class Kitchen {
 	deduction(needs: Need[]) {
 		const left = new Map<string, number>();
 		const have = (id: string) => left.get(id) ?? pantry.stockOf(id);
-		return needs.map((n) => {
-			const { uses, short } = pantry.allocate(n.product_id, n.qty, have);
+		const take = (n: Need) => {
+			const { uses, short } = pantry.allocate(n.product_id, n.qty, have, n.exact);
 			for (const u of uses) left.set(u.product_id, have(u.product_id) - u.qty);
-			return { product_id: n.product_id, uses, short: short > 0 };
-		});
+			return { product_id: n.product_id, exact: !!n.exact, uses, short: short > 0 };
+		};
+		// Wat zelf gekozen is gaat voor: daar kan niets anders voor in de plaats komen.
+		const own = new Map(needs.filter((n) => n.exact).map((n) => [n, take(n)]));
+		return needs.map((n) => own.get(n) ?? take(n));
 	}
 
 	/**

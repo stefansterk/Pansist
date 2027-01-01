@@ -158,13 +158,9 @@
 	const open = $derived(dinner ? kitchen.openCourses(date).filter((p) => p.recipe_id) : []);
 	let without = $state<string[]>([]);
 	const made = $derived(open.filter((p) => !without.includes(p.id)).map((p) => ({ p, use: kitchen.needs(p.recipe_id!, portions + (p.extra_portions ?? 0), p.choices).needs })));
-	const allUse = $derived.by(() => {
-		const sum = new Map<string, number>();
-		for (const n of [...needs.needs, ...made.flatMap((m) => m.use)]) sum.set(n.product_id, (sum.get(n.product_id) ?? 0) + n.qty);
-		return [...sum].map(([product_id, qty]) => ({ product_id, qty }));
-	});
+	const allUse = $derived(kitchen.addNeeds([...needs.needs, ...made.flatMap((m) => m.use)]));
 	const deductRows = $derived(
-		kitchen.deduction(allUse).map((n) => ({ ...n, p: pantry.product(n.product_id), uses: n.uses.map((u) => ({ u, q: pantry.product(u.product_id)! })) }))
+		kitchen.deduction(allUse).map((n, i, all) => ({ ...n, p: pantry.product(n.product_id), uses: n.uses.map((u) => ({ u, q: pantry.product(u.product_id)!, /** Een product kan bij meer regels staan; wat er extra bij gaat hoort bij de eerste. */ first: all.slice(0, i).every((x) => x.uses.every((y) => y.product_id !== u.product_id)) })) }))
 	);
 
 	// Vandaag aan het koken: wat blijft er over dat daarna niet meer opgaat?
@@ -374,10 +370,10 @@
 		{/if}
 		<p style="margin: 0">Dit gaat van de voorraad af voor <strong>{cookN} {cookN === 1 ? 'portie' : 'porties'}</strong>:</p>
 		<ul class="card plain">
-			{#each deductRows as { product_id, p, uses, short } (product_id)}
-				{#each uses as { u, q } (u.product_id)}
-					<li><span>{q.id !== p?.id ? nameNextTo(q, p) : q.name}{#if q.id !== p?.id}<br /><span class="sub" style="margin: 0">in plaats van {p ? nameNextTo(p, q) : ''}</span>{/if}</span><span class="sub">{fmtAmount(q, u.qty + extraOf(u.product_id))}{short ? ' (alles wat er was)' : ''}</span></li>
-					{#each spare.filter((s) => s.product_id === u.product_id) as s (s.product_id)}<li class="tip"><SpareTip {s} on={allIn.includes(s.product_id)} after onToggle={() => (allIn = toggle(allIn, s.product_id))} /></li>{/each}
+			{#each deductRows as { product_id, exact, p, uses, short } (`${product_id}|${exact}`)}
+				{#each uses as { u, q, first } (u.product_id)}
+					<li><span>{q.id !== p?.id ? nameNextTo(q, p) : q.name}{#if q.id !== p?.id}<br /><span class="sub" style="margin: 0">in plaats van {p ? nameNextTo(p, q) : ''}</span>{/if}</span><span class="sub">{fmtAmount(q, u.qty + (first ? extraOf(u.product_id) : 0))}{short ? ' (alles wat er was)' : ''}</span></li>
+					{#each first ? spare.filter((s) => s.product_id === u.product_id) : [] as s (s.product_id)}<li class="tip"><SpareTip {s} on={allIn.includes(s.product_id)} after onToggle={() => (allIn = toggle(allIn, s.product_id))} /></li>{/each}
 				{:else}
 					<li><span>{p?.name}</span><span class="sub">niet in huis</span></li>
 				{/each}

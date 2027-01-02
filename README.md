@@ -1,6 +1,96 @@
+<img src="docs/demo/omslag.png" alt="Pansist: weekmenu, voorraad en boodschappen in één app">
+
 # Pansist
 
 Voorraad, weekmenu en boodschappen voor je huishouden. Gebouwd met SvelteKit en TypeScript, gehost op GitHub Pages, met Supabase als database.
+
+## Zo ziet het eruit
+
+<p align="center"><img src="docs/demo/van-week-naar-lijst.gif" width="300" alt="Een open dag krijgt een gerecht, de ingrediënten komen op de lijst en worden afgevinkt"></p>
+<p align="center"><em>Kies een gerecht voor woensdag, en wat je mist staat meteen op je lijst.</em></p>
+
+### Week
+
+Plan het avondeten met voorstellen op basis van wat je in huis hebt, wat op moet en wat je lang niet at.
+
+| **Vandaag en wat er te doen is** | **De hele week** | **Voorstellen voor een open dag** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/week.png" width="240" alt="Weekpagina met het gerecht van vandaag en een lijst met dingen om te doen"> | <img src="docs/demo/week-menu.png" width="240" alt="Weekmenu met gerechten, prijs, kok en wat je nog moet halen"> | <img src="docs/demo/week-voorstellen.png" width="240" alt="Voorstellen met restjes en gerechten voor een open dag"> |
+
+| **Wie kookt en wie eet mee** | **Koken verdelen** | **Kosten en vega-dagen** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/week-dag.png" width="240" alt="Dagvenster met kok, eters, gasten en extra porties"> | <img src="docs/demo/week-wie-kookt.png" width="240" alt="Overzicht om per dag een kok te kiezen"> | <img src="docs/demo/week-overzicht.png" width="240" alt="Weekoverzicht met kosten, besparing en Nutri-Score"> |
+
+| **Week vullen** | **Kookstand met timers** | **Vraag je eigen AI** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/week-vullen.png" width="240" alt="Venster dat open dagen vult met voorstellen"> | <img src="docs/demo/kookstand.png" width="240" alt="Bereiding met een lopende timer voor de rijst"> | <img src="docs/demo/vraag-je-ai.png" width="240" alt="Venster met vragen voor je eigen AI-app"> |
+
+### Boodschappen
+
+De lijst vult zichzelf met wat je weekmenu nodig heeft en wat bijna op is.
+
+| **De lijst** | **Per winkel of per dag** | **Winkelronde** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/lijst.png" width="240" alt="Boodschappenlijst per afdeling met prijzen"> | <img src="docs/demo/lijst-winkels.png" width="240" alt="Venster om een winkel of dag te kiezen"> | <img src="docs/demo/winkelronde.png" width="240" alt="Lijst tijdens het winkelen bij één winkel"> |
+
+| **Schaplabel scannen** | **Winkels vergelijken** | **Bezorging plannen** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/schaplabel.png" width="240" alt="Gescand schaplabel met herkend product en prijs"> | <img src="docs/demo/vergelijk-winkels.png" width="240" alt="Vergelijking van de totale prijs per winkel"> | <img src="docs/demo/bezorging.png" width="240" alt="Bezorgdag kiezen en aanvinken wat er mee mag"> |
+
+### Voorraad
+
+Weet wat je in huis hebt, wat op moet en wat het kost.
+
+| **Voorraad en restjes** | **Product** | **Prijsverloop** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/voorraad.png" width="240" alt="Voorraadpagina met houdbaarheid en restjes"> | <img src="docs/demo/voorraad-product.png" width="240" alt="Productvenster met voorraad en minimum"> | <img src="docs/demo/voorraad-prijs.png" width="240" alt="Prijzen en prijsverloop per winkel"> |
+
+| **Snelle voorraadcheck** | **Zoeken of scannen** | **Donker thema** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/voorraad-check.png" width="240" alt="Voorraad nalopen, één product tegelijk"> | <img src="docs/demo/product-toevoegen.png" width="240" alt="Product toevoegen via zoeken of barcode"> | <img src="docs/demo/voorraad-donker.png" width="240" alt="Voorraadpagina in het donkere thema"> |
+
+### Gerechten
+
+Al je recepten, gekoppeld aan je voorraad.
+
+| **Alle gerechten** | **Gerecht** | **Filteren** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/gerechten.png" width="240" alt="Lijst met gerechten, tijd, prijs en sterren"> | <img src="docs/demo/gerecht-detail.png" width="240" alt="Gerecht met ingrediënten, sterren en inplannen"> | <img src="docs/demo/gerechten-filter.png" width="240" alt="Filters op maaltijd, soort en dieet"> |
+
+| **Importeren of zelf invullen** | **Donker thema** | **Week in het donker** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/gerecht-toevoegen.png" width="240" alt="Keuzes om een gerecht toe te voegen"> | <img src="docs/demo/gerechten-donker.png" width="240" alt="Gerechten in het donkere thema"> | <img src="docs/demo/week-donker.png" width="240" alt="Weekpagina in het donkere thema"> |
+
+<details>
+<summary><strong>Instellingen, statistieken en inloggen</strong></summary>
+
+| **Meer** | **Huishouden** | **Wat gebruiken jullie?** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/meer.png" width="240" alt="Overzicht van alle instellingen"> | <img src="docs/demo/huishouden.png" width="240" alt="Leden van het huishouden"> | <img src="docs/demo/gebruik.png" width="240" alt="Keuze tussen alleen koken, met boodschappen of alles"> |
+
+| **Planning en allergieën** | **Winkels en bezorging** | **Aanbiedingen** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/planning.png" width="240" alt="Instellingen voor planning"> | <img src="docs/demo/winkels.png" width="240" alt="Eigen winkels en winkels om toe te voegen"> | <img src="docs/demo/aanbiedingen.png" width="240" alt="Lopende en komende aanbiedingen"> |
+
+| **Avondeten in je agenda** | **Eigen AI koppelen** | **Veranderd door je AI** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/agenda.png" width="240" alt="Voorbeeld van het avondeten in je agenda"> | <img src="docs/demo/eigen-ai.png" width="240" alt="Sleutels voor je eigen AI-app"> | <img src="docs/demo/ai-wijzigingen.png" width="240" alt="Wijzigingen door de AI, elk ongedaan te maken"> |
+
+| **Plek van de knoppen** | **Statistieken** | **Lijst in het donker** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/bediening.png" width="240" alt="Knoppen onder of boven, links of rechts"> | <img src="docs/demo/statistieken.png" width="240" alt="Wie kookte, winkelrondes en uitgaven"> | <img src="docs/demo/lijst-donker.png" width="240" alt="Boodschappenlijst in het donkere thema"> |
+
+| **Inloggen** | **Huishouden aanmaken** | **Meedoen** |
+| :---: | :---: | :---: |
+| <img src="docs/demo/login.png" width="240" alt="Inloggen met een code per mail"> | <img src="docs/demo/start.png" width="240" alt="Huishouden aanmaken via een link"> | <img src="docs/demo/doe-mee.png" width="240" alt="Meedoen via een uitnodiging"> |
+
+| **Privacy** |
+| :---: |
+| <img src="docs/demo/privacy.png" width="240" alt="Privacyverklaring"> |
+
+</details>
+
+<sub>De beelden komen uit de echte app met een verzonnen huishouden. Namen, winkels, prijzen en aanbiedingen zijn voorbeelden.</sub>
 
 ## Stand van zaken
 

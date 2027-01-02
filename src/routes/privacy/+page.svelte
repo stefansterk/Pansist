@@ -9,7 +9,7 @@
 	<a href={resolve('/meer')} class="back">‹ Terug</a>
 	<Logo height={36} />
 	<h1>Privacyverklaring</h1>
-	<p class="sub">Laatst bijgewerkt: 28 december 2026</p>
+	<p class="sub">Laatst bijgewerkt: 3 januari 2027</p>
 
 	<p>Pansist helpt je huishouden met de voorraad, het weekmenu en de boodschappen. We bewaren zo weinig mogelijk over jou, en alleen wat nodig is om de app te laten werken.</p>
 
@@ -20,7 +20,7 @@
 	<ul>
 		<li><strong>Je e-mailadres</strong>, om je in te laten loggen met een code.</li>
 		<li><strong>Je naam of bijnaam</strong>, zodat je huisgenoten zien wie wat doet.</li>
-		<li><strong>De gegevens van je huishouden</strong>: de naam, wie er lid is, voorraad, gerechten, planning (ook wie kookt en wie mee-eet), sterren per persoon, boodschappen (ook wie ze haalde) en prijzen. Aan jullie eigen aankopen van het afgelopen halfjaar ziet de app wat jullie vaak halen, om het op tijd voor te stellen.</li>
+		<li><strong>De gegevens van je huishouden</strong>: de naam, wie er lid is, voorraad, gerechten, planning (ook wie kookt en wie mee-eet), sterren per persoon, boodschappen (ook wie ze haalde) en prijzen. Tijdens het koken ook wat je afvinkt en welke timers lopen, zodat dat op elk toestel gelijk is; dat wissen we na twee dagen. Aan jullie eigen aankopen van het afgelopen halfjaar ziet de app wat jullie vaak halen, om het op tijd voor te stellen.</li>
 		<li><strong>Een geheime link of sleutel</strong>, alleen als je je agenda of je eigen AI koppelt.</li>
 		<li><strong>Technische gegevens van het inloggen</strong>, zoals wanneer je voor het laatst bent ingelogd, en per apparaat de soort browser en het IP-adres. Je eigen apparaten bekijken en uitloggen kan bij Meer → Huishouden en account.</li>
 	</ul>

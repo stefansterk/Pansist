@@ -217,6 +217,12 @@
 	}
 	// Rechtstreeks uit de week gestart: ook dan zien je huisgenoten dat je bezig bent.
 	$effect(() => untrack(() => { if (cooking && !existing?.cooking_at) void startCooking(); }));
+	// Heeft een ander het intussen afgeboekt, dan is er hier niets meer te volgen.
+	$effect(() => {
+		if (!cooking || cookStep || busy || !existing || existing.cooked_at || !kitchen.plans.find((p) => p.id === existing.id)?.cooked_at) return;
+		toast.show('Een huisgenoot heeft dit als gekookt afgeboekt');
+		onDone();
+	});
 	const stopCooking = () => act(() => { if (recipe) timers.clear(recipe.id); const p = dinner ? kitchen.plan(date) : existing; return p ? kitchen.savePlan({ ...p, cooking_at: null }) : Promise.resolve(); });
 
 	/** Naar ontbijt, lunch of bakken op dezelfde dag; wat je hier al koos blijft bewaard. */

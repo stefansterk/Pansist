@@ -204,7 +204,8 @@
 		if (auth.canEdit && kitchen.stockOn && shopping.loaded && out.length + (ask ? 1 : 0) < 3 && fillIn.products > 2 && !fillIn.hidden) out.push({ id: 'vul', text: 'Gegevens aanvullen', sub: `van ${fillIn.products} producten mist iets, zoals een ${kitchen.pricesOn ? 'prijs' : 'winkel'}`, label: 'Begin', run: () => (fillGaps = true), no: () => fillIn.hide() });
 		return out;
 	});
-	const shown = $derived(notesOpen ? todos : todos.slice(0, ask ? 2 : 3));
+	/** Ingeklapt staat alleen het belangrijkste er, zodat de week zelf in beeld blijft. */
+	const first = $derived(todos[0]?.sub && !todos[0].text.endsWith('?') ? `${todos[0].text}: ${todos[0].sub}` : (todos[0]?.text ?? ''));
 	function showDay(d: string) {
 		pickDay = d;
 		tick().then(() => document.querySelector(`[data-day="${d}"]`)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
@@ -411,8 +412,7 @@
 
 		{#if offset === 0 && shopping.loaded && kitchen.listOn}<DeliveryAlerts />{/if}
 		{#if (ask || todos.length || askedOld.length) && !planRecipe}
-			<section class="card box todo" aria-labelledby="nu-te-doen">
-				<h2 id="nu-te-doen">Nu te doen</h2>
+			<section class="card box todo" aria-label="Nu te doen">
 				{#each askedOld as x (x.a.id)}{@render rests(x)}{/each}
 				{#if ask}
 				<div class="ask" role="group" aria-label="Gekookt?">
@@ -423,14 +423,19 @@
 					</div>
 				</div>
 				{/if}
-				{#each shown as t (t.id)}
+				{#if todos.length > 1}
+					<button class="do more" onclick={() => (notesOpen = !notesOpen)} aria-expanded={notesOpen}>
+						<span class="tx"><strong>{ask || askedOld.length ? 'Nog ' : ''}{todos.length} dingen te doen</strong>{#if !notesOpen}<span class={['s', 'one', todos[0].tone]}>{first}</span>{/if}</span>
+						{@render arrow(notesOpen)}
+					</button>
+				{/if}
+				{#each todos.length === 1 || notesOpen ? todos : [] as t (t.id)}
 					<div class="do">
 						<span class="tx"><strong>{t.text}</strong>{#if t.sub}<span class={['s', t.tone]}>{t.sub}</span>{/if}</span>
 						{#if t.no}<button class="no" onclick={t.no}>Later</button>{/if}
 						<button class="btn small" onclick={t.run} aria-label={`${t.label}: ${t.text}`}>{t.label}</button>
 					</div>
 				{/each}
-				{#if todos.length > shown.length || notesOpen}<button class="line notes" onclick={() => (notesOpen = !notesOpen)} aria-expanded={notesOpen}><span class="grow muted">{notesOpen ? 'Minder tonen' : `Nog ${todos.length - shown.length} ${todos.length - shown.length === 1 ? 'ding' : 'dingen'}`}</span>{@render arrow(notesOpen)}</button>{/if}
 			</section>
 		{/if}
 
@@ -577,22 +582,21 @@
 	{const done = $derived(!!p && (!!p.cooked_at || !!p.skipped))}
 	<section class={['card', 'today', p?.cooked_at && 'cooked', drag?.over === d && 'hot']} data-day={d} aria-label="Vandaag">
 		{#if p && !planRecipe && kitchen.movable(d)}{@render grip(d, planName(p, r))}{/if}
-		<div class="when">Vandaag</div>
+		<div class="when">Vandaag <span class="muted">{weekday(d)} {dayNum(d)}</span></div>
 		{#if p}
 			<div class={['head2', drag?.from === d && 'src']}>
-				{@render date(d)}
 				<div class="grow">
 					<button class="top big" onclick={() => openDay(d)}>{@render dish(p, r)}</button>
-					<div class="meta">{@render facts(p, r)}</div>
-					{#if !done && (p.kind === 'recept' || p.kind === 'restjes')}
-						<button class="who" onclick={() => (cooksOpen = true)}>{#if p.cooks.length}<span class="avs" aria-hidden="true">{#each p.cooks as id (id)}<Avatar {id} size={20} />{/each}</span>{names(p.cooks)} {p.cooks.length > 1 ? 'koken' : 'kookt'}{:else}<Avatar size={20} /> Wie kookt?{/if}</button>
-					{/if}
+					<div class="meta row">
+						<span>{@render facts(p, r)}</span>
+						{#if !done && (p.kind === 'recept' || p.kind === 'restjes')}<button class="who" onclick={() => (cooksOpen = true)}>{#if p.cooks.length}<span class="avs" aria-hidden="true">{#each p.cooks as id (id)}<Avatar {id} size={20} />{/each}</span>{names(p.cooks)} {p.cooks.length > 1 ? 'koken' : 'kookt'}{:else}<Avatar size={20} /> Wie kookt?{/if}</button>{/if}
+					</div>
 					{#if p.kind === 'recept' && (priceOf(p)?.save ?? 0) >= 0.1}<div class="meta amber">Aanbieding −{fmtEuro(priceOf(p)!.save)}</div>{/if}
 				</div>
 				{@render price(p)}
 			</div>
 		{:else}
-			<button class="top pickrow" onclick={() => tapDay(row)} aria-expanded={planRecipe ? undefined : pickDay === d}>{@render date(d)}<span class="grow">Kies een gerecht</span>{@render plus()}</button>
+			<button class="top pickrow" onclick={() => tapDay(row)} aria-expanded={planRecipe ? undefined : pickDay === d}><span class="grow">Kies een gerecht</span>{@render plus()}</button>
 			{#if pickDay === d && !planRecipe}{@render picks(d)}{/if}
 		{/if}
 		{@render extras(row)}
@@ -620,8 +624,8 @@
 				{@render date(d)}
 				{#if p}
 					<span class="what">
-						<span class="name"><span>{@render dish(p, r)}</span>{#if (p.kind === 'recept' || p.kind === 'restjes') && !p.skipped}{#if p.cooks.length}<span class="avs" role="img" aria-label={`${names(p.cooks)} ${p.cooks.length > 1 ? 'koken' : 'kookt'}`}>{#each p.cooks as id (id)}<Avatar {id} size={20} />{/each}</span>{:else if d >= todayISO() && !p.cooked_at}<span class="avs" role="img" aria-label="nog geen kok"><Avatar size={20} /></span>{/if}{/if}</span>
-						<span class="meta">{@render facts(p, r)}</span>
+						<span class="name">{@render dish(p, r)}</span>
+						<span class="meta row"><span>{@render facts(p, r)}</span>{#if (p.kind === 'recept' || p.kind === 'restjes') && !p.skipped}{#if p.cooks.length}<span class="avs" role="img" aria-label={`${names(p.cooks)} ${p.cooks.length > 1 ? 'koken' : 'kookt'}`}>{#each p.cooks as id (id)}<Avatar {id} size={20} />{/each}</span>{:else if d >= todayISO() && !p.cooked_at}<span class="avs" role="img" aria-label="nog geen kok"><Avatar size={20} /></span>{/if}{/if}</span>
 						{#if p.cooked_at}<span class="meta good">✓ Gekookt</span>{:else if p.skipped}<span class="meta">Niet gekookt</span>{:else if p.kind === 'recept' && d >= todayISO() && (priceOf(p)?.save ?? 0) >= 0.1}<span class="meta amber">Aanbieding −{fmtEuro(priceOf(p)!.save)}</span>{/if}
 					</span>
 				{:else}
@@ -671,13 +675,10 @@
 	.line { width: 100%; min-height: 46px; padding: 6px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: none; background: none; color: var(--ink); font-size: 15px; line-height: 1.35; text-align: left; text-decoration: none; }
 	button.line { cursor: pointer; }
 	.box > * + * { border-top: 1px solid var(--line); }
-	.notes { font-size: 14px; }
 	.bd { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; flex-shrink: 0; }
 	.bd.exp { background: var(--danger-soft); color: var(--danger); }
 	.bd.soon { background: #fdf0d2; color: #8a5300; }
 	@media (prefers-color-scheme: dark) { .bd.soon { background: #3d3214; color: var(--yellow); } }
-	.todo { padding-top: 12px; padding-bottom: 4px; }
-	.todo h2 { margin: 0; padding-bottom: 6px; font-size: 16px; }
 	.do { min-height: 56px; padding: 8px 0; display: flex; align-items: center; gap: 10px; font-size: 15px; line-height: 1.35; }
 	.do .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 	.do strong { font-weight: 600; }
@@ -685,18 +686,21 @@
 	.do .s.exp { color: var(--danger); }
 	.do .s.soon { color: var(--amber); }
 	.do .btn { flex-shrink: 0; }
+	.more { width: 100%; border: 0 solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+	.ask + .more, .rests + .more { border-top-width: 1px; }
+	.do .one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.no { min-height: 44px; padding: 0 4px; border: none; background: none; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
 	.ask { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; font-size: 15px; line-height: 1.4; }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 	.small { min-height: 44px; padding: 0 12px; font-size: 15px; }
 
-	.today { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 16px; }
-	.today > .two { margin-top: 10px; }
+	.today { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 16px 14px; }
+	.today > .two { margin-top: 6px; }
 	.today .grip { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; }
 	.today .plus { margin-right: -2px; }
 	.when { font-size: 13px; font-weight: 600; color: var(--green); padding-right: 40px; }
-	.head2 { margin-bottom: 6px; display: flex; gap: 10px; }
-	.head2 .date { padding-top: 5px; }
+	.when .muted { margin-left: 4px; font-weight: 400; }
+	.head2 { margin-bottom: 2px; display: flex; gap: 10px; }
 	.big { font-size: 20px; font-weight: 700; line-height: 1.25; }
 	.top.big { padding: 2px 0 4px; }
 	.today .price { padding: 8px 0 0; justify-content: flex-start; }
@@ -736,14 +740,16 @@
 	.what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 	.plan { font-size: 15px; color: var(--muted); }
 	.plus { flex-shrink: 0; margin-right: 6px; color: var(--green); }
-	.name { display: flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: break-word; }
-	.name > span:first-child { min-width: 0; }
-	@media (max-width: 359px) { .name { flex-wrap: wrap; row-gap: 2px; } .main .top { padding-left: 12px; gap: 6px; } }
+	.name { font-size: 16px; font-weight: 600; line-height: 1.3; }
+	/* Een lang woord krijgt een afbreekstreepje op een lettergreep; korte woorden blijven heel. */
+	.name, .big { overflow-wrap: break-word; hyphens: auto; hyphenate-limit-chars: 14 5 5; }
+	@media (max-width: 359px) { .main .top { padding-left: 12px; gap: 6px; } }
 	.variant { font-weight: 500; color: var(--muted); }
 	.fav { color: var(--green); }
 	.avs { display: inline-flex; flex-shrink: 0; }
 	.avs :global(.av + .av) { margin-left: -6px; }
 	.meta { font-size: 13px; line-height: 1.4; }
+	.row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
 	.meta:not(.good, .amber) { color: var(--muted); }
 	.today .meta { font-size: 14px; }
 	.price { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 8px 0; }
@@ -775,7 +781,6 @@
 	.smeta { font-size: 13px; line-height: 1.4; color: var(--muted); }
 	.picks .other { min-height: 44px; background: none; color: var(--green); font-size: 14px; font-weight: 600; }
 	.pickrow { width: 100%; min-height: 44px; margin-bottom: -8px; padding: 0; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 15px; }
-	.pickrow .dn { color: var(--ink); }
 
 	.src { opacity: 0.45; }
 	.hot { box-shadow: inset 0 0 0 3px var(--green); }

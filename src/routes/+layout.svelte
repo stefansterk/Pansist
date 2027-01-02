@@ -12,6 +12,7 @@
 	import { kitchen } from '#lib/kitchen.svelte.js';
 	import { shopping } from '#lib/shopping.svelte.js';
 	import { ai } from '#lib/ai.svelte.js';
+	import { cookSync } from '#lib/cookSync.js';
 	import { resetStores } from '#lib/stores.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import Toast from '#lib/components/Toast.svelte';
@@ -93,6 +94,7 @@
 				}
 				// Ook als de telefoon de hele tijd dacht dat er internet was.
 				shopping.flush();
+				cookSync.wake();
 				ai.asked = false;
 				away = 0;
 			} else {
@@ -103,8 +105,10 @@
 			}
 		};
 		document.addEventListener('visibilitychange', save);
+		const online = () => cookSync.wake();
+		window.addEventListener('online', online);
 		// Kwam er net te weinig door, dan zo nu en dan opnieuw: de telefoon meldt niet dat het bereik weer goed is.
-		const again = setInterval(() => { if (document.visibilityState !== 'visible') return; shopping.flush(); if (pantry.unsure) pantry.load(true); if (kitchen.unsure) kitchen.load(true); }, 30_000);
+		const again = setInterval(() => { if (document.visibilityState !== 'visible') return; shopping.flush(); cookSync.wake(); if (pantry.unsure) pantry.load(true); if (kitchen.unsure) kitchen.load(true); }, 30_000);
 		const stop = watchKeyboard();
 		const stopClock = clock.start();
 		const stopVersion = watchVersion(version, resolve('/'));
@@ -131,6 +135,7 @@
 		document.addEventListener('gesturestart', noZoom);
 		return () => {
 			document.removeEventListener('visibilitychange', save);
+			window.removeEventListener('online', online);
 			clearInterval(again);
 			stop();
 			stopClock();
@@ -140,6 +145,9 @@
 			document.removeEventListener('gesturestart', noZoom);
 		};
 	});
+
+	// Samen koken: vinkjes en timers gelijk met de andere toestellen in huis.
+	$effect(() => { if (auth.member && auth.session && auth.canEdit) cookSync.start(auth.member.household_id); });
 
 	// Voor de vormgeving: waar staan de knoppen, en staat er nu een balk onderin?
 	$effect(() => {

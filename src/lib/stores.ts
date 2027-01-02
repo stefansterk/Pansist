@@ -1,4 +1,5 @@
 import { aiChanges } from './aiChanges.svelte';
+import { cookSync } from './cookSync';
 import { kitchen } from './kitchen.svelte';
 import { pantry } from './pantry.svelte';
 import { shopping } from './shopping.svelte';
@@ -10,5 +11,6 @@ export function resetStores() {
 	kitchen.reset();
 	shopping.reset();
 	aiChanges.reset();
+	cookSync.stop();
 	timers.reset();
 }

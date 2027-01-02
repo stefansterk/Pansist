@@ -12,6 +12,7 @@
 	import { addDaysISO, cap, daysUntil, fmtDate, fmtEuro, inText, todayISO } from '#lib/format.js';
 	import { isCourse, type Meal, type MealPlan, type Recipe, type Choices, type Diet, type Leftover } from '#lib/types.js';
 	import { toast } from '#lib/toast.svelte.js';
+	import { timers } from '#lib/timers.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
@@ -232,6 +233,7 @@
 		if (p.meal === 'bakken') return openDay(p.date, p.meal, true, p.id);
 		return act(key, async () => {
 			const { count, short, rest, undo } = await kitchen.cookAsPlanned(p);
+			if (p.recipe_id) timers.clear(p.recipe_id);
 			// Of er echt iets over is, weet je pas na het eten: de vraag blijft staan tot je hem beantwoordt.
 			if (kitchen.leftUntil(p) >= todayISO()) leftAsks.put({ id: p.id, date: p.date, left: rest?.id ?? null, done: false });
 			lastCook = { id: p.id, undo };

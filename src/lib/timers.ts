@@ -24,6 +24,8 @@ export type Timer = {
 	goal: string | null;
 	fixed: number | null;
 	after: string | null;
+	/** Het geluid is weggetikt voor deze eindtijd. Komt er tijd bij, dan gaat hij straks gewoon weer af. */
+	seen?: number;
 };
 export type New = Pick<Timer, 'id' | 'name' | 'rid' | 'step' | 'n' | 'of' | 'total'>;
 
@@ -176,17 +178,20 @@ export function clock(ms: number, short = false): string {
 }
 export const atTime = (ms: number) => new Date(ms).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
 
+/** Eén timer uit opslag of van een ander toestel, of null als hij niet klopt. */
+export function readTimer(x: unknown): Timer | null {
+	const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+	const str = (x: unknown) => (typeof x === 'string' ? x : null);
+	if (!x || typeof x !== 'object') return null;
+	const t = x as Record<string, unknown>;
+	const total = num(t.total);
+	if (typeof t.id !== 'string' || typeof t.name !== 'string' || !total || total <= 0) return null;
+	return { id: t.id, name: t.name, rid: str(t.rid), step: num(t.step), n: num(t.n) ?? 0, ...(num(t.of) ? { of: num(t.of)! } : {}), total, end: num(t.end), left: num(t.left), goal: str(t.goal), fixed: num(t.fixed), after: str(t.after), ...(num(t.seen) ? { seen: num(t.seen)! } : {}) };
+}
+
 /** Leest de bewaarde timers terug. Wat niet klopt valt weg, zodat een oude of kapotte opslag de app niet stuk maakt. */
 export function readTimers(v: unknown): Timer[] {
 	if (!Array.isArray(v)) return [];
-	const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
-	const str = (x: unknown) => (typeof x === 'string' ? x : null);
-	const list = v.flatMap((x): Timer[] => {
-		if (!x || typeof x !== 'object') return [];
-		const t = x as Record<string, unknown>;
-		const total = num(t.total);
-		if (typeof t.id !== 'string' || typeof t.name !== 'string' || !total || total <= 0) return [];
-		return [{ id: t.id, name: t.name, rid: str(t.rid), step: num(t.step), n: num(t.n) ?? 0, ...(num(t.of) ? { of: num(t.of)! } : {}), total, end: num(t.end), left: num(t.left), goal: str(t.goal), fixed: num(t.fixed), after: str(t.after) }];
-	});
+	const list = v.flatMap((x) => readTimer(x) ?? []);
 	return list.filter((t) => active(t) || t.fixed !== null || (t.goal !== null && find(list, t.goal)) || (t.after !== null && find(list, t.after)));
 }

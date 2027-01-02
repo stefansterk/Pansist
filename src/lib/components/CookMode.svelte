@@ -6,7 +6,7 @@
 	import SpareTip from './SpareTip.svelte';
 	import { stayAwake } from '#lib/awake.js';
 	import { cookTimes, sayTime, type CookTime } from '#lib/cookTimes.js';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { plainStep, sayNumbers, shortStep, stepLines } from '#lib/stepMarks.js';
 	import { stepNeeds, waitsFor, type Wait } from '#lib/stepOrder.js';
@@ -135,6 +135,12 @@
 	}
 
 	$effect(() => stayAwake());
+	// Vinkt een ander iets af, dan blijft de lijst hier ook even staan: anders schuift hij net onder je vinger weg.
+	$effect(() => untrack(() => {
+		timers.join(rid);
+		timers.onRemote = hold;
+		return () => (timers.onRemote = () => {});
+	}));
 </script>
 
 {#snippet arrow(up: boolean)}

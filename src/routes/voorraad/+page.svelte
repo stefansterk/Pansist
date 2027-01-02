@@ -445,7 +445,8 @@
 	.quick.wide button { width: auto; padding: 0 12px; font-size: 14px; }
 	.static { cursor: default; }
 	.expcard { display: flex; flex-direction: column; gap: 8px; border-color: #ebc9a8; background: color-mix(in srgb, #fdf0d2 40%, var(--card)); font-size: 15px; line-height: 1.45; }
+	@media (prefers-color-scheme: dark) { .expcard { border-color: color-mix(in srgb, var(--yellow) 30%, var(--line)); background: color-mix(in srgb, var(--yellow) 9%, var(--card)); } }
 	.exp { color: var(--danger); }
-	.soon { color: #8a5300; }
+	.soon { color: var(--amber); }
 	.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 </style>

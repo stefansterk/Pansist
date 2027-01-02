@@ -580,7 +580,7 @@
 {#snippet todayCard(row: Row)}
 	{const { d, p, r } = $derived(row)}
 	{const done = $derived(!!p && (!!p.cooked_at || !!p.skipped))}
-	<section class={['card', 'today', p?.cooked_at && 'cooked', drag?.over === d && 'hot']} data-day={d} aria-label="Vandaag">
+	<section class={['card', 'today', weekend(d) && 'wknd', p?.cooked_at && 'cooked', drag?.over === d && 'hot']} data-day={d} aria-label="Vandaag">
 		{#if p && !planRecipe && kitchen.movable(d)}{@render grip(d, planName(p, r))}{/if}
 		<div class="when">Vandaag <span class="muted">{weekday(d)} {dayNum(d)}</span></div>
 		{#if p}
@@ -728,8 +728,8 @@
 	.day + .day, .day + .gap + .day { border-top: 1px solid var(--line); }
 	/* Zaterdag en zondag krijgen een zachte tint, zodat je de week sneller leest. */
 	.wknd { background: color-mix(in srgb, var(--yellow) 11%, var(--card)); }
-	.wknd .wd { color: #7a5a12; font-weight: 600; }
-	@media (prefers-color-scheme: dark) { .wknd { background: color-mix(in srgb, var(--yellow) 8%, var(--card)); } .wknd .wd { color: var(--yellow); } }
+	.wknd .wd, .wknd .when .muted { color: #7a5a12; font-weight: 600; }
+	@media (prefers-color-scheme: dark) { .wknd { background: color-mix(in srgb, var(--yellow) 8%, var(--card)); } .wknd .wd, .wknd .when .muted { color: var(--yellow); } }
 	.past .main { opacity: 0.72; }
 	.main { display: flex; }
 	.top { border: none; background: none; color: var(--ink); text-align: left; cursor: pointer; }

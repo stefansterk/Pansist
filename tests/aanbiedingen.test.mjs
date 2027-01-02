@@ -18,7 +18,9 @@ test('vanaf 2 stuks telt alleen bij genoeg', () => {
 	assert.equal(bestOffer([list[0]], '2027-01-02'), null);
 });
 test('aantal verpakkingen', () => assert.deepEqual([packsFor(400, 400), packsFor(401, 400), packsFor(800, 400), packsFor(0.3 * 3, 0.9), packsFor(1, 0)], [1, 2, 2, 1, 1]));
-test('tekst', () => {
+test('tekst', (t) => {
+	// Vaste dag, ver van de aanbieding: dichtbij schrijft de app "vandaag" of "morgen" in plaats van een datum.
+	t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-20T12:00:00') });
 	assert.match(offerTerms(o(1), '2027-01-02'), /^aanbieding, t\/m .*4 jan/);
 	assert.match(offerTerms(o(1, { offer_text: '1+1 gratis', offer_min_qty: 2, offer_card: true, offer_from: '2027-01-03' }), '2027-01-02'), /^1\+1 gratis, vanaf 2 stuks, vanaf .*3 jan, t\/m .*4 jan, met klantenkaart$/);
 });

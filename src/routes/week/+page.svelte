@@ -14,6 +14,8 @@
 	import { toast } from '#lib/toast.svelte.js';
 	import Empty from '#lib/components/Empty.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
+	import Confirm from '#lib/components/Confirm.svelte';
+	import { hold } from '#lib/hold.js';
 	import DaySheet from '#lib/components/DaySheet.svelte';
 	import AddButton from '#lib/components/AddButton.svelte';
 	import Dock from '#lib/components/Dock.svelte';
@@ -54,6 +56,9 @@
 	let dayMeal = $state<Meal>('diner');
 	let dayCook = $state(false);
 	let dayStart = $state(false);
+	/** Het gerecht waarvoor je 'Start koken' lang indrukte. */
+	let doneAsk = $state<MealPlan | null>(null);
+	let doneOpen = $state(false);
 	let dayPlan = $state<string | null>(null);
 	let fillOpen = $state(false);
 	let cooksOpen = $state(false);
@@ -318,6 +323,8 @@
 		if (p || planRecipe || d < todayISO()) openDay(d);
 		else pickDay = pickDay === d ? '' : d;
 	}
+	/** Zonder bereiding valt er niets te volgen in de kookstand; dan is Gekookt de knop. */
+	const cookable = (p: MealPlan, r: Recipe) => !!p.cooking_at || !!r.steps?.trim();
 	function openDay(d: string, m: Meal = 'diner', cook = false, id: string | null = null, start = false) {
 		dayPlan = id;
 		dayStart = start;
@@ -587,14 +594,15 @@
 			<div class={['head2', drag?.from === d && 'src']}>
 				<div class="grow">
 					<button class="top big" onclick={() => openDay(d)}>{@render dish(p, r)}</button>
-					<div class="meta row">
-						<span>{@render facts(p, r)}</span>
-						{#if !done && (p.kind === 'recept' || p.kind === 'restjes')}<button class="who" onclick={() => (cooksOpen = true)}>{#if p.cooks.length}<span class="avs" aria-hidden="true">{#each p.cooks as id (id)}<Avatar {id} size={20} />{/each}</span>{names(p.cooks)} {p.cooks.length > 1 ? 'koken' : 'kookt'}{:else}<Avatar size={20} /> Wie kookt?{/if}</button>{/if}
-					</div>
-					{#if p.kind === 'recept' && (priceOf(p)?.save ?? 0) >= 0.1}<div class="meta amber">Aanbieding −{fmtEuro(priceOf(p)!.save)}</div>{/if}
 				</div>
 				{@render price(p)}
 			</div>
+			<div class="meta row">
+				<span>{@render facts(p, r)}</span>
+				{#if !done && (p.kind === 'recept' || p.kind === 'restjes')}<button class="who" onclick={() => (cooksOpen = true)}>{#if p.cooks.length}<span class="avs" aria-hidden="true">{#each p.cooks as id (id)}<Avatar {id} size={20} />{/each}</span>{names(p.cooks)} {p.cooks.length > 1 ? 'koken' : 'kookt'}{:else}<Avatar size={20} /> Wie kookt?{/if}</button>{/if}
+				{#if !done && !planRecipe && p.kind === 'recept' && r && cookable(p, r)}<button class="link to" onclick={() => cookNow(p, `k-${p.id}`)} disabled={busy === `k-${p.id}`}>Al gekookt?</button>{/if}
+			</div>
+			{#if p.kind === 'recept' && (priceOf(p)?.save ?? 0) >= 0.1}<div class="meta amber">Aanbieding −{fmtEuro(priceOf(p)!.save)}</div>{/if}
 		{:else}
 			<button class="top pickrow" onclick={() => tapDay(row)} aria-expanded={planRecipe ? undefined : pickDay === d}><span class="grow">Kies een gerecht</span>{@render plus()}</button>
 			{#if pickDay === d && !planRecipe}{@render picks(d)}{/if}
@@ -608,8 +616,12 @@
 				<div class="doneline"><span class="muted">Niet gekookt</span></div>
 			{:else if p.kind === 'recept' && r}
 				<div class="two">
-					<button class="btn small primary" onclick={() => cookNow(p, `k-${p.id}`)} disabled={busy === `k-${p.id}`}>Gekookt</button>
-					{#if p.cooking_at}<button class="btn small" onclick={() => openDay(d, 'diner', false, null, true)}>Verder koken</button>{:else}<button class="btn small" onclick={() => { recipeId = r.id; recipeOpen = true; }}>Recept bekijken</button>{/if}
+					{#if cookable(p, r)}
+						<button class="btn small primary hold" onclick={() => openDay(d, 'diner', false, null, true)} disabled={busy === `k-${p.id}`} {@attach hold(() => { doneAsk = p; doneOpen = true; })}>{p.cooking_at ? 'Verder koken' : 'Start koken'}</button>
+					{:else}
+						<button class="btn small primary" onclick={() => cookNow(p, `k-${p.id}`)} disabled={busy === `k-${p.id}`}>Gekookt</button>
+					{/if}
+					<button class="btn small" onclick={() => { recipeId = r.id; recipeOpen = true; }}>Recept</button>
 				</div>
 			{/if}
 		{/if}
@@ -643,6 +655,8 @@
 <Sheet bind:open={fillOpen} title="Week vullen">
 	<FillWeek {dates} onDone={() => (fillOpen = false)} />
 </Sheet>
+
+<Confirm bind:open={doneOpen} title="Al gekookt?" text={`${doneAsk ? kitchen.recipe(doneAsk.recipe_id)?.name ?? 'Dit gerecht' : ''} is klaar.${kitchen.stockOn ? ' De ingrediënten gaan uit je voorraad.' : ''}`} confirmLabel="Gekookt" onConfirm={() => { if (doneAsk) cookNow(doneAsk, `k-${doneAsk.id}`); }} />
 
 {#if drag}<div class="ghost" style={`left: ${drag.x}px; top: ${drag.y}px`}>{drag.name}</div>{/if}
 
@@ -696,6 +710,7 @@
 
 	.today { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 16px 14px; }
 	.today > .two { margin-top: 6px; }
+	.hold { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 	.today .grip { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; }
 	.today .plus { margin-right: -2px; }
 	.when { font-size: 13px; font-weight: 600; color: var(--green); padding-right: 40px; }
@@ -716,6 +731,7 @@
 	.sumrow { display: flex; align-items: center; gap: 4px; margin: -8px 0 -6px; }
 	.sumrow .sum { flex: 1; min-width: 0; margin: 0; }
 	.link { min-height: 44px; padding: 0; border: none; background: none; color: var(--green); font-size: 14px; font-weight: 600; cursor: pointer; }
+	.to { min-height: 36px; margin-left: auto; }
 
 	.openbar { min-height: 44px; margin: -4px 0 -10px; padding: 0 2px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; }
 	.openbar button { min-width: 64px; min-height: 44px; padding: 0; border: none; background: none; color: var(--green); font-weight: 600; text-align: right; cursor: pointer; }

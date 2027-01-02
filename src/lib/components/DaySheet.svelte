@@ -7,7 +7,7 @@
 	import RecipeForm from './RecipeForm.svelte';
 	import { stick, toTop } from '#lib/stick.js';
 	import { inProductUnit } from '#lib/ingredients.js';
-	import { flushSync } from 'svelte';
+	import { flushSync, untrack } from 'svelte';
 	import { bareName, sharedName } from '#lib/variants.js';
 	import ProductMarks from './ProductMarks.svelte';
 	import Ago from './Ago.svelte';
@@ -215,6 +215,8 @@
 			error = friendlyError(e);
 		}
 	}
+	// Rechtstreeks uit de week gestart: ook dan zien je huisgenoten dat je bezig bent.
+	$effect(() => untrack(() => { if (cooking && !existing?.cooking_at) void startCooking(); }));
 	const stopCooking = () => act(() => { if (recipe) timers.clear(recipe.id); const p = dinner ? kitchen.plan(date) : existing; return p ? kitchen.savePlan({ ...p, cooking_at: null }) : Promise.resolve(); });
 
 	/** Naar ontbijt, lunch of bakken op dezelfde dag; wat je hier al koos blijft bewaard. */

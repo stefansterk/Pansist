@@ -13,9 +13,9 @@ Voorraad, weekmenu en boodschappen voor je huishouden. Gebouwd met SvelteKit en 
 
 Plan het avondeten met voorstellen op basis van wat je in huis hebt, wat op moet en wat je lang niet at.
 
-| **Vandaag en wat er te doen is** | **De hele week** | **Voorstellen voor een open dag** |
+| **Je week** | **Nu te doen** | **Voorstellen voor een open dag** |
 | :---: | :---: | :---: |
-| <img src="docs/demo/week.png" width="240" alt="Weekpagina met het gerecht van vandaag en een lijst met dingen om te doen"> | <img src="docs/demo/week-menu.png" width="240" alt="Weekmenu met gerechten, prijs, kok en wat je nog moet halen"> | <img src="docs/demo/week-voorstellen.png" width="240" alt="Voorstellen met restjes en gerechten voor een open dag"> |
+| <img src="docs/demo/week.png" width="240" alt="Weekmenu met vandaag en de dagen erna, met prijs, kok en wat je nog moet halen"> | <img src="docs/demo/week-nu-te-doen.png" width="240" alt="Wat er nu te doen is, zoals producten die bijna op moeten"> | <img src="docs/demo/week-voorstellen.png" width="240" alt="Voorstellen met restjes en gerechten voor een open dag"> |
 
 | **Wie kookt en wie eet mee** | **Koken verdelen** | **Kosten en vega-dagen** |
 | :---: | :---: | :---: |
